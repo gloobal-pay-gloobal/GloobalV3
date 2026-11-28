@@ -46,6 +46,27 @@ function daysInUse(from, now = new Date()) {
   return Math.max(1, Math.ceil(ms / DAY_MS));
 }
 
+// ── DAYS STILL TO CHARGE (28 Nov) ────────────────────────────────────────
+// A repayment settles whole days, and the use is then paid THROUGH the end
+// of the last of them. Before this, a part-repayment restarted the count
+// from that moment, and the next repayment charged a fresh day on what was
+// left even on the same day: ₹1,000 paid back in two halves in one day
+// cost 75 paise where one repayment cost 50, and four parts cost ₹1.26.
+// Paying back sooner must never cost more.
+//
+//   daysToCharge   whole days from `paidThrough` to now, none while the
+//                  day already paid for is still running
+//   paidThroughAfter  where `paidThrough` stands once those are settled
+function daysToCharge(paidThrough, now = new Date()) {
+  const ms = new Date(now).getTime() - new Date(paidThrough).getTime();
+  // At or past `paidThrough` a day has begun (the moment of taking counts,
+  // as it always did); before it, the day paid for is still running.
+  return ms >= 0 ? Math.max(1, Math.ceil(ms / DAY_MS)) : 0;
+}
+function paidThroughAfter(paidThrough, now = new Date()) {
+  return new Date(new Date(paidThrough).getTime() + daysToCharge(paidThrough, now) * DAY_MS);
+}
+
 // What using `amount` for `days` costs.
 function useFee(amount, days, decimals = 2) {
   if (!(amount > 0) || !(days > 0)) return 0;
@@ -158,7 +179,7 @@ function milestoneFactor({ timings = [], hoomanKept = false } = {}) {
 
 module.exports = {
   DAY_MS, USE_RATE_PER_DAY, TERM_DAYS, SPLIT, MAX_FACTOR,
-  toMinor, decimalsOf, daysInUse, useFee, limitFor, availableFor, applyRepayment,
+  toMinor, decimalsOf, daysInUse, daysToCharge, paidThroughAfter, useFee, limitFor, availableFor, applyRepayment,
   splitCollected, shareAmongHolders, repaymentTiming, usedShare, dayKey,
   MILESTONES, milestoneFactor,
 };

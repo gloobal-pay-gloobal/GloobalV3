@@ -88,7 +88,7 @@ function createPaylaterDaily({
     const [row] = await withSession(PayLaterUse.aggregate([{ $match: match }, { $group: { _id: null, t: { $sum: '$outstanding' } } }]), session);
     return Math.max(0, Number(row?.t) || 0);
   }
-  const feeDueOf = (use, now = new Date()) => minor((Number(use.feeCarried) || 0) + math.useFee(use.outstanding, math.daysInUse(use.chargedFrom, now), dec(use.currency)), use.currency);
+  const feeDueOf = (use, now = new Date()) => minor((Number(use.feeCarried) || 0) + math.useFee(use.outstanding, math.daysToCharge(use.chargedFrom, now), dec(use.currency)), use.currency);
 
   // ── THE MILESTONE SCALE ─────────────────────────────────────────────
   // Worked out from the person's own record and written to their account,
@@ -137,7 +137,7 @@ function createPaylaterDaily({
       toRepay: minor(inUse + costSoFar, currency),
       ratePerDay: math.USE_RATE_PER_DAY,
       costPerDay: math.useFee(inUse, 1, dec(currency)),
-      uses: uses.map((u) => ({ id: String(u._id), amount: minor(u.amount, currency), outstanding: minor(u.outstanding, currency), cost: feeDueOf(u, now), days: math.daysInUse(u.chargedFrom, now), openedAt: u.openedAt, dueAt: u.dueAt })),
+      uses: uses.map((u) => ({ id: String(u._id), amount: minor(u.amount, currency), outstanding: minor(u.outstanding, currency), cost: feeDueOf(u, now), days: math.daysInUse(u.openedAt, now), openedAt: u.openedAt, dueAt: u.dueAt })),
       // The record milestones are read from.
       record: { early: count('early'), onTime: count('on_time'), late: count('late') },
       // Where the person is on the milestone scale, and what the next step asks.
@@ -270,7 +270,9 @@ function createPaylaterDaily({
         u.feePaid = minor((u.feePaid || 0) + r.fee, currency);
         // The cost so far is settled up to now (or carried, if it was not all paid).
         u.feeCarried = r.feeLeft;
-        u.chargedFrom = now;
+        // Paid through the end of the last day settled, not "from now": a
+        // second repayment the same day charges no second day (paylaterMath).
+        u.chargedFrom = math.paidThroughAfter(u.chargedFrom, now);
         if (!(u.outstanding > 0) && !(u.feeCarried > 0)) { u.closedAt = now; u.timing = math.repaymentTiming(u.openedAt, now); closed.push(u.timing); }
         await u.save({ session });
       }

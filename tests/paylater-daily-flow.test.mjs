@@ -216,11 +216,12 @@ test("part repayments: the cost is paid first, the rest carries; late is recorde
   let r = await pl.repay(ravi, 1040, "r10");
   assert.deepEqual([r.paid, r.cost, r.principal, r.closed], [1040, 40, 1000, []]);
   let me = await pl.summary(ravi);
-  assert.deepEqual([me.inUse, me.costSoFar], [1000, 0.5], "the cost so far is settled; a new day has begun on what is left");
+  // (28 Nov) It was 0.5 here: the part-repayment used to start a new day.
+  assert.deepEqual([me.inUse, me.costSoFar], [1000, 0], "the cost so far is settled; the day already paid for is still running");
   // The rest.
   ravi.balance = r2(ravi.balance + 100);
   r = await pl.repay(ravi, undefined, "r11");
-  assert.deepEqual([r.principal, r.cost, r.closed], [1000, 0.5, ["late"]]);
+  assert.deepEqual([r.principal, r.cost, r.closed], [1000, 0, ["late"]]);
   me = await pl.summary(ravi);
   assert.deepEqual([me.inUse, me.record.late], [0, 1]);
   assert.equal(everything(), r2(3005 + 100));
@@ -315,4 +316,18 @@ test("GLOOBAL pays a cost: the payee's own share comes back as GLOOBAL's seed, a
   assert.deepEqual([p.share, plain.balance], [0, 50]);
   assert.equal(AssetSeed.rows.filter((s) => same(s.userId, GLOOBAL_SEED_OWNER)).length, 1);
   await assert.rejects(() => costs.payCost({ symbolId: "NOBODY", amount: 5, key: "c3" }), (e) => e.code === "payee");
+});
+
+// (28 Nov) Repaid in two parts on the same day: one day's cost, not two.
+test("two part-repayments on the same day cost one day", async () => {
+  const u = await person("Parts", 1000);
+  await pl.use(u, 1000, "parts-1");
+  const fresh = () => User.rows.find((x) => same(x._id, u._id));
+  fresh().balance = 1000.5;
+  const a = await pl.repay(fresh(), 500, "parts-r1");
+  assert.deepEqual([a.cost, a.principal], [0.5, 499.5]);
+  const b = await pl.repay(fresh(), undefined, "parts-r2");
+  assert.deepEqual([b.cost, b.principal], [0, 500.5], "no second day the same day");
+  assert.equal(fresh().balance, 0);
+  assert.equal((await pl.summary(fresh())).inUse, 0);
 });

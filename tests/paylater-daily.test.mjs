@@ -176,3 +176,35 @@ test("the milestone scale: 1.00, then 1.05, then 1.10 — earned by paying back,
   assert.equal(f(["returned", "returned", "returned"]), 1);
   assert.ok(m.milestoneFactor({ timings: ten, hoomanKept: true }).factor <= m.MAX_FACTOR);
 });
+
+// (28 Nov) Paying back in parts must never cost more than paying back once.
+test("a part-repayment does not start a new day", () => {
+  const H = 3600e3, t0 = new Date("2026-11-30T04:00:00Z");
+  const at = (h) => new Date(t0.getTime() + h * H);
+  // What a run of repayments costs, the way lib/paylaterDaily.js applies them.
+  const cost = (steps) => {
+    let out = 1000, through = t0, carried = 0, total = 0;
+    for (const [h, pay] of steps) {
+      const due = m.toMinor(carried + m.useFee(out, m.daysToCharge(through, at(h))));
+      const r = m.applyRepayment({ outstanding: out, feeDue: due, paying: pay == null ? out + due : pay });
+      total = m.toMinor(total + r.fee); out = r.outstandingLeft; carried = r.feeLeft;
+      through = m.paidThroughAfter(through, at(h));
+    }
+    assert.equal(out, 0);
+    return total;
+  };
+  assert.equal(cost([[8, null]]), 0.5, "all at once, the same day");
+  assert.equal(cost([[4, 500], [8, null]]), 0.5, "in two halves the same day: was 0.75");
+  assert.equal(cost([[2, 250], [4, 250], [6, 250], [8, null]]), 0.5, "in four parts: was 1.26");
+  assert.equal(cost([[120, null]]), 2.5, "five days, once");
+  // Half on day 3.5 (four days on 1,000), the rest on day 5 (one more day on what is left).
+  assert.equal(cost([[84, 500], [120, null]]), 2.25);
+  assert.ok(cost([[84, 500], [120, null]]) <= cost([[120, null]]), "paying part early never costs more");
+  // The pieces themselves.
+  assert.equal(m.daysToCharge(t0, at(0)), 1, "the moment of taking is day one");
+  assert.equal(m.daysToCharge(t0, at(1)), 1);
+  assert.equal(m.daysToCharge(at(24), at(8)), 0, "the day already paid for is still running");
+  assert.equal(m.daysToCharge(at(24), at(25)), 1);
+  assert.equal(m.paidThroughAfter(t0, at(8)).getTime(), at(24).getTime());
+  assert.equal(m.paidThroughAfter(at(24), at(8)).getTime(), at(24).getTime(), "nothing charged, nothing moved");
+});

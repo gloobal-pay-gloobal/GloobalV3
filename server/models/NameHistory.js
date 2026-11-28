@@ -12,6 +12,10 @@ const nameHistorySchema = new mongoose.Schema(
     // Where the seller's shop went: its new name, for 30 days of "New owner".
     fromNewHandle: { type: String, default: '' },
     price: { type: Number, required: true },
+    // (28 Nov) 'returned': given back to the brand it belongs to after a
+    // claim (lib/nameClaims.js), with the reason. A sale is 'sale'.
+    kind: { type: String, enum: ['sale', 'returned'], default: 'sale' },
+    reason: { type: String, default: '' },
     currency: { type: String, required: true },
     at: { type: Date, default: Date.now, index: true },
   },

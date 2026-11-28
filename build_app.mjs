@@ -336,6 +336,7 @@ const FRONTEND_MODULES = [
   "features/creator/CreatorSetupScreen.jsx",
   "features/creator/creatorShops.jsx",
   "features/creator/nameMarket.jsx",
+  "features/creator/nameClaims.jsx",
   // Help & Support: answers, and chats with the Support desk (0216).
   "features/support/askEngine.js",
   "features/support/askGloobal.jsx",

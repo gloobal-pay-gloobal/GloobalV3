@@ -9690,6 +9690,18 @@ const names = require('./lib/names').createNames({
   pin: { Pin, beginPinAttempt, pinLockRemainingMs, pinLockoutResponse, registerPinFailure, registerPinSuccess },
   shops,
 });
+// "This name is ours" (28 Nov): a brand asks for a name somebody else holds,
+// and a GLOOBAL reviewer decides. See lib/nameClaims.js. Mounted before
+// names so /api/names/claims is never read as a name.
+const nameClaims = require('./lib/nameClaims').createNameClaims({
+  User, NameClaim: require('./models/NameClaim'), NameHistory: require('./models/NameHistory'),
+  NameListing: require('./models/NameListing'), NameThread: require('./models/NameThread'), Notification,
+  withAtomicSession: (work) => withAtomicSession(work),
+  buildCreatorHandle: (a, b) => buildCreatorHandle(a, b),
+  shops,
+  isReviewer: (user) => projectReview.isReviewer(user),
+});
+nameClaims.mount(app, { requireAuth, writeLimit, lookupLimit });
 names.mount(app);
 
 // GLOOBAL Admin, part 1 (0215): the founder's own site. See lib/admin.js.

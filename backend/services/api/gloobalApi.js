@@ -1494,6 +1494,15 @@ var GloobalApi = {
   async acceptName(id, body) { return gloobalApiClient.post(`/api/names/threads/${encodeURIComponent(id)}/accept`, body || {}); },
   async buyName(handle) { return gloobalApiClient.post(`/api/names/${encodeURIComponent(handle)}/buy`, {}); },
   async payName(id, body) { return gloobalApiClient.post(`/api/names/threads/${encodeURIComponent(id)}/pay`, body || {}); },
+  // "This name is ours" (28 Nov): a brand asks for a name somebody else
+  // holds; a GLOOBAL reviewer decides. See server/lib/nameClaims.js.
+  async nameClaims() { return gloobalApiClient.get("/api/names/claims"); },
+  async claimName(handle, body) { return gloobalApiClient.post(`/api/names/${encodeURIComponent(handle)}/claims`, body || {}); },
+  async replyNameClaim(id, text) { return gloobalApiClient.post(`/api/names/claims/${encodeURIComponent(id)}/reply`, { text }); },
+  async withdrawNameClaim(id) { return gloobalApiClient.post(`/api/names/claims/${encodeURIComponent(id)}/withdraw`, {}); },
+  async nextNameAfterClaim(id, body) { return gloobalApiClient.post(`/api/names/claims/${encodeURIComponent(id)}/next`, body || {}); },
+  async reviewNameClaims() { return gloobalApiClient.get("/api/review/name-claims"); },
+  async decideNameClaim(id, body) { return gloobalApiClient.post(`/api/review/name-claims/${encodeURIComponent(id)}/decide`, body || {}); },
   // Link a bank by paying ₹1 from it by UPI (0209, test mode): the payment
   // carries the account, IFSC and name, so nothing is typed.
   async linkBankByRupee(body) {

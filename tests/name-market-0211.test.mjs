@@ -30,12 +30,12 @@ describe("the founder's choices, in the server", () => {
     assert.match(names, /'creatorProfile\.handle': next\.handle/);
     assert.match(names, /await withAtomicSession\(async \(session\) => \{/);
   });
-  test("the history is public: dates, shops and prices", () => assert.match(names, /const historyOut = \(h\) => \(\{ at: h\.at, from: h\.fromName, to: h\.toName, price: h\.price, currency: h\.currency \}\);/));
+  test("the history is public: dates, shops and prices", () => assert.match(names, /const historyOut = \(h\) => \(\{ at: h\.at, from: h\.fromName, to: h\.toName, price: h\.price, currency: h\.currency, kind: h\.kind \|\| 'sale', reason: h\.reason \|\| '' \}\);/));
 });
 
 describe("the app", () => {
   test("a taken name says who holds it and what can be done, right in the name step", () => {
-    assert.match(code("frontend/features/creator/CreatorSetupScreen.jsx"), /availability\.status === "taken" && availability\.handle && onOpenNameMarket && !nameKept \? <NameTakenCard/);
+    assert.match(code("frontend/features/creator/CreatorSetupScreen.jsx"), /availability\.status === "taken" && availability\.handle && onOpenNameMarket && !nameKept \? <><NameTakenCard/);
     assert.match(market, /"Make an offer" : "Ask to buy"/);
     assert.match(market, /`Buy for \$\{nameFig\(info\.price, info\.currency, lens\)\}`/);
   });

@@ -4852,7 +4852,7 @@ function DashboardScreen({ dialCountry, onLogout, onOpenSend, onPayCreator, onPa
         if (s.symbolId !== creatorSymbol) showToast2(`Now working on ${creatorShopName(s)}`);
       });
     }}
-  /></ScreenErrorBoundary>}{nameMarket && <ScreenErrorBoundary name="Creator names" onClose={() => setNameMarket(null)}><NameMarketScreen
+  /></ScreenErrorBoundary>}{nameMarket && (nameMarket.mode === "claim" || nameMarket.mode === "claims") && <ScreenErrorBoundary name="Name claims" onClose={() => setNameMarket(null)}><NameClaimScreen start={nameMarket} onClose={() => setNameMarket(null)} onToast={showToast2} /></ScreenErrorBoundary>}{nameMarket && nameMarket.mode !== "claim" && nameMarket.mode !== "claims" && <ScreenErrorBoundary name="Creator names" onClose={() => setNameMarket(null)}><NameMarketScreen
     start={nameMarket}
     ccyCode={ccyCode}
     lens={displayLens}

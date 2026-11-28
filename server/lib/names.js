@@ -104,7 +104,8 @@ function createNames({
       myThread: viewerId ? await NameThread.findOne({ handle, buyerId: viewerId, status: { $in: ['open', 'deal'] } }).select('_id status price').lean().then((t) => (t ? { id: String(t._id), status: t.status, price: t.price } : null)) : null,
     };
   }
-  const historyOut = (h) => ({ at: h.at, from: h.fromName, to: h.toName, price: h.price, currency: h.currency });
+  // (28 Nov) kind 'returned' with its reason: given back to a brand (lib/nameClaims.js).
+  const historyOut = (h) => ({ at: h.at, from: h.fromName, to: h.toName, price: h.price, currency: h.currency, kind: h.kind || 'sale', reason: h.reason || '' });
 
   const threadOut = (t, viewerId) => {
     const role = String(t.buyerId) === String(viewerId) ? 'buyer' : 'seller';

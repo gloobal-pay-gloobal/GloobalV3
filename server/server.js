@@ -11254,6 +11254,13 @@ app.post('/api/transactions/send', writeLimit, requireAuth, requireSelf('senderS
       });
     }
 
+    // Paid by hand "for a place": the stamp is kept only when this person
+    // is paying that place's own payee, and the payment is marked a part
+    // payment when it is less than what the place still asks for.
+    let rentStampInfo = null;
+    if (cleanRentPlaceId && !rentMandate) {
+      rentStampInfo = await rent.rentStamp(cleanRentPlaceId, sender._id, receiver.symbolId, Number(hasSourceAmount ? sourceAmount : amount)).catch(() => null);
+    }
     if (rentMandate) {
       // The standing instruction must be for exactly this payment.
       const amountForMandate = Number(hasSourceAmount ? sourceAmount : amount);
@@ -11791,8 +11798,10 @@ app.post('/api/transactions/send', writeLimit, requireAuth, requireSelf('senderS
       metadata: {
         prototype: true,
         idempotencyKey: cleanIdempotencyKey || null,
-        rentPlaceId: cleanRentPlaceId || null,
+        rentPlaceId: (rentMandate || rentStampInfo) && cleanRentPlaceId ? cleanRentPlaceId : null,
         rentAuto: Boolean(rentMandate),
+        rentShort: Boolean(rentStampInfo && rentStampInfo.short),
+        rentAmount: rentMandate ? Number(hasSourceAmount ? sourceAmount : amount) : (rentStampInfo ? rentStampInfo.amount : null),
         adAuto: Boolean(adMandate),
         adCampaignId: adMandate ? String(adMandate.campaign._id) : null,
         hellooCallId: callMandate ? String(callMandate.call._id) : null,

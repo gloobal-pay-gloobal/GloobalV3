@@ -52,7 +52,7 @@ describe("Rent, on the screen", () => {
 
   test("Pay now is the ordinary Send, with the place attached", () => {
     // 0232: a connected place asks for its bill (rent plus the extras).
-    assert.match(s, /prefillAmount: rentDue\(p\), rentPlaceId: p\.id/);
+    assert.match(s, /prefillAmount: rentLeft\(p\), rentPlaceId: p\.id/);
     assert.match(s, /function rentDue\(p\) \{ return p && p\.bill \? p\.bill\.total : p \? p\.amount : 0; \}/);
     assert.match(code("frontend/App.jsx"), /rentPlaceId: \(receiver && receiver\.rentPlaceId\) \|\| undefined,/);
     assert.match(code("frontend/screens/SendMoney/SendMoney.jsx"), /rentPlaceId: prefillReceiver\.rentPlaceId \|\| null,/);

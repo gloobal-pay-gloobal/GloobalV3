@@ -51,6 +51,10 @@ function rentMaskId(id) {
 // What a place asks for this month: a connected place's bill (rent plus
 // the extras, 0232), else its rent.
 function rentDue(p) { return p && p.bill ? p.bill.total : p ? p.amount : 0; }
+// A part payment made this month: how much, and what is still left. The
+// month is not paid until nothing is left.
+function rentPartPaid(p) { return p && p.thisMonth && !p.thisMonth.paid && p.thisMonth.paidSoFar > 0 ? p.thisMonth.paidSoFar : 0; }
+function rentLeft(p) { return rentPartPaid(p) && Number.isFinite(Number(p.thisMonth.left)) ? Number(p.thisMonth.left) : rentDue(p); }
 function rentTz() {
   try { return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC"; } catch (e) { return "UTC"; }
 }
@@ -76,7 +80,8 @@ function RentHero({ place, onPay, onOpen }) {
   return <div data-testid="rent-hero" style={{ borderRadius: 24, background: T.gradWallet, color: "#fff", padding: 18, boxShadow: T.shadowRaised, position: "relative" }}>
     <div style={{ display: "flex", gap: 12, alignItems: "flex-start" }}><div style={{ flex: 1, minWidth: 0 }}>
       <div style={{ fontSize: 10.5, fontWeight: 800, letterSpacing: 0.6, textTransform: "uppercase", color: "rgba(255,255,255,0.72)" }}>{live ? "Next rent" : "Rent coming to you"} · {rentDateLabel(place.nextDue.date)}</div>
-      <div style={{ fontSize: 32, fontWeight: 800, letterSpacing: -0.5, marginTop: 4, lineHeight: 1, fontFamily: T.fontDisplay }}>{rentFigure(rentDue(place), place.currency)}</div>
+      <div style={{ fontSize: 32, fontWeight: 800, letterSpacing: -0.5, marginTop: 4, lineHeight: 1, fontFamily: T.fontDisplay }}>{rentFigure(rentLeft(place), place.currency)}</div>
+      {rentPartPaid(place) ? <div data-testid="rent-part-paid" style={{ fontSize: 11.5, fontWeight: 700, color: "rgba(255,255,255,0.9)", marginTop: 5 }}>left to pay · {rentFigure(rentPartPaid(place), place.currency)} of {rentFigure(rentDue(place), place.currency)} {live ? "paid" : "received"}</div> : null}
       <div style={{ fontSize: 12.5, fontWeight: 600, color: "rgba(255,255,255,0.86)", marginTop: 7, lineHeight: 1.45 }}>{place.name} · <b style={{ color: "#fff" }}>{live ? (place.mode === "auto" ? "pays by itself" : "asks you first") : `from ${place.counterparty.name}`}</b></div>
     </div><RentCountdown days={place.nextDue.inDays} /></div>
     {place.bill && place.bill.lines.length > 1 ? <div data-testid="rent-bill" style={{ display: "grid", gridTemplateColumns: "1fr auto", gap: "3px 10px", marginTop: 12, paddingTop: 10, borderTop: "1px solid rgba(255,255,255,0.2)", fontSize: 11.5, fontWeight: 600, color: "rgba(255,255,255,0.88)" }}>{place.bill.lines.map((l) => [<span key={`${l.key}a`}>{l.label}{l.units !== undefined ? ` · ${l.units} units × ${l.rate}` : ""}</span>, <b key={`${l.key}b`} style={{ textAlign: "right", color: "#fff" }}>{rentFigure(l.amount, place.currency)}</b>])}</div> : null}
@@ -91,8 +96,8 @@ function RentHero({ place, onPay, onOpen }) {
 function RentRow({ p, onOpen, first }) {
   const paid = p.thisMonth && p.thisMonth.paid;
   const state = p.kind === "creating"
-    ? (paid ? "Received ✓" : `due ${rentDateLabel(p.nextDue.date).replace(/^\w+, /, "")}`)
-    : (paid ? "Paid ✓" : p.thisMonth && p.thisMonth.tried && p.thisMonth.tried.outcome === "short" ? "Not sent" : `due ${rentDateLabel(p.nextDue.date).replace(/^\w+, /, "")}`);
+    ? (paid ? "Received ✓" : rentPartPaid(p) ? "Part received" : `due ${rentDateLabel(p.nextDue.date).replace(/^\w+, /, "")}`)
+    : (paid ? "Paid ✓" : rentPartPaid(p) ? "Part paid" : p.thisMonth && p.thisMonth.tried && p.thisMonth.tried.outcome === "short" ? "Not sent" : `due ${rentDateLabel(p.nextDue.date).replace(/^\w+, /, "")}`);
   return <button type="button" data-testid="rent-row" data-kind={p.kind} onClick={onOpen} className="v2-row" style={{ display: "flex", alignItems: "center", gap: 12, width: "100%", padding: "12px 14px", border: "none", borderTop: first ? "none" : `1px solid ${T.line}`, background: "none", cursor: "pointer", fontFamily: "inherit", textAlign: "left" }}>
     <span style={{ position: "relative" }}><RentIconBox kind={p.kind} /><span aria-hidden="true" style={{ position: "absolute", right: -3, bottom: -3, width: 14, height: 14, borderRadius: "50%", border: `2px solid ${T.surface}`, background: paid ? T.positive : "#D98A00" }} /></span>
     <span style={{ flex: 1, minWidth: 0 }}><span style={{ display: "block", fontSize: 14, fontWeight: 800, color: T.ink, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{p.name}</span><span style={{ display: "block", fontSize: 11.5, fontWeight: 600, color: T.inkSoft, marginTop: 2, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{p.counterparty.name} · {rentRule(p)}</span></span>
@@ -210,7 +215,7 @@ function RentPlacePage({ id, onBack, onPay, onToast, onChanged }) {
   if (!data) return <div style={{ padding: 30, textAlign: "center" }}><RentLoader size={18} color={T.inkFaint} style={{ animation: "spin 0.9s linear infinite" }} /></div>;
   const p = data.place; const live = p.kind === "live";
   const year = new Date().getFullYear(); const nowM = new Date().getMonth();
-  const paidMonths = new Set(data.history.filter((h) => new Date(h.at).getFullYear() === year).map((h) => new Date(h.at).getMonth()));
+  const paidMonths = new Set(data.history.filter((h) => !h.part && new Date(h.at).getFullYear() === year).map((h) => new Date(h.at).getMonth()));
   const created = new Date(p.createdAt);
   const startM = created.getFullYear() === year ? created.getMonth() : created.getFullYear() < year ? 0 : 12;
   const total = data.history.filter((h) => new Date(h.at).getFullYear() === year).reduce((a, h) => a + (Number(h.amount) || 0), 0);
@@ -246,7 +251,7 @@ function RentPlacePage({ id, onBack, onPay, onToast, onChanged }) {
     </div>
     {pinFor ? <div style={{ background: T.surface, borderRadius: 16, padding: 12, boxShadow: `0 0 0 2px ${T.accent}` }}><div style={{ fontSize: 12.5, fontWeight: 700, color: T.ink, marginBottom: 8 }}>Your PIN, to let it pay by itself</div><div style={{ display: "flex", gap: 8 }}><input type="password" inputMode="numeric" value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, "").slice(0, 6))} autoFocus placeholder="••••••" style={{ flex: 1, minWidth: 0, border: "none", borderRadius: 12, padding: "10px 12px", fontSize: 18, letterSpacing: 6, fontWeight: 800, background: T.surfaceAlt, color: T.ink, outline: "none", fontFamily: "inherit" }} /><button type="button" disabled={busy || !/^\d{4,6}$/.test(pin)} onClick={() => setAuto(true)} style={{ border: "none", borderRadius: 12, padding: "0 16px", background: T.accent, color: "#fff", fontWeight: 800, fontFamily: "inherit", cursor: "pointer", opacity: /^\d{4,6}$/.test(pin) ? 1 : 0.5 }}>Turn on</button></div></div> : null}
     <div style={{ display: "flex", alignItems: "center", gap: 12, background: T.surface, borderRadius: 16, padding: "12px 14px", boxShadow: T.shadowCard }}><ProfileAvatar name={p.counterparty.name} size={38} /><span style={{ flex: 1, minWidth: 0 }}><b style={{ display: "block", fontSize: 14, fontWeight: 800, color: T.ink }}>{p.counterparty.name}</b><span style={{ fontSize: 11.5, color: T.inkSoft, fontWeight: 600 }}>{live ? "Who you pay" : "Who pays you"} · {rentMaskId(p.counterparty.symbolId)}</span></span></div>
-    <div style={{ background: T.surface, borderRadius: 18, padding: "2px 14px", boxShadow: T.shadowCard }}>{data.history.length ? data.history.slice(0, 12).map((h, i) => <div key={h.referenceId || i} style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 0", borderTop: i === 0 ? "none" : `1px solid ${T.line}` }}><span style={{ width: 28, height: 28, borderRadius: "50%", background: hexToRgba(T.positive, 0.12), color: T.positive, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}><RentCheck size={14} strokeWidth={3} /></span><span style={{ flex: 1, minWidth: 0 }}><b style={{ display: "block", fontSize: 13, fontWeight: 800, color: T.ink }}>{new Date(h.at).toLocaleString("en", { month: "long" })}</b><span style={{ fontSize: 11.5, color: T.inkSoft, fontWeight: 600 }}>{new Date(h.at).toLocaleDateString("en-IN", { day: "numeric", month: "short" })} · {h.auto ? "by itself" : live ? "paid by you" : "received"}{h.receiptCode ? ` · ${h.receiptCode}` : ""}</span></span><b style={{ fontSize: 13, color: T.ink }}>{rentFigure(h.amount, h.currency || p.currency)}</b></div>) : <div style={{ padding: "16px 0", textAlign: "center", fontSize: 12.5, color: T.inkFaint }}>{live ? "Nothing paid here yet." : "Nothing received here yet."}</div>}</div>
+    <div style={{ background: T.surface, borderRadius: 18, padding: "2px 14px", boxShadow: T.shadowCard }}>{data.history.length ? data.history.slice(0, 12).map((h, i) => <div key={h.referenceId || i} style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 0", borderTop: i === 0 ? "none" : `1px solid ${T.line}` }}><span style={{ width: 28, height: 28, borderRadius: "50%", background: hexToRgba(T.positive, 0.12), color: T.positive, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}><RentCheck size={14} strokeWidth={3} /></span><span style={{ flex: 1, minWidth: 0 }}><b style={{ display: "block", fontSize: 13, fontWeight: 800, color: T.ink }}>{new Date(h.at).toLocaleString("en", { month: "long" })}</b><span style={{ fontSize: 11.5, color: T.inkSoft, fontWeight: 600 }}>{new Date(h.at).toLocaleDateString("en-IN", { day: "numeric", month: "short" })} · {h.part ? "part payment" : h.auto ? "by itself" : live ? "paid by you" : "received"}{h.receiptCode ? ` · ${h.receiptCode}` : ""}</span></span><b style={{ fontSize: 13, color: T.ink }}>{rentFigure(h.amount, h.currency || p.currency)}</b></div>) : <div style={{ padding: "16px 0", textAlign: "center", fontSize: 12.5, color: T.inkFaint }}>{live ? "Nothing paid here yet." : "Nothing received here yet."}</div>}</div>
     {p.link ? <RentLinkPanel linkId={p.link.id} onToast={onToast} onChanged={() => { load(); onChanged && onChanged(); }} /> : null}
     {p.link && p.link.status === "connected" ? null : <button type="button" data-testid="rent-remove" onClick={remove} className="v2-tap" style={{ border: "none", borderRadius: 16, padding: 13, background: T.surface, color: T.negative, fontSize: 13.5, fontWeight: 800, fontFamily: "inherit", cursor: "pointer", boxShadow: T.shadowCard }}>Remove this place</button>}
   </div>;
@@ -284,7 +289,7 @@ function RentScreen({ onClose, onSendOnce, onGetRent, onPayPerson, onToast, myGl
     document.addEventListener("visibilitychange", refresh);
     return () => { clearInterval(t); document.removeEventListener("visibilitychange", refresh); };
   }, []);
-  const pay = (p) => onPayPerson && onPayPerson({ gloobalId: p.counterparty.symbolId, name: p.counterparty.name, countryIso: p.counterparty.countryIso, prefillAmount: rentDue(p), rentPlaceId: p.id });
+  const pay = (p) => onPayPerson && onPayPerson({ gloobalId: p.counterparty.symbolId, name: p.counterparty.name, countryIso: p.counterparty.countryIso, prefillAmount: rentLeft(p), rentPlaceId: p.id });
   const body = view.name === "add"
     ? <RentAdd kindStart={view.kind || ""} myId={myGloobalId} onCancel={() => setView({ name: "home" })} onToast={onToast} onSaved={(l) => { load(); setView(l && l.id ? { name: "link", id: l.id } : { name: "home" }); onToast && onToast(l && l.other ? `Request sent to ${l.other.name}` : "Request sent"); }} />
     : view.name === "link"

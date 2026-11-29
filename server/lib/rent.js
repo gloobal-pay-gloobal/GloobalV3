@@ -81,40 +81,79 @@ function monthBounds(y, m) {
   return { from: new Date(Date.UTC(y, m - 1, 1) - 86400000), to: new Date(Date.UTC(y, m, 1) + 86400000) };
 }
 
-// Which payments belong to a place. A place I live: payments FROM me
-// stamped with this place (a stamp on anybody else's payment counts for
-// nothing). A place I am creating: payments from the person who rents it
-// TO me — they pay from their own phone, with their own place or none, so
-// the stamp is not what identifies it; who paid whom is.
+// Which payments belong to a place.
+//   A place I live: payments FROM me stamped with this place (a stamp on
+//   anybody else's payment counts for nothing).
+//   A place I am creating, connected: the payments its tenant made FOR this
+//   place — the same stamped payments their own page counts. Buying from
+//   the owner's shop is not rent.
+//   A place I am creating, not connected: they pay from their own phone,
+//   with their own place or none. A payment from them counts when it was
+//   paid as rent (stamped), or is at least the rent and not a shop basket.
 async function placeFilter(place) {
   if (place.kind === 'creating') {
     const payer = await User.findOne({ symbolId: place.counterpartySymbolId }).select('_id').lean();
-    return { fromUserId: payer ? payer._id : null, toUserId: place.userId, status: 'success', type: 'send' };
+    const base = { fromUserId: payer ? payer._id : null, toUserId: place.userId, status: 'success', type: 'send' };
+    if (place.linkId) {
+      const tenantPlace = await RentPlace.findOne({ linkId: place.linkId, kind: 'live' }).select('_id').lean();
+      if (tenantPlace) return { ...base, 'metadata.rentPlaceId': String(tenantPlace._id) };
+    }
+    return { ...base, $or: [{ 'metadata.rentPlaceId': { $type: 'string' } }, { amount: { $gte: round2(place.amount) }, 'metadata.items': null }] };
   }
   return { 'metadata.rentPlaceId': String(place._id), fromUserId: place.userId, status: 'success', type: 'send' };
 }
 
-// This month's payment for a place, if any, in the owner's month.
-async function paidThisMonth(place, now = new Date()) {
-  const t = partsIn(now, place.tz || 'UTC');
+// Is this instant inside the month y/m, in the place's own zone? Exact:
+// a payment on the 31st is October's and nobody else's.
+function inMonth(at, t, tz) {
+  const p = partsIn(new Date(at), tz || 'UTC');
+  return p.y === t.y && p.m === t.m;
+}
+// What a payment was worth to the place: the figure it was checked against
+// when it was made (rentAmount), else the amount on the payment.
+const rentWorth = (tx) => round2(tx && tx.metadata && tx.metadata.rentAmount != null ? tx.metadata.rentAmount : tx.amount);
+
+// This month's payments for a place, newest first, in the place's month.
+// The query reaches a day either side (a zone is up to 14 h from UTC) and
+// each row is then placed in its real month.
+async function monthPayments(place, now = new Date()) {
+  const tz = place.tz || 'UTC';
+  const t = partsIn(now, tz);
   const { from, to } = monthBounds(t.y, t.m);
   const filter = await placeFilter(place);
-  if (filter.fromUserId === null) return null;
-  return Transaction.findOne({ ...filter, createdAt: { $gte: from, $lt: to } })
-    .sort({ createdAt: -1 }).select('referenceId amount currency createdAt fromUserId').lean();
+  if (filter.fromUserId === null) return [];
+  const rows = await Transaction.find({ ...filter, createdAt: { $gte: from, $lt: to } })
+    .sort({ createdAt: -1 }).select('referenceId amount currency createdAt fromUserId metadata.rentShort metadata.rentAmount').lean();
+  return rows.filter((r) => inMonth(r.createdAt, t, tz));
+}
+// The month as the place sees it: the payment that settled it, if any, and
+// what part payments have come in so far when none has. A part payment
+// (metadata.rentShort) never marks the month paid.
+function monthStateFrom(rows) {
+  const paid = rows.find((r) => !(r.metadata && r.metadata.rentShort)) || null;
+  const paidSoFar = paid ? 0 : round2(rows.reduce((a, r) => a + rentWorth(r), 0));
+  return { paid, paidSoFar };
+}
+async function monthState(place, now = new Date()) {
+  return monthStateFrom(await monthPayments(place, now));
+}
+// This month's payment for a place, if it is paid in full.
+async function paidThisMonth(place, now = new Date()) {
+  return (await monthState(place, now)).paid;
 }
 
 async function placeHistory(place, limit = 24) {
   const filter = await placeFilter(place);
   if (filter.fromUserId === null) return [];
   return Transaction.find(filter)
-    .sort({ createdAt: -1 }).limit(limit).select('referenceId receiptCode amount currency createdAt metadata.sourceAmount metadata.sourceCurrency metadata.rentAuto').lean();
+    .sort({ createdAt: -1 }).limit(limit).select('referenceId receiptCode amount currency createdAt metadata.sourceAmount metadata.sourceCurrency metadata.rentAuto metadata.rentShort').lean();
 }
 
 async function publicPlace(place, me, now = new Date()) {
   const other = await User.findOne({ symbolId: place.counterpartySymbolId }).select('symbolId fullName countryIso nameIsMobile creatorProfile.handle').lean();
   const due = nextDue(place, now);
-  const paid = await paidThisMonth(place, now);
+  const { paid, paidSoFar } = await monthState(place, now);
+  const owed = await amountDue(place, now, paidSoFar);
   const t = partsIn(now, place.tz || 'UTC');
   const thisMonth = monthKey(t);
   const tried = (place.attempts || []).find((a) => a.month === thisMonth) || null;
@@ -136,7 +175,7 @@ async function publicPlace(place, me, now = new Date()) {
       countryIso: other.countryIso || null,
     } : { symbolId: place.counterpartySymbolId, name: 'GLOOBAL User', countryIso: null },
     nextDue: { date: `${due.y}-${String(due.m).padStart(2, '0')}-${String(due.d).padStart(2, '0')}`, inDays: daysUntil(due, now, place.tz || 'UTC') },
-    thisMonth: paid ? { paid: true, at: paid.createdAt, referenceId: paid.referenceId, amount: paid.amount } : { paid: false, tried: tried ? { at: tried.at, outcome: tried.outcome } : null },
+    thisMonth: paid ? { paid: true, at: paid.createdAt, referenceId: paid.referenceId, amount: paid.amount } : { paid: false, tried: tried ? { at: tried.at, outcome: tried.outcome } : null, paidSoFar, left: owed.amount },
     createdAt: place.createdAt,
     ...(await linkedView(place)),
   };
@@ -150,12 +189,30 @@ async function linkedView(place) {
     bill: s && s.bill ? { lines: s.bill.lines, total: s.bill.total } : null,
   };
 }
-// What a place asks for this month: the bill when connected, else the rent.
-async function amountDue(place) {
-  if (!place.linkId) return { amount: place.amount, ok: true, pending: false };
+// What a place still asks for this month: the bill when connected, else
+// the rent — less any part payments already made this month. `total` is
+// the whole figure; `amount` is what is left of it.
+async function amountDue(place, now = new Date(), paidSoFar = null) {
+  const sofar = paidSoFar === null ? (await monthState(place, now)).paidSoFar : paidSoFar;
+  const left = (total) => Math.max(0, round2(total - sofar));
+  if (!place.linkId) return { amount: left(place.amount), total: round2(place.amount), ok: true, pending: false };
   const s = await rentLink.linkedPlaceState(place);
-  if (!s || !s.connected || !s.bill) return { amount: place.amount, ok: false, pending: false };
-  return { amount: s.bill.total, ok: true, pending: s.pending };
+  if (!s || !s.connected || !s.bill) return { amount: left(place.amount), total: round2(place.amount), ok: false, pending: false };
+  return { amount: left(s.bill.total), total: s.bill.total, ok: true, pending: s.pending };
+}
+
+// A payment made by hand "for this place" (Pay now): may it carry the
+// place's stamp, and does it settle the month? Only the place's own person
+// paying the place's own payee is rent; less than what is left is a part
+// payment — it is kept and counted, but the month stays unpaid and the
+// meter readings stay on the bill.
+async function rentStamp(placeId, senderId, receiverSymbolId, amount) {
+  if (!mongoose.isValidObjectId(placeId)) return null;
+  const place = await RentPlace.findById(placeId).lean();
+  if (!place || place.kind !== 'live' || String(place.userId) !== String(senderId) || place.counterpartySymbolId !== receiverSymbolId) return null;
+  const due = await amountDue(place);
+  const worth = round2(amount);
+  return { amount: worth, short: worth < round2(due.amount) };
 }
 
 function cleanPlaceInput(body, kind) {
@@ -199,6 +256,7 @@ async function readRentMandate(req) {
   // while a change of terms is waiting for the tenant.
   const due = await amountDue(place);
   if (!due.ok || due.pending) throw new Error('no standing instruction for this place');
+  if (!(due.amount > 0)) throw new Error('nothing left to pay for this place');
   place.mandateAmount = due.amount;
   return place;
 }
@@ -261,7 +319,7 @@ async function runRentAutoSettle(now = new Date()) {
     // 0232: a connected place asks for its bill; one whose connection is
     // not (or no longer) in force asks for nothing; a change of terms that
     // waits for the tenant turns paying-by-itself into a reminder.
-    const owed = await amountDue(place);
+    const owed = await amountDue(place, now);
     if (!owed.ok) continue;
     const figure = owed.amount;
     const auto = place.mode === 'auto' && place.mandateAt && !owed.pending;
@@ -278,13 +336,23 @@ async function runRentAutoSettle(now = new Date()) {
         await RentPlace.updateOne({ _id: place._id }, { $push: { reminders: { month, at: now, kind: 'ahead' } } });
       }
     }
-    if (t.d !== place.dueDay || paid) continue;
+    // On the due day — or, if the server slept through it, on the first day
+    // after it that it is awake this month: late beats never. A place set
+    // up (or told to pay by itself) after this month's due day waits for
+    // next month; whatever happened this month was settled without it.
+    if (t.d < place.dueDay || paid || !(figure > 0)) continue;
+    if (t.d > place.dueDay) {
+      const since = partsIn(new Date((auto && place.mandateAt) || place.createdAt || now), place.tz || 'UTC');
+      const before = since.y < t.y || (since.y === t.y && (since.m < t.m || (since.m === t.m && since.d <= place.dueDay)));
+      if (!before) continue;
+    }
+    const late = t.d > place.dueDay;
     if ((place.attempts || []).some((a) => a.month === month)) continue;
     if (auto) {
       done.push([String(place._id), await settleOne(place, now, figure)]);
     } else if (!(place.reminders || []).some((r) => r.month === month && r.kind === 'day')) {
       const owner = await User.findById(place.userId).select('_id').lean();
-      if (owner) await Notification.create({ userId: owner._id, type: 'payment', title: `Rent due today · ${place.name}`, message: `${formatMoneyPair(figure, place.currency)}${owed.pending ? ' · the new terms wait for you, so it did not pay by itself' : ''}. Tap to pay.`, metadata: { rentPlaceId: String(place._id) } }).catch(() => {});
+      if (owner) await Notification.create({ userId: owner._id, type: 'payment', title: `${late ? 'Rent is due' : 'Rent due today'} · ${place.name}`, message: `${formatMoneyPair(figure, place.currency)}${owed.pending ? ' · the new terms wait for you, so it did not pay by itself' : ''}. Tap to pay.`, metadata: { rentPlaceId: String(place._id) } }).catch(() => {});
       await RentPlace.updateOne({ _id: place._id }, { $push: { reminders: { month, at: now, kind: 'day' } } });
     }
   }
@@ -317,7 +385,7 @@ function registerRentRoutes(app, { requireAuth, writeLimit, lookupLimit, verifyP
     try {
       const place = await own(req, res); if (!place) return undefined;
       const history = await placeHistory(place);
-      return res.json({ success: true, place: await publicPlace(place, req.authUser), history: history.map((h) => ({ referenceId: h.referenceId, receiptCode: h.receiptCode || null, amount: h.amount, currency: h.currency, at: h.createdAt, auto: Boolean(h.metadata && h.metadata.rentAuto) })) });
+      return res.json({ success: true, place: await publicPlace(place, req.authUser), history: history.map((h) => ({ referenceId: h.referenceId, receiptCode: h.receiptCode || null, amount: h.amount, currency: h.currency, at: h.createdAt, auto: Boolean(h.metadata && h.metadata.rentAuto), part: Boolean(h.metadata && h.metadata.rentShort) })) });
     } catch (error) {
       console.error('rent place error:', error);
       return res.status(500).json({ success: false, message: 'Could not load this place just now.' });
@@ -431,4 +499,4 @@ function startRentAutoSettle() {
   setInterval(tick, 60 * 60 * 1000).unref();
 }
 
-module.exports = { amountDue, configureRent, registerRentRoutes, readRentMandate, mandateCovers, runRentAutoSettle, startRentAutoSettle, nextDue, daysUntil, MANDATE_HEADER };
+module.exports = { amountDue, rentStamp, monthStateFrom, inMonth, monthBounds, partsIn, configureRent, registerRentRoutes, readRentMandate, mandateCovers, runRentAutoSettle, startRentAutoSettle, nextDue, daysUntil, MANDATE_HEADER };

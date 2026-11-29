@@ -139,10 +139,12 @@ const hasPending = (link) => { const l = latest(link); return Boolean(l && l.v >
 // The last rent the tenant paid the owner. A reading added after it is on
 // the next bill.
 // Only payments made FOR this place count (Pay now and paying-by-itself
-// stamp them); buying something from the owner's shop is not rent.
+// stamp them); buying something from the owner's shop is not rent. A part
+// payment does not count either: the readings stay on the bill until the
+// month is settled.
 async function lastPaidAt(link) {
   if (!link.tenantPlaceId) return null;
-  const tx = await Transaction.findOne({ fromUserId: link.tenantUserId, toUserId: link.ownerUserId, status: 'success', type: 'send', 'metadata.rentPlaceId': String(link.tenantPlaceId) })
+  const tx = await Transaction.findOne({ fromUserId: link.tenantUserId, toUserId: link.ownerUserId, status: 'success', type: 'send', 'metadata.rentPlaceId': String(link.tenantPlaceId), 'metadata.rentShort': { $ne: true } })
     .sort({ createdAt: -1 }).select('createdAt').lean();
   return tx ? tx.createdAt : null;
 }

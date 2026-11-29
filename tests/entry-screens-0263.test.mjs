@@ -26,9 +26,10 @@ test("the number sits in a card, ringed green when right and red when wrong", ()
 });
 
 test("the round pad's own dots are hidden where the twelve places already show progress", () => {
-  assert.match(pad, /function SymbolDialPad\(\{ value, onChange, length, showLogo = true, soundWhileTyping = false, showDots = true \}\)/);
+  assert.match(pad, /function SymbolDialPad\(\{ value, onChange, length, showLogo = true, soundWhileTyping = false, showDots = true, dotsSlot = null \}\)/);
   assert.match(pad, /\{showDots \? <div data-testid="symbol-dial-dots"/);
-  assert.match(steps, /soundWhileTyping showDots=\{false\} \/>/);
+  assert.match(steps, /soundWhileTyping showDots=\{false\} dotsSlot=\{dots\} \/>/);
+  assert.match(pad, /\/>\)\}<\/div> : dotsSlot\}/, "the screen's own twelve dots take that place");
 });
 
 test("with a suggestion under the field, the space above the pad is shared more evenly", () => {
@@ -42,8 +43,8 @@ test("no line under the header on the number, ID and invited steps (29 Nov); the
 });
 
 test("the ID screens say twelve with twelve dots under the header, filling as symbols go in", () => {
-  assert.match(steps, /subtitle=\{subtitle \|\| \(suggestion \? null : dots\)\}/, "under the header, unless an ID is suggested");
-  assert.match(steps, /\{suggestion\}\{suggestion \? <div style=\{\{ marginTop: 12 \}\}>\{dots\}<\/div> : null\}/, "below the suggested ID where there is one");
+  assert.match(steps, /showDots=\{false\} dotsSlot=\{dots\}/, "in the round pad's top row, beside the ear switch");
+  assert.match(steps, /\n    subtitle=\{subtitle\}/, "nothing of them under the header");
   assert.match(steps, /aria-label=\{`\$\{Math\.min\(count, length\)\} of \$\{length\} symbols`\}/);
   assert.match(steps, /marginLeft: i > 0 && i % 4 === 0 \? 6 : 0,/, "four, four and four, like the places");
 });

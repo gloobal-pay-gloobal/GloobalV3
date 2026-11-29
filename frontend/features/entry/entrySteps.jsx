@@ -261,16 +261,17 @@ function GloobalSymbolStep({ purpose = "create", value = "", length = 12, onChan
   // (29 Nov) The ID step carries the suggestion under its field, so the
   // space between it and the round pad is shared more evenly: the pad no
   // longer sits alone under a large empty gap.
-  // (29 Nov) Where an ID is suggested, the twelve dots sit below it.
+  // (29 Nov) The twelve dots sit in the round pad's own top row, beside the
+  // ear switch.
   const dots = <GloobalSymbolDots count={chars.length} length={length} tone={bad ? "bad" : complete ? "ok" : ""} />;
   return <GloobalEntryScreen testid={testid} mark={!title && !referral ? null : mark} background={background} onBack={onBack} help={help} lowGap={suggestion ? 1.1 : 2.2}
     title={title || (referral ? "Who invited you?" : <GloobalLoginHead />)}
-    subtitle={subtitle || (suggestion ? null : dots)}
+    subtitle={subtitle}
     modes={modes}
     field={<GloobalSlotsBox value={value} length={length} done={complete && !bad && (!login || found || !error)} bad={bad} testid="gloobal-symbol-slots" label={`${chars.length} of ${length} symbols`} card={card} />}
     hint={hint}
-    note={suggestion || notice ? <>{notice}{suggestion}{suggestion ? <div style={{ marginTop: 12 }}>{dots}</div> : null}</> : null}
-    pad={<div style={{ flexShrink: 0, display: "flex", justifyContent: "center", width: "100%" }}><SymbolDialPad value={value} onChange={onChange} length={length} soundWhileTyping showDots={false} /></div>}
+    note={suggestion || notice ? <>{notice}{suggestion}</> : null}
+    pad={<div style={{ flexShrink: 0, display: "flex", justifyContent: "center", width: "100%" }}><SymbolDialPad value={value} onChange={onChange} length={length} soundWhileTyping showDots={false} dotsSlot={dots} /></div>}
     button={<Button onClick={go} disabled={!complete || busy || (referral && preview && preview.status === "none")} label={login ? "Log in" : referral ? "Continue" : "Choose"} testid="gloobal-symbol-go">{busy ? "Checking…" : login ? "Log in" : referral ? "Continue" : "Choose"}</Button>}
     footer={referral && onSkip ? <GloobalEntryLink onClick={onSkip} testid="gloobal-referral-skip">Skip for now</GloobalEntryLink> : footer} />;
 }

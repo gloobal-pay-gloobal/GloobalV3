@@ -58,7 +58,7 @@ function SymbolChipRow({ length, value, masked, boxSize = 21, justify = "flex-st
 // symbol is in, and goes again when the box is cleared — the pay pad wants
 // nothing but the dial until somebody starts dialling. Everywhere else it
 // is always shown, as before.
-function SymbolDialPad({ value, onChange, length, showLogo = true, soundWhileTyping = false, showDots = true }) {
+function SymbolDialPad({ value, onChange, length, showLogo = true, soundWhileTyping = false, showDots = true, dotsSlot = null }) {
   // Same symbol set as DIAL_SYMBOLS (the module-level constant Secure
   // ID/general ID generation actually use) — this used to be its own
   // separate, independently-hardcoded copy, which is exactly how it
@@ -323,7 +323,7 @@ function SymbolDialPad({ value, onChange, length, showLogo = true, soundWhileTyp
       boxShadow: i < value.length ? `0 2px 6px rgba(${T.accentRgb},0.35)` : "none",
       transition: "background 0.15s ease, box-shadow 0.15s ease"
     }}
-  />)}</div> : null}{(!soundWhileTyping || value.length > 0) && <button
+  />)}</div> : dotsSlot}{(!soundWhileTyping || value.length > 0) && <button
     type="button"
     onClick={() => {
       const next = !soundOn;

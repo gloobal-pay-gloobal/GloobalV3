@@ -125,6 +125,22 @@ function GloobalFieldCard({ children, card = T.surface, tone = "" }) {
   return <div data-testid="gloobal-field-card" style={{ width: "100%", padding: "8px 14px", borderRadius: 20, background: card, boxShadow: ring ? `${T.shadowCard}, inset 0 0 0 2px ${ring}` : T.shadowCard, boxSizing: "border-box", flexShrink: 0, transition: "box-shadow 0.18s ease" }}>{children}</div>;
 }
 
+// (29 Nov, the founder) Twelve dots under the header say "an ID is twelve
+// symbols" without words, in place of the line that used to say it: they
+// fill one by one as the symbols go in, in four, four and four like the
+// places below, and turn green when all twelve are in (red if it is wrong).
+function GloobalSymbolDots({ count = 0, length = 12, tone = "" }) {
+  const on = tone === "bad" ? T.negative : tone === "ok" ? T.positive : T.accent;
+  return <span data-testid="gloobal-symbol-dots" role="img" aria-label={`${Math.min(count, length)} of ${length} symbols`} style={{ display: "inline-flex", alignItems: "center", gap: 6, padding: "3px 0" }}>{Array.from({ length }, (_, i) => <span key={i} data-on={i < count ? "1" : undefined} style={{
+    width: 9, height: 9, borderRadius: "50%", boxSizing: "border-box", flexShrink: 0,
+    marginLeft: i > 0 && i % 4 === 0 ? 6 : 0,
+    background: i < count ? on : "transparent",
+    border: `1.5px solid ${i < count ? on : T.line}`,
+    boxShadow: i < count ? `0 2px 6px ${hexToRgba(on, 0.35)}` : "none",
+    transition: "background 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease"
+  }} />)}</span>;
+}
+
 // What is happening, in one line under the field.
 function GloobalEntryHint({ tone = "soft", children, testid = "gloobal-entry-hint" }) {
   const color = tone === "ok" ? T.positive : tone === "bad" ? T.negative : T.inkFaint;
@@ -247,7 +263,7 @@ function GloobalSymbolStep({ purpose = "create", value = "", length = 12, onChan
   // longer sits alone under a large empty gap.
   return <GloobalEntryScreen testid={testid} mark={!title && !referral ? null : mark} background={background} onBack={onBack} help={help} lowGap={suggestion ? 1.1 : 2.2}
     title={title || (referral ? "Who invited you?" : <GloobalLoginHead />)}
-    subtitle={subtitle}
+    subtitle={subtitle || <GloobalSymbolDots count={chars.length} length={length} tone={bad ? "bad" : complete ? "ok" : ""} />}
     modes={modes}
     field={<GloobalSlotsBox value={value} length={length} done={complete && !bad && (!login || found || !error)} bad={bad} testid="gloobal-symbol-slots" label={`${chars.length} of ${length} symbols`} card={card} />}
     hint={hint}

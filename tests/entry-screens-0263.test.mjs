@@ -40,3 +40,9 @@ test("no line under the header on the number, ID and invited steps (29 Nov); the
   for (const gone of ["Your mobile number · then your PIN", "Your mobile number · we send it a code", "Your 12-symbol ID · then your PIN", "12 symbols · where your money arrives", "you can skip this", "Free · one ID for calls, chats and money"]) assert.ok(!steps.includes(gone), gone);
   assert.match(steps, /subtitle=\{subtitle \|\| <>Sent to \{to\}/, "the code step still says where the code went, with Edit number");
 });
+
+test("the ID screens say twelve with twelve dots under the header, filling as symbols go in", () => {
+  assert.match(steps, /subtitle=\{subtitle \|\| <GloobalSymbolDots count=\{chars\.length\} length=\{length\} tone=\{bad \? "bad" : complete \? "ok" : ""\} \/>\}/);
+  assert.match(steps, /aria-label=\{`\$\{Math\.min\(count, length\)\} of \$\{length\} symbols`\}/);
+  assert.match(steps, /marginLeft: i > 0 && i % 4 === 0 \? 6 : 0,/, "four, four and four, like the places");
+});

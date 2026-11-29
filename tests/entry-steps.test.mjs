@@ -71,9 +71,13 @@ describe("in a browser", () => {
       await page.getByLabel("Verify code", { exact: true }).click();
       await page.getByTestId("gloobal-symbol-step").waitFor({ timeout: 10000 });
       assert.equal(await page.getByTestId("gloobal-entry-title").getByLabel("Gloobal ID", { exact: true }).count(), 1, "choosing: the GLOOBAL ID mark too");
-      assert.equal(await page.getByTestId("gloobal-entry-subtitle").count(), 0, "no line under the header (29 Nov)");
+      // (29 Nov) No words under the header: twelve dots, filling as the
+      // symbols go in.
+      assert.equal(await page.getByTestId("gloobal-symbol-dots").getAttribute("aria-label"), "0 of 12 symbols");
+      assert.equal((await page.getByTestId("gloobal-entry-subtitle").innerText()).trim(), "", "dots, not words");
       await page.getByLabel("Use suggested Gloobal ID 1").click();
       await page.waitForFunction(() => document.querySelectorAll("[data-testid=gloobal-symbol-slots] [data-filled]").length === 12, null, { timeout: 5000 });
+      assert.equal(await page.getByTestId("gloobal-symbol-dots").getAttribute("aria-label"), "12 of 12 symbols");
       await page.getByLabel("Choose", { exact: true }).click();
       await page.getByText("Who invited you?").waitFor({ timeout: 10000 });
       assert.equal(await page.getByLabel("Continue", { exact: true }).count(), 1, "who invited you: still Continue");
@@ -119,7 +123,7 @@ describe("in a browser", () => {
       // switch and the field say it.
       const top = (id) => page.getByTestId(id).evaluate((n) => n.getBoundingClientRect().top);
       assert.ok(await top("gloobal-login-mode-id") > await top("gloobal-entry-title"));
-      assert.equal(await page.getByTestId("gloobal-entry-subtitle").count(), 0);
+      assert.ok(await top("gloobal-symbol-dots") > await top("gloobal-login-mode-id"), "the twelve dots under the switch");
       await page.getByTestId("gloobal-login-mode-mobile").click();
       await page.getByTestId("gloobal-phone-step").waitFor({ timeout: 5000 });
       assert.equal(await page.getByTestId("gloobal-entry-subtitle").count(), 0);

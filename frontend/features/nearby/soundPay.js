@@ -349,12 +349,56 @@ async function soundPayRunning(ctx, ms = 1500) {
 // Plays the ID (and amount). Resolves true when the last play has finished,
 // or false if this phone cannot play sound from a web page (or audio is
 // still locked: no tap has reached it yet).
-async function soundPayPlay({ gloobalId, side, amount }) {
-  const values = soundPayEncode({ gloobalId, side, amount });
+// ── THE TONE BEFORE THE CHIRP ───────────────────────────────────────────
+//
+// A short tune the receiver picks, played once before the chirp so the two
+// people hear "this is the phone asking". Its notes all sit BELOW the data
+// band (the lowest data tone is SOUND_PAY_BASE_HZ, 1800 Hz), so a listening
+// phone never mistakes them for part of an ID; "classic" is the chirp alone.
+// The choice is kept on this phone only.
+var SOUND_PAY_TONE_KEY = "gloobal.soundPayTone";
+var SOUND_PAY_TONE_CHOICES = [
+  { key: "classic", label: "Classic", notes: [] },
+  { key: "bell", label: "Bell", notes: [[784, 180], [523, 320]] },
+  { key: "rise", label: "Rise", notes: [[523, 120], [659, 120], [784, 240]] }
+];
+var SOUND_PAY_TONE_PAUSE_MS = 140;
+function soundPayToneFind(key) {
+  return SOUND_PAY_TONE_CHOICES.find((t) => t.key === key) || SOUND_PAY_TONE_CHOICES[0];
+}
+function soundPayToneLoad() {
+  try { return soundPayToneFind(localStorage.getItem(SOUND_PAY_TONE_KEY)).key; } catch (e) { return SOUND_PAY_TONE_CHOICES[0].key; }
+}
+function soundPayToneSave(key) {
+  try { localStorage.setItem(SOUND_PAY_TONE_KEY, soundPayToneFind(key).key); return true; } catch (e) { return false; }
+}
+// The tune as samples: each note rings and fades (a struck sound, not a
+// beep), then a short pause before the chirp. Empty for "classic".
+function soundPayToneSamples(key, sampleRate = SOUND_PAY_RATE_HINT, volume = 0.6) {
+  const notes = soundPayToneFind(key).notes;
+  if (!notes.length) return new Float32Array(0);
+  const lens = notes.map((n) => Math.round((n[1] / 1000) * sampleRate));
+  const pause = Math.round((SOUND_PAY_TONE_PAUSE_MS / 1000) * sampleRate);
+  const out = new Float32Array(lens.reduce((a, n) => a + n, 0) + pause);
+  const attack = Math.round(0.005 * sampleRate);
+  let at = 0;
+  notes.forEach((n, k) => {
+    const w = (2 * Math.PI * n[0]) / sampleRate;
+    for (let i = 0; i < lens[k]; i += 1) {
+      const env = Math.min(1, i / attack) * Math.exp((-3.2 * i) / lens[k]) * Math.min(1, (lens[k] - 1 - i) / attack);
+      out[at + i] = volume * env * Math.sin(w * i);
+    }
+    at += lens[k];
+  });
+  return out;
+}
+
+// Plays samples through the unlocked context; resolves true when they have
+// finished, false when this phone cannot play.
+async function soundPayPlaySamples(samples) {
   const ctx = soundPayUnlock();
-  if (!values || !ctx) return false;
+  if (!ctx || !samples || !samples.length) return false;
   if (!(await soundPayRunning(ctx))) return false;
-  const samples = soundPaySamples(values, ctx.sampleRate);
   const buffer = ctx.createBuffer(1, samples.length, ctx.sampleRate);
   buffer.copyToChannel(samples, 0);
   const src = ctx.createBufferSource();
@@ -382,6 +426,27 @@ async function soundPayPlay({ gloobalId, side, amount }) {
     };
     src.start();
   });
+}
+
+// The chosen tone, then the chirp, as one sound.
+async function soundPayPlay({ gloobalId, side, amount, tone }) {
+  const values = soundPayEncode({ gloobalId, side, amount });
+  const ctx = soundPayUnlock();
+  if (!values || !ctx) return false;
+  const intro = soundPayToneSamples(tone || "classic", ctx.sampleRate);
+  const chirp = soundPaySamples(values, ctx.sampleRate);
+  const samples = new Float32Array(intro.length + chirp.length);
+  samples.set(intro, 0);
+  samples.set(chirp, intro.length);
+  return soundPayPlaySamples(samples);
+}
+// Hear a tone by itself (the picker). "Classic" has no tune, so a short
+// piece of the chirp's own sound stands in for it.
+function soundPayPreviewTone(key) {
+  const ctx = soundPayUnlock();
+  if (!ctx) return Promise.resolve(false);
+  const tune = soundPayToneSamples(key, ctx.sampleRate);
+  return soundPayPlaySamples(tune.length ? tune : soundPaySamples([SOUND_PAY_START, 4, 9, 13, SOUND_PAY_END], ctx.sampleRate, { plays: 1 }));
 }
 
 // Listens on the microphone until an ID is heard or `timeoutMs` passes.
@@ -473,78 +538,13 @@ async function soundPaySelfTest({ gloobalId, side = "either" } = {}) {
   return { ok: Boolean(heard && heard.gloobalId === gloobalId), heard, stats, error };
 }
 
-// ── YOUR LINE: A HUMAN VOICE BEFORE THE CHIRP ───────────────────────────
+// ── RECORDING AND CLIPS ─────────────────────────────────────────────────
 //
-// The founder, 10 Nov: sound pay is the rare case, so make it human, not a
-// ringtone — "I tap 100 CEL and Play, and what comes is what I have
-// decided, like: arre bhai, thoda jaldi bhej". So before the chirp the
-// phone says the receiver's own line: one they picked, typed (spoken by
-// the phone's voice), or recorded in their own voice. The line is for the
-// people; the chirp after it is still what the other phone reads.
-//
-// Kept on this phone only (localStorage): { on, text, clip } where clip is
-// a recorded data: URL, at most a few seconds.
-var SOUND_PAY_LINE_KEY = "gloobal.soundPayLine";
-var SOUND_PAY_LINE_PRESETS = ["Arre bhai, thoda jaldi bhej", "Chalo, bhej do", "Paise bhej do, please", "Payment, please"];
-var SOUND_PAY_LINE_MAX_TEXT = 60;
+// Sound pay itself no longer says a line (the founder: a tone only, picked
+// from a few). These tools stay because the shop's payment sound records
+// and uploads its own clip with them (CreatorSetupScreen, paymentChime.js).
 var SOUND_PAY_LINE_MAX_MS = 5000;
 var SOUND_PAY_LINE_MAX_CLIP = 400000; // characters of data: URL
-
-function soundPayLineLoad() {
-  const base = { on: true, text: SOUND_PAY_LINE_PRESETS[0], clip: "" };
-  try {
-    const raw = JSON.parse(localStorage.getItem(SOUND_PAY_LINE_KEY) || "null");
-    if (!raw || typeof raw !== "object") return base;
-    return {
-      on: raw.on !== false,
-      text: typeof raw.text === "string" ? raw.text.slice(0, SOUND_PAY_LINE_MAX_TEXT) : base.text,
-      clip: typeof raw.clip === "string" && raw.clip.startsWith("data:audio/") ? raw.clip : ""
-    };
-  } catch (e) {
-    return base;
-  }
-}
-function soundPayLineSave(line) {
-  try { localStorage.setItem(SOUND_PAY_LINE_KEY, JSON.stringify({ on: line.on !== false, text: String(line.text || "").slice(0, SOUND_PAY_LINE_MAX_TEXT), clip: line.clip || "" })); return true; } catch (e) { return false; }
-}
-
-// Says the line and resolves when it has finished (or cannot be said, or
-// has taken too long: the chirp must never wait on a voice that hangs).
-// Call it inside the tap, before any await, so the browser lets it sound.
-function soundPaySayLine(line) {
-  if (!line || line.on === false) return Promise.resolve(false);
-  const text = String(line.text || "").trim();
-  return new Promise((resolve) => {
-    let done = false;
-    const finish = (said) => { if (!done) { done = true; clearTimeout(timer); resolve(said); } };
-    let timer = setTimeout(() => finish(false), line.clip ? SOUND_PAY_LINE_MAX_MS + 1500 : Math.min(7000, 1500 + text.length * 110));
-    try {
-      if (line.clip && typeof Audio !== "undefined") {
-        const a = new Audio(line.clip);
-        a.onended = () => finish(true);
-        a.onerror = () => finish(false);
-        const p = a.play();
-        if (p && p.catch) p.catch(() => finish(false));
-        return;
-      }
-      if (text && typeof window !== "undefined" && window.speechSynthesis && typeof SpeechSynthesisUtterance !== "undefined") {
-        // CEL is said as a word, not spelled (gloobalSpokenText, paymentChime.js).
-        const hindiLine = /[\u0900-\u097F]/.test(text);
-        const u = new SpeechSynthesisUtterance(typeof gloobalSpokenText === "function" ? gloobalSpokenText(text, hindiLine ? "hi-IN" : "en-IN") : text);
-        // Devanagari is read by a Hindi voice; Latin letters (English or
-        // Hinglish) by an Indian-English one, which says "bhai" as written.
-        u.lang = /[\u0900-\u097F]/.test(text) ? "hi-IN" : "en-IN";
-        u.rate = 1;
-        u.onend = () => finish(true);
-        u.onerror = () => finish(false);
-        window.speechSynthesis.cancel();
-        window.speechSynthesis.speak(u);
-        return;
-      }
-    } catch (e) { /* cannot speak here */ }
-    finish(false);
-  });
-}
 
 // Records the receiver's own voice for the line: up to five seconds.
 // Returns { stop, done } where done resolves to a data: URL, or rejects

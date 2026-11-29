@@ -472,6 +472,7 @@ function BazaarSection({ query = "", countryIso = "", excludeSymbolId = "", owne
   // me on: a map needs a "here".
   const [asMap, setAsMap] = useState62(false);
   const [radius, setRadius] = useState62(BAZAAR_DEFAULT_RADIUS);
+  const [nearByMap, setNearByMap] = useState62(false);
   // A place searched for on the map (+ More), when "here" isn't where the phone is.
   const [hereName, setHereName] = useState62("");
   const [here, setHere] = useState62(null);
@@ -685,13 +686,26 @@ function BazaarSection({ query = "", countryIso = "", excludeSymbolId = "", owne
   const pickRadius = async (km) => {
     if (!km) { setNearOn(false); setAsMap(false); if (hereName) { setHere(null); setHereName(""); } if (sort === "near") setSort("paid"); return; }
     setRadius(km);
+    setNearByMap(false);
     if (!nearOn) await toggleNear();
   };
   // Map needs a "here". Picking it with no distance on asks for location
   // once, at the default distance.
+  // The map needs a circle to draw, so opening it switches Near me on. If
+  // the map did that (the person never chose a distance), leaving the map
+  // switches it back off; otherwise the list stays cut to a circle nobody
+  // asked for. A distance they chose themselves is left alone.
+  const leaveMap = () => {
+    setAsMap(false);
+    if (!nearByMap) return;
+    setNearByMap(false);
+    setNearOn(false);
+    if (hereName) { setHere(null); setHereName(""); }
+    if (sort === "near") setSort("paid");
+  };
   const pickMap = async (on) => {
-    if (!on) { setAsMap(false); return; }
-    if (!(nearOn && here)) await toggleNear();
+    if (!on) { leaveMap(); return; }
+    if (!(nearOn && here)) { setNearByMap(true); await toggleNear(); }
     setAsMap(true);
   };
 
@@ -831,20 +845,20 @@ function BazaarSection({ query = "", countryIso = "", excludeSymbolId = "", owne
     display: "flex", alignItems: "center", justifyContent: "space-between", margin: "2px 2px 8px"
   }}><span style={{
     fontSize: 11, fontWeight: 800, color: T.inkSoft, textTransform: "uppercase", letterSpacing: 0.4
-  }}>{heading}{shops ? <span style={{ color: T.inkFaint }}>{` · ${shown.length}`}</span> : null}</span>{busy ? <Loader7 size={13} color={T.inkFaint} style={{ animation: "spin 0.9s linear infinite" }} /> : null}</div>
+  }}>{heading}{shops && shown.length ? <span style={{ color: T.inkFaint }}>{` · ${shown.length}`}</span> : null}</span>{busy ? <Loader7 size={13} color={T.inkFaint} style={{ animation: "spin 0.9s linear infinite" }} /> : null}</div>
   {fallback ? <div data-bazaar-nomatch="" role="status" style={{
     display: "flex", alignItems: "center", gap: 10, margin: "0 0 10px", padding: "10px 12px", borderRadius: 14,
     background: T.accentSoft, color: T.ink
   }}><BzSearchOff size={16} color={T.accent} style={{ flexShrink: 0 }} /><span style={{ minWidth: 0, fontSize: 12.5, fontWeight: 700, lineHeight: 1.4 }}>No shop called “{String(query).replace(/\./g, " ").trim()}” yet. Here's what's on <GloobalWordmark />.</span></div> : null}
-  {mapOn ? <BazaarMap center={here} placeName={hereName} radiusKm={radius} shops={shown} query={query} onRadius={(km) => setRadius(km)} onPlace={(p) => { setHere({ lat: p.lat, lng: p.lng }); setHereName(p.name); setNearOn(true); }} onBackToList={() => setAsMap(false)} onOpen={openShop} onPay={(s) => { const next = bazaarRecentAdd(recent, { query, shop: s }); setRecent(next); bazaarRecentSave(ownerKey, next); if (onOpen) onOpen(s, { pay: true }); }} onToast={onToast} /> : null}{mapOn ? null : <div style={{ borderRadius: T.radiusLg, background: T.surface, boxShadow: T.shadowCard, overflow: "hidden" }}>{
+  {mapOn ? <BazaarMap center={here} placeName={hereName} radiusKm={radius} shops={shown} query={query} onRadius={(km) => setRadius(km)} onPlace={(p) => { setHere({ lat: p.lat, lng: p.lng }); setHereName(p.name); setNearOn(true); }} onBackToList={leaveMap} onOpen={openShop} onPay={(s) => { const next = bazaarRecentAdd(recent, { query, shop: s }); setRecent(next); bazaarRecentSave(ownerKey, next); if (onOpen) onOpen(s, { pay: true }); }} onToast={onToast} /> : null}{mapOn ? null : <div style={{ borderRadius: T.radiusLg, background: T.surface, boxShadow: T.shadowCard, overflow: "hidden" }}>{
     shops === null
       ? <div style={{ padding: "20px 16px", textAlign: "center", fontSize: 12.5, color: T.inkFaint }}>Loading shops…</div>
       : failed && shown.length === 0
         ? <div style={{ padding: "20px 16px", textAlign: "center", fontSize: 12.5, color: T.inkFaint }}>Couldn't load shops just now.</div>
         : shown.length === 0
-          ? <div style={{ padding: "20px 16px", textAlign: "center" }}><div style={{ fontSize: 13, fontWeight: 700, color: T.ink }}>{near ? "No shops in this circle yet" : "No shops found"}</div><div style={{
+          ? <div style={{ padding: "20px 16px", textAlign: "center" }}><div style={{ fontSize: 13, fontWeight: 700, color: T.ink }}>{near ? "No shops in this circle yet" : !query && !activeCount ? "No shops here yet" : "No shops found"}</div><div style={{
             fontSize: 11.5, color: T.inkFaint, marginTop: 3, lineHeight: 1.45
-          }}>{near ? "Try a bigger distance. Only shops that show their address appear in Near me." : activeCount ? "Try removing a filter." : "Try fewer letters, or another category."}</div></div>
+          }}>{near ? "Try a bigger distance. Only shops that show their address appear in Near me." : activeCount ? "Try removing a filter." : !query ? "Shops show here as they join GLOOBAL." : "Try fewer letters, or another category."}</div></div>
           : shown.map((s, i) => {
             // ── ONE LINE PER SHOP (0184) ───────────────────────────────
             // The list leads to the shop's page; the page informs. So a

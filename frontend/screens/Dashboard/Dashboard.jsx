@@ -4026,8 +4026,8 @@ function DashboardScreen({ dialCountry, onLogout, onOpenSend, onPayCreator, onPa
       setMoreQuery(text.slice(0, dot));
       setMoreQueryLast(text.slice(dot + 1));
     }}
-    placeholder="First name"
-    aria-label="First name"
+    placeholder="Shop name"
+    aria-label="Shop name, first word"
     autoCapitalize="none"
     autoCorrect="off"
     spellCheck={false}
@@ -4054,8 +4054,8 @@ function DashboardScreen({ dialCountry, onLogout, onOpenSend, onPayCreator, onPa
   }}>.</span><input
     value={moreQueryLast}
     onChange={(e) => setMoreQueryLast(e.target.value)}
-    placeholder="Last name"
-    aria-label="Last name"
+    placeholder="second word"
+    aria-label="Shop name, second word"
     autoCapitalize="none"
     autoCorrect="off"
     spellCheck={false}

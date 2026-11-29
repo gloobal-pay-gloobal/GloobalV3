@@ -362,8 +362,8 @@ describe("the strip itself", () => {
 
 describe("the search is shaped like a creator's name", () => {
   test("two boxes with a divider between them", () => {
-    assert.match(dash, /placeholder="First name"/);
-    assert.match(dash, /placeholder="Last name"/);
+    assert.match(dash, /placeholder="Shop name"/);
+    assert.match(dash, /placeholder="second word"/);
     assert.doesNotMatch(dash, /placeholder="Search businesses & services"/,
       "the single search box is back");
   });
@@ -392,7 +392,7 @@ describe("the search is shaped like a creator's name", () => {
   test("neither box autocapitalises", () => {
     // A phone keyboard capitalising `rasoi` produces a name that does
     // not match what everybody else types.
-    const at = dash.indexOf('placeholder="First name"');
+    const at = dash.indexOf('placeholder="Shop name"');
     const block = dash.slice(at - 400, at + 400);
     assert.match(block, /autoCapitalize="none"/);
   });

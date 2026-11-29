@@ -252,8 +252,8 @@ test("the finder searches the way the other search does", () => {
   // Two boxes shaped like the name itself. A single box makes somebody
   // type the dot, and a dot in the wrong half is the one thing
   // buildCreatorHandle refuses outright.
-  assert.match(src, /placeholder="First name"/);
-  assert.match(src, /placeholder="Last name"/);
+  assert.match(src, /placeholder="Shop name"/);
+  assert.match(src, /placeholder="second word"/);
   assert.match(src, /last\.trim\(\) \? `\$\{typed\}\.\$\{last\.trim\(\)\}` : typed/,
     "exact name, built from both boxes");
   // Same guards as Pay & Services: debounced, and ordered.

@@ -109,7 +109,7 @@ function CreatorFinder({
     id="creator-finder-first"
     value={first}
     onChange={(e) => setFirst(e.target.value)}
-    placeholder="First name"
+    placeholder="Shop name"
     autoComplete="off"
     // While Gloobal's own board is up, the phone's must not also open:
     // two keyboards stacked leaves about an inch of screen. inputMode
@@ -127,7 +127,7 @@ function CreatorFinder({
     id="creator-finder-last"
     value={last}
     onChange={(e) => setLast(e.target.value)}
-    placeholder="Last name"
+    placeholder="second word"
     autoComplete="off"
     inputMode={kbField ? "none" : undefined}
     onFocus={() => { if (kbField) setKbField("last"); }}

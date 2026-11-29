@@ -53,3 +53,11 @@ test("the screen has a tone row and no line to type, record or upload", () => {
   assert.match(lib, /function soundPayRecordLine\(\)/, "the shop's payment sound still records with it");
   assert.doesNotMatch(ui, /rgba\(124,92,255/, "highlights follow the theme");
 });
+
+test("the amount is written as the number, then CEL and the money's sign", () => {
+  assert.match(ui, /<GeuTwin amount=\{Number\(amount\) \|\| 0\} currency=\{currency\} own=\{currency\} digits=\{amount\} \/>/);
+  assert.doesNotMatch(ui, /\{currencySign\}\{q\}/, "no bare sign in front of the quick amounts");
+  assert.doesNotMatch(ui, /Play · \$\{currencySign\}\$\{amount\}/, "nor in front of the amount on Play");
+  const dash = read("frontend/screens/Dashboard/Dashboard.jsx");
+  assert.match(dash, /currencySign=\{currencySuffix\(collectionCurrency\)\}\s+currency=\{collectionCurrency\}/);
+});

@@ -37,7 +37,15 @@ function SoundWaves({ on, color }) {
 // The amount screen, inside the Earn sheet. The amount is optional: left
 // blank, the payer types it on their side.
 var SOUND_PAY_QUICK_AMOUNTS = ["50", "100", "200", "500"];
-function SoundPayReceivePanel({ gloobalId, side, onToast, currencySign = "" }) {
+// The amount is written the way every figure in the app is: the number,
+// then its two names — "500 CEL │ ₹" — never a bare sign in front of it.
+// `digits` keeps exactly what was typed ("12." while a decimal is coming).
+function soundPayFigure(amount, currency, currencySign) {
+  if (currency && typeof GeuTwin === "function") return <GeuTwin amount={Number(amount) || 0} currency={currency} own={currency} digits={amount} />;
+  return <>{amount}{currencySign ? ` ${currencySign}` : ""}</>;
+}
+
+function SoundPayReceivePanel({ gloobalId, side, onToast, currencySign = "", currency = "" }) {
   const [amount, setAmount] = useState99("");
   const [playing, setPlaying] = useState99(false);
   const [playedOnce, setPlayedOnce] = useState99(false);
@@ -75,8 +83,7 @@ function SoundPayReceivePanel({ gloobalId, side, onToast, currencySign = "" }) {
     {/* The figure: what the other phone will be asked for. */}
     <div style={{ textAlign: "center", padding: "8px 0 4px" }}>
       <div style={{ display: "inline-flex", alignItems: "baseline", gap: 6, minHeight: 52 }}>
-        {amount && currencySign && <span style={{ fontSize: 24, fontWeight: 700, color: T.inkSoft }}>{currencySign}</span>}
-        <span data-testid="sound-pay-amount" style={{ fontFamily: T.fontDisplay, fontSize: amount ? 44 : 26, fontWeight: 800, color: amount ? T.ink : T.inkFaint, letterSpacing: amount ? -1 : 0, lineHeight: 1.1 }}>{amount || "Any amount"}</span>
+        <span data-testid="sound-pay-figure" style={{ fontFamily: T.fontDisplay, fontSize: amount ? 44 : 26, fontWeight: 800, color: amount ? T.ink : T.inkFaint, letterSpacing: amount ? -1 : 0, lineHeight: 1.1, whiteSpace: "nowrap" }}>{amount ? soundPayFigure(<span data-testid="sound-pay-amount">{amount}</span>, currency, currencySign) : <span data-testid="sound-pay-amount">Any amount</span>}</span>
       </div>
       <div style={{ fontSize: 12, fontWeight: 600, color: T.inkSoft, marginTop: 2 }}>{amount ? "They'll see this amount, ready to pay" : "Leave blank and they type the amount"}</div>
     </div>
@@ -86,7 +93,7 @@ function SoundPayReceivePanel({ gloobalId, side, onToast, currencySign = "" }) {
       data-testid={`sound-pay-quick-${q}`}
       onClick={() => setAmount(q)}
       style={{ flex: 1, height: 36, borderRadius: 999, border: `1.5px solid ${amount === q ? T.accent : T.line}`, background: amount === q ? hexToRgba(T.accent, 0.1) : T.surface, color: amount === q ? T.accent : T.inkSoft, fontSize: 13, fontWeight: 800, fontFamily: "inherit", cursor: "pointer" }}
-    >{currencySign}{q}</button>)}</div>
+    >{q}</button>)}</div>
     <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 8, marginTop: 12 }}>{SOUND_PAY_KEYS.map((k) => key(k))}</div>
     <SoundPayToneRow tone={tone} onPick={pickTone} disabled={playing} />
     <button
@@ -96,7 +103,7 @@ function SoundPayReceivePanel({ gloobalId, side, onToast, currencySign = "" }) {
       disabled={playing}
       className="v2-tap"
       style={{ width: "100%", height: 54, marginTop: 10, borderRadius: 16, border: "none", background: playing ? T.ink : T.gradButton, color: "#fff", fontSize: 16, fontWeight: 800, fontFamily: "inherit", cursor: playing ? "default" : "pointer", display: "flex", alignItems: "center", justifyContent: "center", gap: 10 }}
-    >{playing ? <><SoundWaves on color="#fff" />Playing… hold the phones close</> : <><SoundPlayIcon size={18} color="#fff" />{playedOnce ? "Play again" : amount ? `Play · ${currencySign}${amount}` : "Play"}</>}</button>
+    >{playing ? <><SoundWaves on color="#fff" />Playing… hold the phones close</> : <><SoundPlayIcon size={18} color="#fff" />{playedOnce ? "Play again" : amount ? <span style={{ whiteSpace: "nowrap" }}>Play · {soundPayFigure(amount, currency, currencySign)}</span> : "Play"}</>}</button>
     <div style={{ fontSize: 11.5, fontWeight: 600, color: T.inkFaint, textAlign: "center", marginTop: 8 }}>Plays 3 times · volume up{soundPayIsApple() ? " · silent switch off" : ""} · the other phone taps Pay</div>
   </div>;
 }
@@ -271,7 +278,7 @@ function SoundPaySelfTest({ gloobalId, side }) {
 // rare case, and the centre is not its place.) Two choices, for two
 // phones near each other: GET PAID (play my ID, with an amount if I want)
 // and PAY (the listening screen, then the same card a scanned QR opens).
-function EarnSheet({ gloobalId, side, onClose, onPay, onToast, currencySign = "" }) {
+function EarnSheet({ gloobalId, side, onClose, onPay, onToast, currencySign = "", currency = "" }) {
   const [mode, setMode] = useState99(null); // null | "receive"
   const big = (testid, Icon, title, sub, onTap, tint) => <button
     type="button"
@@ -287,7 +294,7 @@ function EarnSheet({ gloobalId, side, onClose, onPay, onToast, currencySign = ""
       <div style={{ display: "flex", alignItems: "center", gap: 8 }}><span style={{ fontSize: 17, fontWeight: 800, color: T.ink, fontFamily: T.fontDisplay, flex: 1 }}>{mode === "receive" ? "Get paid" : "Phone to phone"}</span><button type="button" aria-label="Close" onClick={onClose} style={{ width: 32, height: 32, borderRadius: "50%", border: "none", background: T.surface, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center" }}><SoundCloseIcon size={16} color={T.inkSoft} /></button></div>
       <div style={{ fontSize: 12.5, fontWeight: 600, color: T.inkSoft, marginTop: 4, lineHeight: 1.45 }}>{mode === "receive" ? "Your phone plays your ID as a short sound. The other phone taps Pay and hears it." : "Hold the two phones near each other. No scanning, no typing."}</div>
       {mode === "receive"
-        ? <div style={{ marginTop: 10 }}><SoundPayReceivePanel gloobalId={gloobalId} side={side} onToast={onToast} currencySign={currencySign} /></div>
+        ? <div style={{ marginTop: 10 }}><SoundPayReceivePanel gloobalId={gloobalId} side={side} onToast={onToast} currencySign={currencySign} currency={currency} /></div>
         : <div style={{ display: "flex", gap: 10, marginTop: 14 }}>
           {big("earn-receive", SoundPlayIcon, "Get paid", "Play my ID for the phone next to me", () => setMode("receive"), "rgba(34,197,94,0.14)")}
           {big("earn-pay", SoundEarIcon, "Pay", "Listen for their phone, then pay", () => { soundPayUnlock(); onPay(); }, "rgba(239,68,68,0.12)")}

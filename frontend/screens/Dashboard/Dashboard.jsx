@@ -4692,6 +4692,7 @@ function DashboardScreen({ dialCountry, onLogout, onOpenSend, onPayCreator, onPa
     gloobalId={myGloobalId}
     side={shareRole === "merchant" ? "shop" : "person"}
     currencySign={currencySuffix(collectionCurrency)}
+    currency={collectionCurrency}
     onClose={requestCloseEarn}
     onPay={() => { setShowEarn(false); if (onOpenListen) onOpenListen(); else if (onOpenScan) onOpenScan(); }}
   />}{showEssentials && <EssentialsScreen

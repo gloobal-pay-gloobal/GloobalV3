@@ -74,7 +74,9 @@ describe("in a browser", () => {
       // (29 Nov) No words under the header: twelve dots, filling as the
       // symbols go in.
       assert.equal(await page.getByTestId("gloobal-symbol-dots").getAttribute("aria-label"), "0 of 12 symbols");
-      assert.equal((await page.getByTestId("gloobal-entry-subtitle").innerText()).trim(), "", "dots, not words");
+      assert.equal(await page.getByTestId("gloobal-entry-subtitle").count(), 0, "nothing under the header here");
+      assert.ok(await page.getByTestId("gloobal-symbol-dots").evaluate((n) => n.getBoundingClientRect().top)
+        > await page.getByLabel("Use suggested Gloobal ID 1").evaluate((n) => n.getBoundingClientRect().bottom), "the dots sit below the suggested ID");
       await page.getByLabel("Use suggested Gloobal ID 1").click();
       await page.waitForFunction(() => document.querySelectorAll("[data-testid=gloobal-symbol-slots] [data-filled]").length === 12, null, { timeout: 5000 });
       assert.equal(await page.getByTestId("gloobal-symbol-dots").getAttribute("aria-label"), "12 of 12 symbols");

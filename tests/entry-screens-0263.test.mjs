@@ -42,7 +42,8 @@ test("no line under the header on the number, ID and invited steps (29 Nov); the
 });
 
 test("the ID screens say twelve with twelve dots under the header, filling as symbols go in", () => {
-  assert.match(steps, /subtitle=\{subtitle \|\| <GloobalSymbolDots count=\{chars\.length\} length=\{length\} tone=\{bad \? "bad" : complete \? "ok" : ""\} \/>\}/);
+  assert.match(steps, /subtitle=\{subtitle \|\| \(suggestion \? null : dots\)\}/, "under the header, unless an ID is suggested");
+  assert.match(steps, /\{suggestion\}\{suggestion \? <div style=\{\{ marginTop: 12 \}\}>\{dots\}<\/div> : null\}/, "below the suggested ID where there is one");
   assert.match(steps, /aria-label=\{`\$\{Math\.min\(count, length\)\} of \$\{length\} symbols`\}/);
   assert.match(steps, /marginLeft: i > 0 && i % 4 === 0 \? 6 : 0,/, "four, four and four, like the places");
 });

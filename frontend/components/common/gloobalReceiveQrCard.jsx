@@ -563,8 +563,21 @@ function GloobalHellooMark({ size = 18 }) {
   return <svg width={size} height={size} viewBox="0 0 100 100" aria-hidden="true" style={{ flexShrink: 0, display: "block" }}><defs><linearGradient id="gl-helloo-mark" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#3B82F6" /><stop offset="1" stopColor="#1D4ED8" /></linearGradient></defs><rect width="100" height="100" rx="22" fill="url(#gl-helloo-mark)" /><g transform="translate(8 6) scale(0.42)"><path d="M143.8 56.2 A62 62 0 1 0 162 100 H136" fill="none" stroke="#fff" strokeWidth="30" strokeLinecap="round" strokeLinejoin="round" /><path d="M47 132 L26 184 L84 160 Z" fill="#fff" stroke="#fff" strokeWidth="8" strokeLinejoin="round" /><g transform="translate(94 98) scale(2) translate(-12 -12)"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z" fill="#4ADE80" /></g></g></svg>;
 }
 // Opens Helloo on "Send to…" with these words (Helloo: screens/ShareIn.jsx).
-function gloobalOpenHelloo(text) {
-  const url = text ? `${GLOOBAL_HELLOO_APP}/?sharetext=${encodeURIComponent(String(text).slice(0, 1500))}` : `${GLOOBAL_HELLOO_APP}/`;
+// `qr` is the code that goes with the words: { value, style, color }. A
+// picture cannot ride in a link from one app to another, so Helloo is told
+// WHICH code — the pay link, the animal and the colour showing — and draws
+// the same picture itself (it carries this same file). The words and the
+// code then arrive together, as they do from Share.
+function gloobalOpenHelloo(text, qr) {
+  const p = new URLSearchParams();
+  if (text) p.set("sharetext", String(text).slice(0, 1500));
+  if (text && qr && qr.value) {
+    p.set("shareqr", String(qr.value).slice(0, 300));
+    if (qr.style && qr.style !== "classic") p.set("qrstyle", String(qr.style).slice(0, 24));
+    if (qr.color) p.set("qrcolor", String(qr.color).slice(0, 24));
+  }
+  const query = p.toString();
+  const url = query ? `${GLOOBAL_HELLOO_APP}/?${query}` : `${GLOOBAL_HELLOO_APP}/`;
   try { window.open(url, "_blank", "noopener"); } catch (e) { window.location.href = url; }
 }
 
@@ -581,6 +594,18 @@ var GLOOBAL_QR_CARD_BUTTON = {
   fontWeight: 700,
   cursor: "pointer",
   padding: "0 12px"
+};
+
+var GLOOBAL_QR_CARD_ICON_BUTTON = {
+  width: 56,
+  height: 56,
+  borderRadius: "50%",
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "center",
+  cursor: "pointer",
+  padding: 0,
+  flexShrink: 0
 };
 
 // How long each colour holds before the badge turns over.
@@ -789,25 +814,17 @@ function GloobalReceiveQrCard({ gloobalId, name, side, style: forcedStyle = null
         </div>
       </div>
 
-      <div style={{ display: "flex", gap: 10, width: "100%" }}>
-        <button
-          type="button"
-          onClick={handleCopy}
-          aria-label="Copy Gloobal ID"
-          style={{ ...GLOOBAL_QR_CARD_BUTTON, background: T.surface, color: T.ink, border: `1px solid ${T.line}` }}
-        >
-          <Copy4 size={16} aria-hidden="true" />
-          Copy
-        </button>
+      {/* Two ways out, and only two (the founder): Helloo, and the phone's
+          own share sheet. Icons, no words. Both send the code AND its link. */}
+      <div style={{ display: "flex", justifyContent: "center", gap: 22, width: "100%" }}>
         <button
           type="button"
           data-testid="qr-share-helloo"
-          onClick={() => gloobalOpenHelloo(`${side === "shop" && name ? `Pay ${name} on GLOOBAL:` : "Pay me on GLOOBAL:"} ${payload}`)}
+          onClick={() => gloobalOpenHelloo(`${side === "shop" && name ? `Pay ${name} on GLOOBAL:` : "Pay me on GLOOBAL:"} ${payload}`, { value: payload, style: animalLayout ? qrStyle : "classic", color: discColor })}
           aria-label="Send GLOOBAL QR on Helloo"
-          style={{ ...GLOOBAL_QR_CARD_BUTTON, background: T.surface, color: T.ink, border: `1px solid ${T.line}`, gap: 7 }}
+          style={{ ...GLOOBAL_QR_CARD_ICON_BUTTON, background: T.surface, border: `1px solid ${T.line}` }}
         >
-          <GloobalHellooMark size={18} />
-          Helloo
+          <GloobalHellooMark size={26} />
         </button>
         <button
           type="button"
@@ -815,15 +832,14 @@ function GloobalReceiveQrCard({ gloobalId, name, side, style: forcedStyle = null
           disabled={sharing}
           aria-label="Share Gloobal QR"
           style={{
-            ...GLOOBAL_QR_CARD_BUTTON,
+            ...GLOOBAL_QR_CARD_ICON_BUTTON,
             background: T.gradButton,
             color: "#FFFFFF",
             border: "none",
             opacity: sharing ? 0.7 : 1
           }}
         >
-          <Share23 size={16} aria-hidden="true" />
-          Share
+          <Share23 size={22} aria-hidden="true" />
         </button>
       </div>
 

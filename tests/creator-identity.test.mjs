@@ -1087,10 +1087,10 @@ describe("the Creator Profile's code button", () => {
     assert.match(panel, /useAppMapHere\("myshop"\)/);
   });
 
-  test("a pasted address splits into both search boxes", () => {
+  test("a pasted address splits into the two parts of the name", () => {
     const src = dash();
-    assert.match(src, /onPaste=\{\(e\) => \{[\s\S]{0,400}setMoreQuery\(text\.slice\(0, dot\)\);\s*\n\s*setMoreQueryLast\(text\.slice\(dot \+ 1\)\);/);
-    // Plain text with no dot, or with a space, is left to the box.
-    assert.match(src, /if \(dot <= 0 \|\| \/\\s\/\.test\(text\)\) return;/);
+    // One box now: whatever lands in it, typed or pasted, is split at the
+    // first dot or space by the same function.
+    assert.match(src, /const parts = bazaarSearchParts\(text\);\s*\n\s*setMoreText\(text\);\s*\n\s*setMoreQuery\(parts\.first\);\s*\n\s*setMoreQueryLast\(parts\.last\);/);
   });
 });

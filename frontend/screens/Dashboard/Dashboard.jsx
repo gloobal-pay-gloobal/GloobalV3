@@ -1017,6 +1017,16 @@ function DashboardScreen({ dialCountry, onLogout, onOpenSend, onPayCreator, onPa
   // shape as a creator's `first.last` name — see the comment at the
   // inputs for why both of them filter the business list too.
   const [moreQueryLast, setMoreQueryLast] = useState14("");
+  // What is actually in the one search box, spaces and all. The two
+  // parts above are worked out from it; when something else sets the parts
+  // (Gloobal's own keyboard, a recent search, Clear), the box follows.
+  const [moreText, setMoreText] = useState14("");
+  useEffect12(() => {
+    const first = String(moreQuery || "").trim();
+    const last = String(moreQueryLast || "").trim();
+    const parts = bazaarSearchParts(moreText);
+    if (parts.first !== first || parts.last !== last) setMoreText([first, last].filter(Boolean).join(" "));
+  }, [moreQuery, moreQueryLast]);
   // Which half of the search Gloobal's own keyboard is typing into, or ""
   // when the board is closed and the phone's keyboard has the field.
   //
@@ -4015,22 +4025,23 @@ function DashboardScreen({ dialCountry, onLogout, onOpenSend, onPayCreator, onPa
        and बाज़ार, as the heading further down already wrote it — and
        "Pay & Services" sits under it as what else is here. */
   }<span style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", lineHeight: 1.15 }}><span style={{ fontSize: 17, color: T.ink, fontFamily: T.fontDisplay, whiteSpace: "nowrap" }}><b style={{ fontWeight: 800 }}><GloobalWordmark /></b> <span style={{ fontWeight: 600 }}>बाज़ार</span></span><span style={{ fontSize: 11.5, fontWeight: 700, color: T.inkFaint, marginTop: 2 }}>Pay & Services</span></span><BazaarFilterButton count={bzActive} onClick={() => setBzFilterOpen(true)} /></div><div style={{ padding: "0 18px 10px", flexShrink: 0 }}><div style={{ display: "flex", alignItems: "center", gap: 10, background: T.surface, border: `1px solid ${T.line}`, borderRadius: T.radiusMd, padding: "12px 14px", boxShadow: T.shadowCard }}><Search3 size={16} color={T.inkFaint} /><input
-    value={moreQuery}
-    onChange={(e) => setMoreQuery(e.target.value)}
-    // A pasted `rasoi.ghar` lands in the first box whole. Split it at the
-    // dot into both boxes, which is what somebody who copied a creator's
-    // address out of a message expects to happen — and what used to
-    // happen instead was a first box holding a dot the lookup refuses.
-    onPaste={(e) => {
-      const text = String((e.clipboardData && e.clipboardData.getData("text")) || "").trim();
-      const dot = text.indexOf(".");
-      if (dot <= 0 || /\s/.test(text)) return;
-      e.preventDefault();
-      setMoreQuery(text.slice(0, dot));
-      setMoreQueryLast(text.slice(dot + 1));
+    value={moreText}
+    // ── ONE PLAIN BOX (the founder) ─────────────────────────────────
+    // Nobody thinks of a shop's name as two boxes: they type "rasoi
+    // ghar". So this is one ordinary search box, and the space (or a
+    // dot, typed or pasted) is where the name splits into the two parts
+    // the lookup and the Bazaar still work in. The dot is GLOOBAL's to
+    // show, in the results, not the person's to type.
+    onChange={(e) => {
+      const text = e.target.value;
+      const parts = bazaarSearchParts(text);
+      setMoreText(text);
+      setMoreQuery(parts.first);
+      setMoreQueryLast(parts.last);
     }}
-    placeholder="Shop name"
-    aria-label="Shop name, first word"
+    data-testid="bazaar-search-box"
+    placeholder="Search shops and items"
+    aria-label="Search shops and items"
     autoCapitalize="none"
     autoCorrect="off"
     spellCheck={false}
@@ -4038,32 +4049,6 @@ function DashboardScreen({ dialCountry, onLogout, onOpenSend, onPayCreator, onPa
     // keyboard does not come up underneath it.
     inputMode={moreKbField ? "none" : undefined}
     onFocus={() => { if (moreKbField) setMoreKbField("first"); }}
-    style={{ flex: 1, minWidth: 0, border: "none", outline: "none", background: "none", fontSize: 13.5, color: T.ink, fontFamily: "inherit" }}
-  />{
-    /* ── TWO BOXES, THE SAME SHAPE AS A CREATOR'S NAME ────────────────
-       A creator is `first.last`, so this is how you look one up. The
-       divider is drawn between the two inputs rather than typed into
-       either, exactly as the dot is on the setup screen — one idea, one
-       appearance, in both of the places it turns up.
-       Both boxes feed ONE query: typing in either filters businesses by
-       name, and typing in both looks for `first.last`. A second box that
-       only worked for creators would be dead space on a screen that is
-       mostly businesses. */
-  }<span aria-hidden="true" data-name-dot="" style={{
-    // A dot, not a line (the founder): the same dot a creator name is
-    // written with — rasoi.ghar — and the setup screen draws.
-    fontSize: 24, fontWeight: 900, color: T.accent, lineHeight: 1, paddingBottom: 8, flexShrink: 0,
-    opacity: moreQueryLast ? 1 : 0.35, transition: "opacity 0.18s ease"
-  }}>.</span><input
-    value={moreQueryLast}
-    onChange={(e) => setMoreQueryLast(e.target.value)}
-    placeholder="second word"
-    aria-label="Shop name, second word"
-    autoCapitalize="none"
-    autoCorrect="off"
-    spellCheck={false}
-    inputMode={moreKbField ? "none" : undefined}
-    onFocus={() => { if (moreKbField) setMoreKbField("last"); }}
     style={{ flex: 1, minWidth: 0, border: "none", outline: "none", background: "none", fontSize: 13.5, color: T.ink, fontFamily: "inherit" }}
   />{(moreQuery || moreQueryLast) && <button onClick={() => { setMoreQuery(""); setMoreQueryLast(""); }} aria-label="Clear search" style={{ border: "none", background: "none", padding: 0, cursor: "pointer", display: "flex" }}><X3 size={14} color={T.inkFaint} /></button>}<NameKeyboardButton
     active={Boolean(moreKbField)}

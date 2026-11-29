@@ -2276,7 +2276,7 @@ var GloobalApi = {
   // Ranked on the server by recent payments; no amounts come back.
   // Returns the shops as an array; `.fuzzy` on it says they were found by
   // a near spelling ("smosa" → samosa) rather than the words typed.
-  async bazaarSearch({ q = "", category = "", near = null, country = "", openNow = false, sub = "", cats = [], sort = "", minRating = 0, maxPrice = 0, word = "", minShare = null, forMap = false } = {}) {
+  async bazaarSearch({ q = "", category = "", near = null, country = "", openNow = false, sub = "", cats = [], sort = "", minRating = 0, maxPrice = 0, word = "", minShare = null, forMap = false, from = null } = {}) {
     const p = new URLSearchParams();
     // A shared word from creators' own two words (0186).
     if (word) p.set("word", word);
@@ -2292,6 +2292,9 @@ var GloobalApi = {
     if (minShare) p.set("share", String(minShare));
     if (q && maxPrice > 0) p.set("maxPrice", String(maxPrice));
     if (near) { p.set("lat", String(near.lat)); p.set("lng", String(near.lng)); p.set("radiusKm", String(near.radiusKm)); if (forMap) p.set("map", "1"); }
+    // Where the searcher is, for ORDER only: nearer shops first in a typed
+    // search. No circle, nothing is left out because of it.
+    else if (q && from) { p.set("fromLat", String(from.lat)); p.set("fromLng", String(from.lng)); }
     const result = await gloobalApiClient.get(`/api/bazaar?${p.toString()}`);
     const shops = Array.isArray(result && result.shops) ? result.shops : [];
     shops.fuzzy = Boolean(result && result.fuzzy);

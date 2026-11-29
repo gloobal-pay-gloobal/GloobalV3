@@ -48,11 +48,11 @@ test("type a word, flip to Items: rows with price and shop, lazy pictures, cheap
   // Pay & Services, by its tile on the home screen; the bazaar's search is
   // two boxes (first name . last name), and a word goes in the first.
   await page.getByRole("button", { name: /Pay & Services|^More$/ }).first().click({ force: true });
-  await page.getByPlaceholder("Shop name").waitFor({ timeout: 15000 });
-  await page.getByPlaceholder("Shop name").fill("s");
+  await page.getByPlaceholder("Search shops and items").waitFor({ timeout: 15000 });
+  await page.getByPlaceholder("Search shops and items").fill("s");
   await page.waitForTimeout(500);
   assert.equal(await page.getByTestId("bazaar-find").count(), 0, "one letter offers no switch");
-  await page.getByPlaceholder("Shop name").fill("samosa");
+  await page.getByPlaceholder("Search shops and items").fill("samosa");
   // With a word, the switch; Shops is the side shown first.
   await page.getByTestId("bazaar-find").waitFor({ timeout: 10000 });
   assert.equal(await page.getByTestId("bazaar-find-shops").getAttribute("aria-selected"), "true");

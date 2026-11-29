@@ -384,6 +384,9 @@ const FRONTEND_MODULES = [
   "features/badges/badges.jsx",
   "features/used/used.jsx",
   "features/mydata/myData.jsx",
+  // बाज़ार · Needed nearby: what people are asking for (the demand side);
+  // uses Used's small pieces, so it comes after it.
+  "features/needs/needs.jsx",
   "features/bazaar/bazaar.jsx",
   // Where an owner changes how their shop looks. After CreatorPage only
   // for reading order; both are function declarations.

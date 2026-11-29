@@ -199,6 +199,7 @@ const { createHelloo, HELLOO_VOICE_PATH } = require('./lib/helloo');
 const hellooLib = require('./lib/helloo');
 const { createSocial, SOCIAL_MEDIA_PATH } = require('./lib/social');
 const { createUsed } = require('./lib/used');
+const { createNeeds } = require('./lib/needs');
 const { createWork } = require('./lib/work');
 const { createMyData } = require('./lib/mydata');
 const { createViewPass } = require('./lib/viewPass');
@@ -1567,6 +1568,10 @@ createWork({ User, rateLimit, windowMs: WINDOW_MS, currencyOf: async (user) => (
 // GLOOBAL बाज़ार · Used (lib/used.js): people selling their own second-hand
 // things nearby. GLOOBAL keeps 0%: nothing there moves or holds money.
 createUsed({ User, rateLimit, windowMs: WINDOW_MS, viewPass, verifiedHost: verifiedId.requireVerifiedHost, currencyOf: async (user) => (await localCurrencyFor(accountCountryIso(user))) || 'INR' }).mount(app, requireAuth);
+
+// GLOOBAL बाज़ार · Needed nearby (lib/needs.js): what people are asking for
+// and cannot find, counted by how many nearby want it. Words only.
+createNeeds({ User, rateLimit, windowMs: WINDOW_MS, currencyOf: async (user) => (await localCurrencyFor(accountCountryIso(user))) || 'INR' }).mount(app, requireAuth);
 
 // My data (lib/mydata.js): everything you put into GLOOBAL, how far each
 // thing went, and taking it back — one thing or everything at once.
@@ -5722,7 +5727,7 @@ async function bazaarRatings(userIds) {
   return new Map(rows.map((r) => [String(r._id), { avg: Math.round(r.avg * 10) / 10, count: r.count }]));
 }
 
-async function bazaarCandidates({ q = '', rawQ = '', category = '', cats = [], sub = '', near = null, needCategory = false, countryIso = '', openNow = false, maxPrice = 0, newOnly = false, fuzzyOwners = null, word = '', minShare = null }) {
+async function bazaarCandidates({ q = '', rawQ = '', category = '', cats = [], sub = '', near = null, needCategory = false, countryIso = '', openNow = false, maxPrice = 0, newOnly = false, fuzzyOwners = null, word = '', minShare = null, from = null }) {
   const match = {
     'creatorProfile.handle': { $type: 'string', $ne: '' },
     'creatorProfile.listed': { $ne: false }, 'creatorProfile.hiddenByGloobal': { $ne: true }
@@ -5803,7 +5808,7 @@ async function bazaarCandidates({ q = '', rawQ = '', category = '', cats = [], s
   else if (minShare !== null && minShare !== undefined && Number(minShare) > 0) and.push({ cashbackRate: { $gte: Number(minShare) / 100 } });
   if (and.length) match.$and = and;
   const users = await User.find(match)
-    .select('_id symbolId countryIso cashbackRate creatorProfile.handle creatorProfile.handleFirst creatorProfile.handleLast creatorProfile.category creatorProfile.category2 creatorProfile.subcategory creatorProfile.otherWords creatorProfile.joinedAt creatorProfile.shop creatorProfile.hours creatorProfile.addressParts.lat creatorProfile.addressParts.lng creatorProfile.addressParts.line1 creatorProfile.addressParts.area creatorProfile.addressParts.landmark creatorProfile.addressParts.city creatorProfile.addressParts.state creatorProfile.addressParts.pin')
+    .select('_id symbolId countryIso cashbackRate creatorProfile.handle creatorProfile.handleFirst creatorProfile.handleLast creatorProfile.category creatorProfile.category2 creatorProfile.subcategory creatorProfile.otherWords creatorProfile.joinedAt creatorProfile.shop creatorProfile.hours creatorProfile.addressPublic creatorProfile.addressParts.lat creatorProfile.addressParts.lng creatorProfile.addressParts.line1 creatorProfile.addressParts.area creatorProfile.addressParts.landmark creatorProfile.addressParts.city creatorProfile.addressParts.state creatorProfile.addressParts.pin')
     .limit(bazaar.BAZAAR_CANDIDATE_CAP)
     .lean();
   const rows = [];
@@ -5855,6 +5860,14 @@ async function bazaarCandidates({ q = '', rawQ = '', category = '', cats = [], s
         city: String(a.city || ''), state: String(a.state || ''), pin: String(a.pin || '')
       };
     }
+    // A typed search from a known place: how far, for the ORDER and the
+    // row's "350 m" only, and only for a shop that made its address
+    // public. No point on a map is sent, and nobody is left out.
+    if (!near && from && p.addressPublic === true) {
+      const a = p.addressParts || {};
+      const d = bazaar.bazaarDistanceM(from.lat, from.lng, Number(a.lat), Number(a.lng));
+      if (Number.isFinite(d)) row.distanceM = d;
+    }
     rows.push(row);
   }
   return rows;
@@ -5887,7 +5900,10 @@ app.get('/api/bazaar', lookupLimit, requireAuth, async (req, res) => {
     const minShare = shareRaw === 'some' ? 'some' : (['1', '3', '5'].includes(shareRaw) ? Number(shareRaw) : null);
     // A shared word from creators' own two words (0186), as a filter.
     const word = bazaar.bazaarWordQuery(req.query.word);
-    const base = { q, rawQ, category: word ? '' : category, cats, sub, near, countryIso, openNow, maxPrice: priceCap, newOnly: sort === 'new', word, minShare };
+    // fromLat/fromLng: where the searcher is, for order only, and only
+    // when something is typed.
+    const from = q && !near ? bazaar.bazaarFrom(req.query) : null;
+    const base = { q, rawQ, category: word ? '' : category, cats, sub, near, countryIso, openNow, maxPrice: priceCap, newOnly: sort === 'new', word, minShare, from };
     let rows = await bazaarCandidates(base);
     // Typo-proof: nobody spelled like that, so try near spellings.
     let fuzzy = false;
@@ -5902,7 +5918,7 @@ app.get('/api/bazaar', lookupLimit, requireAuth, async (req, res) => {
     for (const r of rows) r.rating = ratings.get(String(r._id)) || null;
     if (minRating) rows = rows.filter((r) => r.rating && r.rating.count && r.rating.avg >= minRating);
     const volume = await bazaarVolumes(rows.map((r) => r._id));
-    const top = bazaar.bazaarRank(rows, volume, { q, near, sort });
+    const top = bazaar.bazaarRank(rows, volume, { q, near, from, sort });
     // Ratings for the ten shown, when the order did not already need them.
     const shownRatings = ratings.size ? ratings : await bazaarRatings(top.map((r) => r._id));
     // Logos for the ten that are shown, not the four hundred considered.
@@ -5922,7 +5938,7 @@ app.get('/api/bazaar', lookupLimit, requireAuth, async (req, res) => {
       rating: shownRatings.get(String(r._id)) || null,
       color: r.color,
       logo: logoBy.get(String(r._id)) || null,
-      distanceM: near ? bazaar.bazaarRoundDistance(r.distanceM) : null,
+      distanceM: (near || from) && Number.isFinite(r.distanceM) ? bazaar.bazaarRoundDistance(r.distanceM) : null,
       lat: near ? r.lat : null,
       lng: near ? r.lng : null,
       address: near ? r.address : null,

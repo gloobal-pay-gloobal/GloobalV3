@@ -185,6 +185,17 @@ function bazaarNear(query) {
   return { lat, lng, radiusKm };
 }
 
+// Where the searcher is, for ordering a typed search nearest first. Not a
+// circle: nothing is filtered by it.
+function bazaarFrom(query) {
+  const q = query || {};
+  if (q.fromLat === undefined || q.fromLng === undefined) return null;
+  const lat = Number(q.fromLat);
+  const lng = Number(q.fromLng);
+  if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) return null;
+  return { lat, lng };
+}
+
 // Shown distances are rounded — 50 m steps under a kilometre, 100 m above —
 // so a row says "350 m" or "1.2 km" rather than a figure precise enough to
 // triangulate from.
@@ -197,7 +208,7 @@ function bazaarRoundDistance(m) {
 // Exact handle first (somebody who typed the whole name gets that shop),
 // then the chosen sort (see BAZAAR_SORTS), then the name so equal shops
 // have a stable order.
-function bazaarRank(rows, volume, { q = '', near = null, sort = 'paid', limit = BAZAAR_RESULT_LIMIT } = {}) {
+function bazaarRank(rows, volume, { q = '', near = null, from = null, sort = 'paid', limit = BAZAAR_RESULT_LIMIT } = {}) {
   const scored = rows.map((r) => {
     const v = volume.get(String(r._id)) || { d1: 0, d7: 0 };
     return { row: r, d1: v.d1, d7: v.d7, exact: Boolean(q) && String(r.handle || '').toLowerCase() === q };
@@ -214,7 +225,14 @@ function bazaarRank(rows, volume, { q = '', near = null, sort = 'paid', limit = 
     // Shares most (0194): the biggest Creator Share first, then most paid.
     share: (a, b) => ((b.row.sharePct || 0) - (a.row.sharePct || 0)) || (b.d1 - a.d1) || (b.d7 - a.d7)
   }[BAZAAR_SORTS.indexOf(sort) >= 0 ? sort : 'paid'];
-  scored.sort((a, b) => (Number(b.exact) - Number(a.exact)) || by(a, b)
+  // A typed search from a known place (no circle): shops whose distance is
+  // known come first, nearest first; the rest follow, most paid first. An
+  // exact name still leads. Only for the default order.
+  const known = (s) => Number.isFinite(s.row.distanceM);
+  const nearFirst = from && !near && (sort === 'paid' || !sort)
+    ? (a, b) => (Number(known(b)) - Number(known(a))) || (known(a) && known(b) ? a.row.distanceM - b.row.distanceM : 0)
+    : () => 0;
+  scored.sort((a, b) => (Number(b.exact) - Number(a.exact)) || nearFirst(a, b) || by(a, b)
     || String(a.row.handle || '').localeCompare(String(b.row.handle || '')));
   let top = scored.slice(0, limit);
   // Near me shows the top sellers in the circle, nearest first — the chosen
@@ -387,6 +405,7 @@ module.exports = {
   bazaarDistanceM,
   bazaarBoundingBox,
   bazaarNear,
+  bazaarFrom,
   bazaarRoundDistance,
   bazaarRank,
   bazaarCategoryOrder

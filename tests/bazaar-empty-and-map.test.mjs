@@ -27,8 +27,7 @@ test("a circle the map switched on is switched off on leaving the map", () => {
   assert.match(src, /setRadius\(km\);\s+setNearByMap\(false\);/, "picking a distance makes it the person's own");
 });
 
-test("the search box reads as a shop's name, not a person's", () => {
-  assert.match(dash, /placeholder="Shop name"/);
-  assert.match(dash, /placeholder="second word"/);
+test("the search box does not read as a person's name", () => {
+  assert.match(dash, /placeholder="Search shops and items"/);
   assert.doesNotMatch(dash, /placeholder="(First|Last) name"/);
 });

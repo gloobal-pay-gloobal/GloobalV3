@@ -383,6 +383,18 @@ function BazaarItemPhoto({ item, size = 54 }) {
     : <BzItemIcon size={20} />}</span>;
 }
 
+// One search box, two parts. "rasoi ghar", "rasoi.ghar" and " rasoi  ghar"
+// are all the name rasoi.ghar: the first space or dot is where it splits.
+function bazaarSearchParts(text) {
+  const t = String(text || "").replace(/^[\s.]+/, "");
+  const at = t.search(/[\s.]/);
+  if (at < 0) return { first: t, last: "" };
+  return { first: t.slice(0, at), last: t.slice(at).replace(/^[\s.]+/, "").trim() };
+}
+// While somebody is typing, the list is the best seven; the rest are one
+// tap away, never hidden.
+var BAZAAR_TYPING_TOP = 7;
+
 function BazaarItemList({ items, busy, failed, fuzzy, query, near, sort, onSort, onOpen }) {
   const lens = typeof useGeuLens === "function" ? useGeuLens() : null;
   const clean = String(query).replace(/\./g, " ").trim();
@@ -450,6 +462,11 @@ function BazaarSection({ query = "", countryIso = "", excludeSymbolId = "", owne
   // 0241: Used — neighbours selling second-hand things — opens over this.
   const [usedOpen, setUsedOpen] = useState62(false);
   const closeUsed = useBackClose(usedOpen, () => setUsedOpen(false));
+  // Needed nearby (29 Nov): the demand side — what people are asking for.
+  const [needsOpen, setNeedsOpen] = useState62(false);
+  // The words a search found nobody selling, carried into the ask screen.
+  const [needsAsk, setNeedsAsk] = useState62("");
+  const closeNeeds = useBackClose(needsOpen, () => { setNeedsOpen(false); setNeedsAsk(""); });
   const [recent, setRecent] = useState62(() => bazaarRecentLoad(ownerKey));
   // Every way out of this section to a shop goes through here, so a shop
   // opened is remembered with the search that found it.
@@ -506,6 +523,27 @@ function BazaarSection({ query = "", countryIso = "", excludeSymbolId = "", owne
   const itemSeq = useRef35(0);
   const seq = useRef35(0);
 
+  // Where the phone is, when it ALREADY lets GLOOBAL know — used only to
+  // put nearer shops first in a typed search. Typing never asks for
+  // location: this reads it only when permission was given before.
+  const [quietHere, setQuietHere] = useState62(null);
+  useEffect59(() => {
+    let live = true;
+    (async () => {
+      try {
+        if (typeof navigator === "undefined" || !navigator.permissions || !navigator.permissions.query) return;
+        const p = await navigator.permissions.query({ name: "geolocation" });
+        if (!p || p.state !== "granted") return;
+        const seen = await captureBrowserGeo({ timeoutMs: 8000, highAccuracy: false });
+        if (live && seen && seen.status === LOCATION_STATUS.AVAILABLE) setQuietHere({ lat: seen.latitude, lng: seen.longitude });
+      } catch (e) { /* no location is not an error: the order is most paid */ }
+    })();
+    return () => { live = false; };
+  }, []);
+  const from = here || quietHere;
+  const fromKey = query && !nearOn && from ? `${from.lat},${from.lng}` : "";
+  const [showAllTyped, setShowAllTyped] = useState62(false);
+  useEffect59(() => { setShowAllTyped(false); }, [query]);
   const near = nearOn && here ? { lat: here.lat, lng: here.lng, radiusKm: radius } : null;
   const nearKey = near ? `${near.lat},${near.lng},${near.radiusKm}` : "";
   const mapOn = Boolean(near && asMap);
@@ -532,7 +570,8 @@ function BazaarSection({ query = "", countryIso = "", excludeSymbolId = "", owne
         const opts = {
           q: query, category, near, country, openNow, sub, word: category === "other" && word ? word.key : "",
           cats: festivalOn && festivalNow ? festivalNow.cats : [],
-          sort: sort === "near" && !near ? "paid" : sort, minRating, maxPrice, minShare, forMap: mapOn
+          sort: sort === "near" && !near ? "paid" : sort, minRating, maxPrice, minShare, forMap: mapOn,
+          from: fromKey ? from : null
         };
         let list = await GloobalApi.bazaarSearch(opts);
         const wasFuzzy = Boolean(list && list.fuzzy);
@@ -766,7 +805,7 @@ function BazaarSection({ query = "", countryIso = "", excludeSymbolId = "", owne
     /* 0226: the name is in the screen's header now (Dashboard, Pay &
        Services), so it is not said a second time here — only List / Map,
        on the right where it was. */
-  }<div style={{ display: "flex", alignItems: "center", justifyContent: "flex-end", gap: 8, margin: "2px 2px 10px" }}>{usedOpen && typeof UsedMarket === "function" ? <UsedMarket here={here} onHere={(p) => setHere(p)} onClose={closeUsed} onPay={onUsedPay ? (seller, amount, item) => { setUsedOpen(false); onUsedPay(seller, amount, item); } : undefined} onChat={onUsedChat ? (person, item) => { setUsedOpen(false); onUsedChat(person, item); } : undefined} /> : null}{typeof UsedMarket === "function" ? <button onClick={() => setUsedOpen(true)} data-testid="bazaar-used" aria-label="Used: buy and sell second-hand near you" className="v2-tap" style={{ display: "inline-flex", alignItems: "center", gap: 6, height: 34, padding: "0 12px", borderRadius: 12, border: "none", background: T.accentSoft, color: T.accent, fontSize: 12.5, fontWeight: 800, cursor: "pointer", fontFamily: T.fontBody, flexShrink: 0 }}><BzItemIcon size={15} color={T.accent} />Used</button> : null}<span role="tablist" aria-label="Show as" style={{
+  }<div style={{ display: "flex", alignItems: "center", justifyContent: "flex-end", gap: 8, margin: "2px 2px 10px" }}>{usedOpen && typeof UsedMarket === "function" ? <UsedMarket here={here} onHere={(p) => setHere(p)} onClose={closeUsed} onPay={onUsedPay ? (seller, amount, item) => { setUsedOpen(false); onUsedPay(seller, amount, item); } : undefined} onChat={onUsedChat ? (person, item) => { setUsedOpen(false); onUsedChat(person, item); } : undefined} /> : null}{needsOpen && typeof NeedsMarket === "function" ? <NeedsMarket here={here} onHere={(p) => setHere(p)} onClose={closeNeeds} startAsk={needsAsk} onChat={onUsedChat ? (person) => { setNeedsOpen(false); onUsedChat(person, null); } : undefined} /> : null}{typeof NeedsMarket === "function" ? <button onClick={() => { setNeedsAsk(""); setNeedsOpen(true); }} data-testid="bazaar-needs" aria-label="Needed nearby: what people near you are asking for" className="v2-tap" style={{ display: "inline-flex", alignItems: "center", gap: 6, height: 34, padding: "0 12px", borderRadius: 12, border: "none", background: T.positiveSoft, color: T.positive, fontSize: 12.5, fontWeight: 800, cursor: "pointer", fontFamily: T.fontBody, flexShrink: 0 }}><NdAsk size={15} color={T.positive} />Needed</button> : null}{typeof UsedMarket === "function" ? <button onClick={() => setUsedOpen(true)} data-testid="bazaar-used" aria-label="Used: buy and sell second-hand near you" className="v2-tap" style={{ display: "inline-flex", alignItems: "center", gap: 6, height: 34, padding: "0 12px", borderRadius: 12, border: "none", background: T.accentSoft, color: T.accent, fontSize: 12.5, fontWeight: 800, cursor: "pointer", fontFamily: T.fontBody, flexShrink: 0 }}><BzItemIcon size={15} color={T.accent} />Used</button> : null}<span role="tablist" aria-label="Show as" style={{
     display: "inline-flex", padding: 3, borderRadius: 12, background: T.surfaceAlt, flexShrink: 0
   }}>{[["List", false, BzList], ["Map", true, BzMapIcon]].map(([label, value, Icon]) => <button
     key={label}
@@ -858,8 +897,11 @@ function BazaarSection({ query = "", countryIso = "", excludeSymbolId = "", owne
         : shown.length === 0
           ? <div style={{ padding: "20px 16px", textAlign: "center" }}><div style={{ fontSize: 13, fontWeight: 700, color: T.ink }}>{near ? "No shops in this circle yet" : !query && !activeCount ? "No shops here yet" : "No shops found"}</div><div style={{
             fontSize: 11.5, color: T.inkFaint, marginTop: 3, lineHeight: 1.45
-          }}>{near ? "Try a bigger distance. Only shops that show their address appear in Near me." : activeCount ? "Try removing a filter." : !query ? "Shops show here as they join GLOOBAL." : "Try fewer letters, or another category."}</div></div>
-          : shown.map((s, i) => {
+          }}>{near ? "Try a bigger distance. Only shops that show their address appear in Near me." : activeCount ? "Try removing a filter." : !query ? "Shops show here as they join GLOOBAL." : typeof NeedFromSearch === "function" ? "" : "Try fewer letters, or another category."}</div>{
+            /* A search nobody answers is a need: ask for it, or join the
+               ask somebody nearby already made (features/needs). */
+          }{query && !activeCount && typeof NeedFromSearch === "function" ? <div style={{ marginTop: 14 }}><NeedFromSearch query={query} here={here || quietHere} onAsk={(words) => { setNeedsAsk(words); setNeedsOpen(true); }} onToast={onToast} /></div> : null}</div>
+          : (query && !showAllTyped ? shown.slice(0, BAZAAR_TYPING_TOP) : shown).map((s, i) => {
             // ── ONE LINE PER SHOP (0184) ───────────────────────────────
             // The list leads to the shop's page; the page informs. So a
             // row is the name and ONE quiet line: what they make (or the
@@ -884,14 +926,19 @@ function BazaarSection({ query = "", countryIso = "", excludeSymbolId = "", owne
             ><BusinessMark name={s.handle || ""} logo={s.logo} size={40} radius={13} /><span style={{ flex: 1, minWidth: 0 }}><span style={{ display: "flex", alignItems: "center", gap: 5, minWidth: 0 }}><span style={{
               minWidth: 0, fontSize: 14, fontWeight: 700, color: T.ink,
               overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap"
-            }}>{creatorDisplayName(s)}</span><GloobalNameBadge symbolId={s.symbolId} shop size={14} /></span><span style={{
+            }}>{query && s.handle ? s.handle : creatorDisplayName(s)}</span><GloobalNameBadge symbolId={s.symbolId} shop size={14} /></span><span style={{
               display: "block", fontSize: 12, fontWeight: 600, color: T.inkSoft, marginTop: 2,
               overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap"
             }}>{[kind, dist].filter(Boolean).join(" · ")}{openLine.open !== null ? <span style={{
               fontWeight: 800, color: openLine.open ? "#178A4C" : T.inkFaint
             }}>{(kind || dist ? " · " : "") + (openLine.open ? "Open" : "Closed")}</span> : null}</span></span><BazaarShareTag pct={s.sharePct} /><ChevronRight10 size={15} color={T.inkFaint} /></button>;
           })
-  }</div>}</>}{
+  }{query && !showAllTyped && shown.length > BAZAAR_TYPING_TOP ? <button
+    onClick={() => setShowAllTyped(true)}
+    data-testid="bazaar-show-all"
+    className="v2-row"
+    style={{ display: "block", width: "100%", padding: "11px 14px", border: "none", borderTop: `1px solid ${T.line}`, background: "none", cursor: "pointer", fontFamily: "inherit", fontSize: 12.5, fontWeight: 800, color: T.accent, textAlign: "center" }}
+  >Show {shown.length - BAZAAR_TYPING_TOP} more</button> : null}</div>}</>}{
     /* ── THE FILTER SHEET (0184) ──────────────────────────────────────
        Opened from the corner of Pay & Services. Everything that used to
        be four chips, a category row, a sub-category row, a sort panel and

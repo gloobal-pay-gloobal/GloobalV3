@@ -14141,7 +14141,7 @@ app.put('/api/categories/:id/photo', writeLimit, requireAuth, parseProfilePhotoB
       return res.status(413).json({
         success: false,
         code: 'photo_too_large',
-        message: 'That picture is too large for a category icon.',
+        message: 'That picture is too large for a choice icon.',
       });
     }
 

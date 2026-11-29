@@ -41,7 +41,27 @@ import { Plus as Plus5, Search as Search6, ArrowLeft as ArrowLeft8, RefreshCw as
 // Used for one frame, before the tile has measured itself — see `span`.
 var CHOICES_TILE_ASSUMED = 105;
 
-function ChoiceGridTile({ category, ccyCode, onOpen, onPay }) {
+// ── THE PAY DOT POPS UNTIL IT IS KNOWN (29 Nov) ──────────────────────────
+// The dot beside a tile pays for that choice, and it carries no word. So
+// when the screen opens, each dot pops a few times, one after another —
+// until this person has used a dot twice on this phone. After that they
+// know what it does and it stays still. Kept on the phone only; nothing
+// depends on it. People who asked their phone for less motion get none.
+var CHOICE_DOT_KNOWN_AFTER = 2;
+var CHOICE_DOT_KEY = "gloobal.choices.payDotUsed";
+function choiceDotUsed() {
+  try { return Number(window.localStorage.getItem(CHOICE_DOT_KEY)) || 0; } catch (e) { return CHOICE_DOT_KNOWN_AFTER; }
+}
+function choiceDotNoteUse() {
+  try { window.localStorage.setItem(CHOICE_DOT_KEY, String(choiceDotUsed() + 1)); } catch (e) { /* the hint simply stays */ }
+}
+var CHOICE_DOT_CSS = `
+@keyframes choice-dot-pop { 0%, 100% { transform: scale(1); } 35% { transform: scale(1.55); } 60% { transform: scale(0.92); } 80% { transform: scale(1.12); } }
+@keyframes choice-dot-ring { 0% { transform: scale(1); opacity: 0.55; } 100% { transform: scale(2.6); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { [data-choice-dot-pop] , [data-choice-dot-pop]::after { animation: none !important; } }
+`;
+
+function ChoiceGridTile({ category, ccyCode, onOpen, onPay, pop = false, order = 0 }) {
   const [tileRef, box] = useChoiceBox();
 
   // The measured answer once there is one, the flat answer until then.
@@ -214,8 +234,9 @@ function ChoiceGridTile({ category, ccyCode, onOpen, onPay }) {
     fill={category.favorite ? "#E23F45" : "none"}
     strokeWidth={2.3}
   /></button></div><button
-    onClick={(e) => { e.stopPropagation(); if (onPay) onPay(category); }}
+    onClick={(e) => { e.stopPropagation(); choiceDotNoteUse(); if (onPay) onPay(category); }}
     className="v2-tap"
+    data-testid="choice-pay-dot"
     aria-label={choicesPayLabel(category)}
     title={choicesPayLabel(category)}
     style={{
@@ -260,17 +281,22 @@ function ChoiceGridTile({ category, ccyCode, onOpen, onPay }) {
        The ring is not decoration. The dot straddles the tile's edge, so
        half of it sits on one of sixteen tints and half on the page; a
        flat circle with no edge is legible on neither reliably. */
-  }<span
+  }{pop ? <span aria-hidden="true" style={{ position: "absolute", width: dotSize, height: dotSize, borderRadius: "50%", background: mark, pointerEvents: "none", animation: `choice-dot-ring 1.1s ease-out ${0.5 + order * 0.18}s 3 both` }} /> : null}<span
+    data-choice-dot-pop={pop ? "" : undefined}
     style={{
+      position: "relative",
       width: dotSize,
       height: dotSize,
       borderRadius: "50%",
       background: mark,
       boxShadow: `0 0 0 3px ${T.bg}, 0 1px 3px rgba(23,16,61,0.28)`,
-      display: "block"
+      display: "block",
+      animation: pop ? `choice-dot-pop 1.1s ease-in-out ${0.5 + order * 0.18}s 3 both` : "none"
     }}
   /></button></div><div
-    style={{ textAlign: "center", fontSize: clamp(11.5, span * 0.115, 14.5), fontWeight: 700, color: T.ink, marginTop: clamp(10, span * 0.085, 14), overflowWrap: "anywhere" }}
+    data-testid="choice-tile-name"
+    onClick={() => onOpen(category.id)}
+    style={{ textAlign: "center", fontSize: clamp(11.5, span * 0.115, 14.5), fontWeight: 700, color: T.ink, marginTop: clamp(10, span * 0.085, 14), overflowWrap: "anywhere", cursor: "pointer" }}
   >{category.name}</div></div>;
 }
 
@@ -281,6 +307,8 @@ function ChoicesScreen({ onClose, history, ccyCode, onPay, onScan, embedded, onT
   // categories are.
   const { links: categoryLinks } = useCategoryLinks();
   const [acceptLink, setAcceptLink] = useState44(null);
+  // Read once when the screen opens: do the pay dots still need to pop?
+  const [dotPop] = useState44(() => choiceDotUsed() < CHOICE_DOT_KNOWN_AFTER);
   const say = (message) => { if (onToast) onToast(message); };
   const state = useChoices();
   const [kind, setKind] = useState44("expense");
@@ -507,7 +535,7 @@ function ChoicesScreen({ onClose, history, ccyCode, onPay, onScan, embedded, onT
     }}
   >{label}</button>)}<span style={{ flex: 1 }} /><button
     onClick={() => { setSearchOpen(!searchOpen); if (searchOpen) setQuery(""); }}
-    aria-label={searchOpen ? "Close search" : "Search categories"}
+    aria-label={searchOpen ? "Close search" : "Search choices"}
     aria-pressed={searchOpen}
     className="v2-tap"
     style={{ border: "none", background: "none", padding: "0 0 10px", cursor: "pointer", display: "flex", alignItems: "center" }}
@@ -520,8 +548,8 @@ function ChoicesScreen({ onClose, history, ccyCode, onPay, onScan, embedded, onT
     value={query}
     onChange={(e) => setQuery(e.target.value)}
     autoFocus
-    placeholder="Search categories"
-    aria-label="Search categories"
+    placeholder="Search choices"
+    aria-label="Search choices"
     style={{ flex: 1, minWidth: 0, border: "none", outline: "none", background: "transparent", fontSize: 14.5, color: T.ink, fontFamily: T.fontBody }}
   /></div>}</div>{state.status === "loading" && categories.length === 0 && <div
     style={{ textAlign: "center", padding: "40px 20px", color: T.inkFaint, fontSize: 13 }}
@@ -554,12 +582,14 @@ function ChoicesScreen({ onClose, history, ccyCode, onPay, onScan, embedded, onT
     ? (kind === "income" ? "What my work brings in" : "What my work costs me")
     : (kind === "income" ? "My source of energy" : "Where my energy goes")}</div>}<div
     style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 20, marginTop: 12 }}
-  >{shown.map((category) => <ChoiceGridTile
+  >{dotPop ? <style>{CHOICE_DOT_CSS}</style> : null}{shown.map((category, i) => <ChoiceGridTile
     key={category.id}
     category={category}
     ccyCode={ccyCode}
     onOpen={setOpenId}
     onPay={onPay}
+    pop={dotPop}
+    order={Math.min(i, 8)}
   />)}</div></div><button
     onClick={() => setSheet("add")}
     className="v2-tap"
@@ -605,14 +635,14 @@ function ChoicesScreen({ onClose, history, ccyCode, onPay, onScan, embedded, onT
   /><ChoicesPickerSheet
     open={sheet === "pick-pay"}
     onClose={() => setSheet(null)}
-    title="Pay for which category?"
+    title="Pay for which choice?"
     categories={choicesOfKind(state, "expense", side)}
     onPick={(category) => { setSheet(null); if (onPay) onPay(category); }}
     onNew={() => { setKind("expense"); setEditing(null); setSheet("editor"); }}
   /><ChoicesPickerSheet
     open={sheet === "pick-income"}
     onClose={() => setSheet(null)}
-    title="Add income to which category?"
+    title="Add energy created to which choice?"
     categories={choicesOfKind(state, "income", side)}
     onPick={(category) => { setSheet(null); setKind("income"); setOpenId(category.id); }}
     onNew={() => { setKind("income"); setEditing(null); setSheet("editor"); }}

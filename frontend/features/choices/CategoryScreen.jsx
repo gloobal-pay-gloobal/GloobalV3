@@ -316,11 +316,11 @@ function CategoryScreen({ category, onBack, history, tags, ccyCode, onPay, onSca
        step to tag it. */
   }<ChoiceHeroButton onClick={() => onScan && onScan(category)} label={`Scan to pay for ${category.name}`}><ScannerIcon size={NAV_GLYPH_SIZE} animated color={T.ink} /></ChoiceHeroButton><ChoiceHeroButton onClick={() => onEdit && onEdit(category)} label={`Edit ${category.name}`}><Pencil2 size={17} color={T.ink} /></ChoiceHeroButton></div><div
     style={{ fontSize: 13, fontWeight: 600, color: heroInk, marginTop: 16 }}
-  >{(category.kind || "expense") === "income" ? "Total received by now" : "Total spendings by now"}</div><div style={{ marginTop: 2 }}><ChoiceMoney amount={totals.total} code={code} size={30} fit /></div><div
+  >{(category.kind || "expense") === "income" ? "Total energy created so far" : "Total energy used so far"}</div><div style={{ marginTop: 2 }}><ChoiceMoney amount={totals.total} code={code} size={30} fit /></div><div
     style={{ fontSize: 12.5, fontWeight: 600, color: heroInk, marginTop: 5 }}
   >{totals.firstAt
     ? `Since ${new Date(totals.firstAt).toLocaleDateString("en-US", { month: "short", year: "numeric" })} · ${totals.count} ${totals.count === 1 ? "payment" : "payments"}`
-    : "Nothing filed here yet"}</div></div>{
+    : ((category.kind || "expense") === "income" ? "No energy created here yet" : "No energy used here yet")}</div></div>{
     /* Three figures, down rather than across: label on the left, figure
        on the right.
        Three columns had to divide the card's width three ways, and each
@@ -465,7 +465,7 @@ function CategoryScreen({ category, onBack, history, tags, ccyCode, onPay, onSca
     </div>{groups.length === 0 && <div
     style={{ textAlign: "center", padding: "30px 20px", color: T.inkFaint, fontSize: 13, lineHeight: 1.5 }}
   >
-      Nothing filed under {category.name} yet. Pick it above the Send button, or file a payment from its own receipt.
+      No energy used on {category.name} yet. Pick it above the Send button, or file a payment from its own receipt.
     </div>}{groups.map((group) => <div key={group.key}><div
     style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 10, margin: "16px 0 2px" }}
   ><div style={{ fontSize: 12, fontWeight: 800, letterSpacing: 0.9, color: T.inkSoft }}>{group.label}</div><ChoiceMoney amount={group.total} code={group.currency || code} size={13.5} fit /></div>{group.rows.map((row, at) => <div

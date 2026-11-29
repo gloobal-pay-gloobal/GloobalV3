@@ -240,7 +240,7 @@ function ChoiceTile({ category, onPick, selected }) {
   >{category.name}</span></button>;
 }
 
-// "Pay for which category?" and "Add income to which category?" — the same
+// "Pay for which choice?" and "Add energy created to which choice?": the same
 // grid, told apart by `kind` and its own title.
 function ChoicesPickerSheet({ open, onClose, title, categories, onPick, onNew, selectedId, allowNone, onNone }) {
   const rows = Array.isArray(categories) ? categories : [];
@@ -294,11 +294,11 @@ function ChoicesPickerSheet({ open, onClose, title, categories, onPick, onNew, s
 // The five routes behind the floating Add button.
 function ChoicesAddSheet({ open, onClose, onRoute }) {
   const routes = [
-    ["pay", "➤", "Make a payment", "Pay for an expense category"],
-    ["income", "↓", "Add income", "File money you received"],
+    ["pay", "➤", "Use energy", "Pay for one of your choices"],
+    ["income", "↓", "Add energy created", "File what you received"],
     ["scan", "scan", "Scan to pay", "Read a QR code or bill"],
-    ["new-expense", "+", "New expense category", "Another place your money goes"],
-    ["new-income", "+", "New income category", "Another source of money"]
+    ["new-expense", "+", "New choice · energy used", "Another place your energy goes"],
+    ["new-income", "+", "New choice · energy created", "Another source of energy"]
   ];
   return <HelpSheet open={open} onClose={onClose} title="Add"><div
     style={{ display: "flex", flexDirection: "column", gap: 10 }}
@@ -642,7 +642,7 @@ function ChoicesEditorSheet({ open, onClose, category, kind, side, ccyCode, onSa
           else await choicesRemovePhoto(saved.id);
         } catch (photoFailure) {
           setBusy(false);
-          setPhotoError(String((photoFailure && photoFailure.message) || "The category was saved, but that picture was not."));
+          setPhotoError(String((photoFailure && photoFailure.message) || "The choice was saved, but that picture was not."));
           return;
         }
       }
@@ -670,10 +670,10 @@ function ChoicesEditorSheet({ open, onClose, category, kind, side, ccyCode, onSa
     open={open}
     onClose={onClose}
     title={editing
-      ? "Edit category"
+      ? "Edit choice"
       : side === "creator"
-        ? (kind === "income" ? "New creator income" : "New creator category")
-        : (kind === "income" ? "New income category" : "New category")}
+        ? (kind === "income" ? "New creator choice · energy created" : "New creator choice")
+        : (kind === "income" ? "New choice · energy created" : "New choice")}
     header={
       /* The preview lives in the header, OUTSIDE the scroll, because
          almost everything below it changes how this looks — the icon,
@@ -715,12 +715,12 @@ function ChoicesEditorSheet({ open, onClose, category, kind, side, ccyCode, onSa
         boxShadow: busy ? "none" : T.shadowRaised,
         cursor: busy ? "default" : "pointer"
       }}
-    >{busy ? "Saving…" : editing ? "Save" : "Create category"}</button></>}
+    >{busy ? "Saving…" : editing ? "Save" : "Create choice"}</button></>}
   ><ChoiceFieldCard label="Name" note={`Up to ${CHOICES_NAME_MAX_WORDS} words`}><input
     value={name}
     onChange={(e) => setName(e.target.value)}
     placeholder="Baby care"
-    aria-label="Category name"
+    aria-label="Choice name"
     autoComplete="off"
     autoCapitalize="none"
     spellCheck={false}

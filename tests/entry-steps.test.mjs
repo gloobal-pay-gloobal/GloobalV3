@@ -71,7 +71,7 @@ describe("in a browser", () => {
       await page.getByLabel("Verify code", { exact: true }).click();
       await page.getByTestId("gloobal-symbol-step").waitFor({ timeout: 10000 });
       assert.equal(await page.getByTestId("gloobal-entry-title").getByLabel("Gloobal ID", { exact: true }).count(), 1, "choosing: the GLOOBAL ID mark too");
-      assert.equal(await page.getByTestId("gloobal-entry-subtitle").textContent(), "12 symbols · where your money arrives");
+      assert.equal(await page.getByTestId("gloobal-entry-subtitle").count(), 0, "no line under the header (29 Nov)");
       await page.getByLabel("Use suggested Gloobal ID 1").click();
       await page.waitForFunction(() => document.querySelectorAll("[data-testid=gloobal-symbol-slots] [data-filled]").length === 12, null, { timeout: 5000 });
       await page.getByLabel("Choose", { exact: true }).click();
@@ -115,16 +115,14 @@ describe("in a browser", () => {
       assert.doesNotMatch(await page.getByTestId("gloobal-entry-title").textContent(), /Log in/);
       assert.equal(await page.getByTestId("gloobal-entry-mark").count(), 0, "not the mark again above it");
       assert.equal(await page.getByLabel("Log in", { exact: true }).isDisabled(), true);
-      // (26 Nov) The line saying what to type sits under the switch, not in
-      // the header, and does not say GLOOBAL ID a second time.
+      // (29 Nov) No line under the header or the switch: the mark, the
+      // switch and the field say it.
       const top = (id) => page.getByTestId(id).evaluate((n) => n.getBoundingClientRect().top);
-      assert.ok(await top("gloobal-entry-subtitle") > await top("gloobal-login-mode-id"), "under the switch");
       assert.ok(await top("gloobal-login-mode-id") > await top("gloobal-entry-title"));
-      assert.equal(await page.getByTestId("gloobal-entry-subtitle").textContent(), "Your 12-symbol ID · then your PIN");
+      assert.equal(await page.getByTestId("gloobal-entry-subtitle").count(), 0);
       await page.getByTestId("gloobal-login-mode-mobile").click();
       await page.getByTestId("gloobal-phone-step").waitFor({ timeout: 5000 });
-      assert.equal(await page.getByTestId("gloobal-entry-subtitle").textContent(), "Your mobile number · then your PIN");
-      assert.ok(await top("gloobal-entry-subtitle") > await top("gloobal-login-mode-mobile"));
+      assert.equal(await page.getByTestId("gloobal-entry-subtitle").count(), 0);
       assert.equal(await page.getByTestId("gloobal-entry-title").getByLabel("Gloobal ID", { exact: true }).count(), 1, "by mobile number too");
       await page.getByTestId("gloobal-open-register").click();
       await page.getByLabel("Create", { exact: true }).waitFor({ timeout: 5000 });

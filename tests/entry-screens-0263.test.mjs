@@ -11,7 +11,7 @@ const pad = read("frontend/components/inputs/dialPads.jsx");
 
 test("Helloo's number step has the GLOOBAL ID mark as its header, and says Create", () => {
   assert.doesNotMatch(steps, /Get your <GloobalWordmark/);
-  assert.match(steps, /testid="gloobal-join-phone" subtitle="Free · one ID for calls, chats and money"/);
+  assert.match(steps, /testid="gloobal-join-phone" country=\{country\}/);
   assert.match(steps, /title=\{title \|\| <GloobalLoginHead \/>\}/);
   assert.match(steps, /label=\{login \? "Log in" : "Create"\}/);
 });
@@ -34,4 +34,9 @@ test("the round pad's own dots are hidden where the twelve places already show p
 test("with a suggestion under the field, the space above the pad is shared more evenly", () => {
   assert.match(steps, /lowGap=\{suggestion \? 1\.1 : 2\.2\}/);
   assert.match(steps, /<div style=\{\{ flex: lowGap, minHeight: 6 \}\} \/>/);
+});
+
+test("no line under the header on the number, ID and invited steps (29 Nov); the code step keeps its own", () => {
+  for (const gone of ["Your mobile number · then your PIN", "Your mobile number · we send it a code", "Your 12-symbol ID · then your PIN", "12 symbols · where your money arrives", "you can skip this", "Free · one ID for calls, chats and money"]) assert.ok(!steps.includes(gone), gone);
+  assert.match(steps, /subtitle=\{subtitle \|\| <>Sent to \{to\}/, "the code step still says where the code went, with Edit number");
 });

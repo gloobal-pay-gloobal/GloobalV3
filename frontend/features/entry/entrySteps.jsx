@@ -191,7 +191,10 @@ function GloobalPhoneStep({ purpose = "create", mark, title, subtitle, backgroun
     : <GloobalEntryHint>{d.length ? (least === most ? `${least - d.length} more` : "Keep going") : ""}</GloobalEntryHint>;
   return <GloobalEntryScreen testid={testid} mark={title ? mark : null} background={background} onBack={onBack}
     title={title || <GloobalLoginHead />}
-    subtitle={subtitle || (login ? "Your mobile number · then your PIN" : "Your mobile number · we send it a code")}
+    // (29 Nov, the founder) No line under the header: the GLOOBAL ID mark,
+    // the field and the button say it. Only the code step keeps its line,
+    // because it says where the code went and holds "Edit number".
+    subtitle={subtitle}
     modes={modes}
     field={<GloobalFieldCard card={card} tone={taken || error ? "bad" : complete ? "ok" : ""}><GloobalPhoneLine digits={d} dialCode={dialCode} country={country} onPick={onPickCountry} color={taken || error ? T.negative : complete ? T.positive : T.ink} testid={lineTestid} countryTestid={countryTestid} card={card} /></GloobalFieldCard>}
     hint={hint}
@@ -244,7 +247,7 @@ function GloobalSymbolStep({ purpose = "create", value = "", length = 12, onChan
   // longer sits alone under a large empty gap.
   return <GloobalEntryScreen testid={testid} mark={!title && !referral ? null : mark} background={background} onBack={onBack} help={help} lowGap={suggestion ? 1.1 : 2.2}
     title={title || (referral ? "Who invited you?" : <GloobalLoginHead />)}
-    subtitle={subtitle || (login ? "Your 12-symbol ID · then your PIN" : referral ? <>Their <GloobalWordmark suffix=" ID" /> · you can skip this</> : "12 symbols · where your money arrives")}
+    subtitle={subtitle}
     modes={modes}
     field={<GloobalSlotsBox value={value} length={length} done={complete && !bad && (!login || found || !error)} bad={bad} testid="gloobal-symbol-slots" label={`${chars.length} of ${length} symbols`} card={card} />}
     hint={hint}
@@ -398,7 +401,7 @@ function GloobalJoinFlow({ initialCountry = null, initialDigits = "", mark, back
   const common = { mark, background, card, ...(Button ? { Button } : {}) };
   let screen = null;
   if (step === "phone") {
-    screen = <GloobalPhoneStep {...common} purpose="create" testid="gloobal-join-phone" subtitle="Free · one ID for calls, chats and money" country={country} onPickCountry={() => setPicking(true)} digits={digits} onDigits={(v) => { setTaken(false); setError(""); setDigits(v); }} onSubmit={sendCode} busy={busy} error={error} taken={taken} onLoginInstead={onLoginInstead ? () => onLoginInstead(country, digits) : null} onBack={onCancel ? back : null} footer={onLoginInstead ? <>Already have one? <GloobalEntryLink onClick={() => onLoginInstead(country, digits)} testid="gloobal-join-login">Sign in</GloobalEntryLink></> : null} />;
+    screen = <GloobalPhoneStep {...common} purpose="create" testid="gloobal-join-phone" country={country} onPickCountry={() => setPicking(true)} digits={digits} onDigits={(v) => { setTaken(false); setError(""); setDigits(v); }} onSubmit={sendCode} busy={busy} error={error} taken={taken} onLoginInstead={onLoginInstead ? () => onLoginInstead(country, digits) : null} onBack={onCancel ? back : null} footer={onLoginInstead ? <>Already have one? <GloobalEntryLink onClick={() => onLoginInstead(country, digits)} testid="gloobal-join-login">Sign in</GloobalEntryLink></> : null} />;
   } else if (step === "code") {
     screen = <GloobalCodeStep {...common} testid="gloobal-join-code" to={`${dialCode} ${gloobalSpacedPhone(digits, dialCode)}`} value={code} onChange={(v) => { setError(""); setCode(v); }} onSubmit={checkCode} busy={busy} error={error} onEditNumber={() => to("phone")} onResend={() => run(async () => { await GloobalApi.sendOtp(mobileNumber, "registration"); setCode(GLOOBAL_PROTOTYPE_OTP); })} onBack={back} />;
   } else if (step === "id") {

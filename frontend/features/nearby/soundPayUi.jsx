@@ -80,14 +80,17 @@ function SoundPayReceivePanel({ gloobalId, side, onToast, currencySign = "" }) {
       </div>
       <div style={{ fontSize: 12, fontWeight: 600, color: T.inkSoft, marginTop: 2 }}>{amount ? "They'll see this amount, ready to pay" : "Leave blank and they type the amount"}</div>
     </div>
-    <div style={{ display: "flex", gap: 8, marginTop: 10 }}>{SOUND_PAY_QUICK_AMOUNTS.map((q) => <button
+    {/* While "your line" is being edited the number pad steps aside, so the
+        editor and Play fit on one screen and nothing is pushed off the top.
+        The amount stays in view; closing the editor brings the pad back. */}
+    {editLine ? null : <><div style={{ display: "flex", gap: 8, marginTop: 10 }}>{SOUND_PAY_QUICK_AMOUNTS.map((q) => <button
       key={q}
       type="button"
       data-testid={`sound-pay-quick-${q}`}
       onClick={() => setAmount(q)}
-      style={{ flex: 1, height: 36, borderRadius: 999, border: `1.5px solid ${amount === q ? T.accent : T.line}`, background: amount === q ? "rgba(124,92,255,0.1)" : T.surface, color: amount === q ? T.accent : T.inkSoft, fontSize: 13, fontWeight: 800, fontFamily: "inherit", cursor: "pointer" }}
+      style={{ flex: 1, height: 36, borderRadius: 999, border: `1.5px solid ${amount === q ? T.accent : T.line}`, background: amount === q ? hexToRgba(T.accent, 0.1) : T.surface, color: amount === q ? T.accent : T.inkSoft, fontSize: 13, fontWeight: 800, fontFamily: "inherit", cursor: "pointer" }}
     >{currencySign}{q}</button>)}</div>
-    <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 8, marginTop: 12 }}>{SOUND_PAY_KEYS.map((k) => key(k))}</div>
+    <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 8, marginTop: 12 }}>{SOUND_PAY_KEYS.map((k) => key(k))}</div></>}
     <SoundPayLineRow line={line} onChange={changeLine} open={editLine} onToggle={() => setEditLine((v) => !v)} onToast={onToast} disabled={playing} />
     <button
       type="button"
@@ -144,10 +147,10 @@ function SoundPayLineRow({ line, onChange, open, onToggle, onToast, disabled }) 
     }
   };
   const shown = line.clip ? "Your audio clip" : (line.text || "No line");
-  const chip = (active) => ({ padding: "7px 12px", borderRadius: 999, border: `1.5px solid ${active ? T.accent : T.line}`, background: active ? "rgba(124,92,255,0.1)" : T.surface, color: active ? T.accent : T.inkSoft, fontSize: 12.5, fontWeight: 700, fontFamily: "inherit", cursor: "pointer", whiteSpace: "nowrap" });
+  const chip = (active) => ({ padding: "7px 12px", borderRadius: 999, border: `1.5px solid ${active ? T.accent : T.line}`, background: active ? hexToRgba(T.accent, 0.1) : T.surface, color: active ? T.accent : T.inkSoft, fontSize: 12.5, fontWeight: 700, fontFamily: "inherit", cursor: "pointer", whiteSpace: "nowrap" });
   return <div data-testid="sound-pay-line" data-on={line.on ? "1" : "0"} style={{ marginTop: 12, borderRadius: 16, background: T.surface, boxShadow: T.shadowCard, padding: "10px 12px" }}>
     <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-      <span style={{ width: 34, height: 34, borderRadius: "50%", background: line.on ? "rgba(124,92,255,0.14)" : "rgba(0,0,0,0.05)", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>{line.clip ? <SoundMicIcon size={16} color={line.on ? T.accent : T.inkFaint} /> : <SoundLineIcon size={16} color={line.on ? T.accent : T.inkFaint} />}</span>
+      <span style={{ width: 34, height: 34, borderRadius: "50%", background: line.on ? hexToRgba(T.accent, 0.14) : "rgba(0,0,0,0.05)", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>{line.clip ? <SoundMicIcon size={16} color={line.on ? T.accent : T.inkFaint} /> : <SoundLineIcon size={16} color={line.on ? T.accent : T.inkFaint} />}</span>
       <button type="button" data-testid="sound-pay-line-open" onClick={onToggle} disabled={disabled} style={{ flex: 1, minWidth: 0, border: "none", background: "transparent", textAlign: "left", padding: 0, cursor: "pointer", fontFamily: "inherit" }}>
         <span style={{ display: "block", fontSize: 11, fontWeight: 700, color: T.inkFaint }}>{line.on ? "Your phone says, then plays" : "Your line is off"}</span>
         <span data-testid="sound-pay-line-text" style={{ display: "block", fontSize: 14, fontWeight: 700, color: line.on ? T.ink : T.inkFaint, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{line.on ? `“${shown}”` : "Only the chirp plays"}</span>
@@ -155,7 +158,7 @@ function SoundPayLineRow({ line, onChange, open, onToggle, onToast, disabled }) 
       <button type="button" aria-label={open ? "Close line editor" : "Change your line"} onClick={onToggle} disabled={disabled} style={{ width: 32, height: 32, borderRadius: "50%", border: "none", background: "rgba(0,0,0,0.05)", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>{open ? <SoundCloseIcon size={15} color={T.inkSoft} /> : <SoundPencilIcon size={14} color={T.inkSoft} />}</button>
     </div>
     {open && <div data-testid="sound-pay-line-editor" style={{ marginTop: 10, display: "flex", flexDirection: "column", gap: 10 }}>
-      <div style={{ display: "flex", gap: 6, overflowX: "auto", paddingBottom: 2 }}>{SOUND_PAY_LINE_PRESETS.map((t) => <button key={t} type="button" onClick={() => onChange({ on: true, text: t, clip: "" })} style={chip(line.on && !line.clip && line.text === t)}>{t}</button>)}</div>
+      <div data-testid="sound-pay-line-presets" style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>{SOUND_PAY_LINE_PRESETS.map((t) => <button key={t} type="button" onClick={() => onChange({ on: true, text: t, clip: "" })} style={chip(line.on && !line.clip && line.text === t)}>{t}</button>)}</div>
       <input
         data-testid="sound-pay-line-input"
         value={line.clip ? "" : line.text}
@@ -164,12 +167,13 @@ function SoundPayLineRow({ line, onChange, open, onToggle, onToast, disabled }) 
         onChange={(e) => onChange({ on: true, text: e.target.value, clip: "" })}
         style={{ width: "100%", boxSizing: "border-box", height: 42, borderRadius: 12, border: `1.5px solid ${T.line}`, background: T.bg, color: T.ink, fontSize: 14, fontWeight: 600, fontFamily: "inherit", padding: "0 12px", outline: "none" }}
       />
-      <div style={{ display: "flex", gap: 8 }}>
-        <button type="button" data-testid="sound-pay-line-record" onClick={record} style={{ ...chip(recording || Boolean(line.clip)), flex: 1, height: 40, display: "flex", alignItems: "center", justifyContent: "center", gap: 6, borderColor: recording ? "#ef4444" : (line.clip ? T.accent : T.line), color: recording ? "#ef4444" : (line.clip ? T.accent : T.inkSoft) }}><SoundMicIcon size={15} color={recording ? "#ef4444" : (line.clip ? T.accent : T.inkSoft)} />{recording ? "Recording… tap to stop" : "Record (5 s)"}</button>
-        <button type="button" data-testid="sound-pay-line-upload" onClick={() => fileRef.current && fileRef.current.click()} disabled={recording || loadingClip} style={{ ...chip(false), flex: 1, height: 40, display: "flex", alignItems: "center", justifyContent: "center", gap: 6 }}><SoundUploadIcon size={15} color={T.inkSoft} />{loadingClip ? "Adding…" : "Upload clip"}</button>
+      <div data-testid="sound-pay-line-actions" style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 8 }}>
+        <button type="button" data-testid="sound-pay-line-record" onClick={record} style={{ ...chip(recording || Boolean(line.clip)), height: 40, padding: "0 6px", display: "flex", alignItems: "center", justifyContent: "center", gap: 6, borderColor: recording ? "#ef4444" : (line.clip ? T.accent : T.line), color: recording ? "#ef4444" : (line.clip ? T.accent : T.inkSoft) }}><SoundMicIcon size={15} color={recording ? "#ef4444" : (line.clip ? T.accent : T.inkSoft)} />{recording ? "Stop" : "Record"}</button>
+        <button type="button" data-testid="sound-pay-line-upload" onClick={() => fileRef.current && fileRef.current.click()} disabled={recording || loadingClip} style={{ ...chip(false), height: 40, padding: "0 6px", display: "flex", alignItems: "center", justifyContent: "center", gap: 6 }}><SoundUploadIcon size={15} color={T.inkSoft} />{loadingClip ? "Adding…" : "Upload"}</button>
         <input ref={fileRef} data-testid="sound-pay-line-file" type="file" accept="audio/*" onChange={upload} style={{ display: "none" }} />
-        <button type="button" data-testid="sound-pay-line-preview" onClick={() => soundPaySayLine({ ...line, on: true })} disabled={recording || (!line.clip && !line.text.trim())} style={{ ...chip(false), height: 40, display: "flex", alignItems: "center", gap: 6 }}><SoundPlayIcon size={15} color={T.inkSoft} />Hear it</button>
+        <button type="button" data-testid="sound-pay-line-preview" onClick={() => soundPaySayLine({ ...line, on: true })} disabled={recording || (!line.clip && !line.text.trim())} style={{ ...chip(false), height: 40, padding: "0 6px", display: "flex", alignItems: "center", justifyContent: "center", gap: 6 }}><SoundPlayIcon size={15} color={T.inkSoft} />Hear it</button>
       </div>
+      <div style={{ fontSize: 11.5, fontWeight: 600, color: recording ? "#ef4444" : T.inkFaint, lineHeight: 1.4 }}>{recording ? "Recording… say your line, then tap Stop." : "Record or upload your own voice, up to 5 seconds."}</div>
       <button type="button" data-testid="sound-pay-line-toggle" onClick={() => onChange({ ...line, on: !line.on })} style={{ border: "none", background: "transparent", color: T.inkSoft, fontSize: 12.5, fontWeight: 700, fontFamily: "inherit", cursor: "pointer", padding: "2px 0", textAlign: "left" }}>{line.on ? "Turn my line off (chirp only)" : "Turn my line on"}</button>
     </div>}
   </div>;
@@ -263,7 +267,7 @@ function SoundListenScreen({ onHeard, onClose, onToast }) {
     <div data-testid="sound-pay-listen" data-listening={listening ? "1" : "0"} style={{ flex: 1, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 0, padding: "0 28px" }}>
       <div style={{ position: "relative", width: 290, height: 290, display: "flex", alignItems: "center", justifyContent: "center" }}>
         {[2, 1, 0].map(ring)}
-        <span style={{ width: 96, height: 96, borderRadius: "50%", background: state === "heard" ? "#16a34a" : T.gradButton, display: "flex", alignItems: "center", justifyContent: "center", boxShadow: "0 12px 40px rgba(124,92,255,0.45)" }}>
+        <span style={{ width: 96, height: 96, borderRadius: "50%", background: state === "heard" ? "#16a34a" : T.gradButton, display: "flex", alignItems: "center", justifyContent: "center", boxShadow: `0 12px 40px ${hexToRgba(T.accent, 0.45)}` }}>
           <SoundEarIcon size={40} color="#fff" />
         </span>
         <span data-testid="sound-pay-meter" data-tone={hearingTone ? "1" : "0"} aria-hidden="true" style={{ position: "absolute", bottom: 8, width: 70, height: 5, borderRadius: 5, background: "rgba(255,255,255,0.15)", overflow: "hidden" }}><span style={{ display: "block", height: "100%", width: `${Math.round(meter * 100)}%`, background: hearingTone ? "#22c55e" : "rgba(255,255,255,0.7)", transition: "width 100ms linear" }} /></span>

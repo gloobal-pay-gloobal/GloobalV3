@@ -930,6 +930,9 @@ function DashboardScreen({ dialCountry, onLogout, onOpenSend, onPayCreator, onPa
   // The overview itself reads GET /api/creator-share/overview (0194) —
   // see features/creator/CreatorShareOverview.jsx.
   const [showRentChoice, setShowRentChoice] = useState14(false);
+  // 0262: Autopay, everything that pays by itself.
+  const [showAutopay, setShowAutopay] = useState14(false);
+  const requestCloseAutopay = useBackClose(showAutopay, () => setShowAutopay(false));
   const requestCloseRentChoice = useBackClose(showRentChoice, () => { setShowRentChoice(false); setRentStartLink(null); refreshRentWaiting(); });
   // ── RENT REQUESTS REACH THE OTHER PERSON (0239) ─────────────────────
   // Which request to open Rent on (a push, a notice, a ?rent= link), and
@@ -4091,7 +4094,7 @@ function DashboardScreen({ dialCountry, onLogout, onOpenSend, onPayCreator, onPa
       } },
       { key: "autopay", label: "Autopay", Icon: RefreshCw3, color: assetsHeroColor, onClick: () => {
         requestCloseMore();
-        showToast2("Autopay \u2014 coming soon");
+        setShowAutopay(true);
       } }
     ].filter((a) => !q || flatten(a.label).includes(q));
     // Nobody by that name: the whole list, not an empty card — the
@@ -4535,7 +4538,13 @@ function DashboardScreen({ dialCountry, onLogout, onOpenSend, onPayCreator, onPa
        and "Add a place" — a place I live or a place I'm creating. Paying
        once without saving still opens Send; getting rent still opens the
        QR + GLOOBAL ID sheet. */
-  }{showRentChoice && <RentScreen
+  }{showAutopay && typeof AutopayScreen === "function" && <ScreenErrorBoundary name="Autopay" onClose={() => setShowAutopay(false)}><AutopayScreen
+    myGloobalId={myGloobalId}
+    onClose={requestCloseAutopay}
+    onOpenRent={() => { setShowAutopay(false); setShowRentChoice(true); }}
+    onPayPerson={(payee) => { setShowAutopay(false); if (onPayPerson) onPayPerson(payee); }}
+    onToast={showToast2}
+  /></ScreenErrorBoundary>}{showRentChoice && <RentScreen
     myGloobalId={myGloobalId}
     startLink={rentStartLink}
     onClose={requestCloseRentChoice}

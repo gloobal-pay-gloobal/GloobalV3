@@ -1772,6 +1772,16 @@ var GloobalApi = {
     const result = await gloobalApiClient.get("/api/rent/places");
     return Array.isArray(result && result.places) ? result.places : [];
   },
+  // 0262: everything that can pay by itself — places I pay rent for and
+  // autopays to shops and people. The same saved payments, one list.
+  async getAutopays() {
+    const result = await gloobalApiClient.get("/api/rent/places?purpose=all");
+    return (Array.isArray(result && result.places) ? result.places : []).filter((p) => p.kind === "live");
+  },
+  async addAutopay(body) {
+    const result = await gloobalApiClient.post("/api/rent/places", { ...body, kind: "live", purpose: "autopay" });
+    return result && result.place;
+  },
   async getRentPlace(id) {
     const result = await gloobalApiClient.get(`/api/rent/places/${encodeURIComponent(id)}`);
     return result && result.place ? { place: result.place, history: Array.isArray(result.history) ? result.history : [] } : null;

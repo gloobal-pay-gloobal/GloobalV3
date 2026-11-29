@@ -374,6 +374,7 @@ const FRONTEND_MODULES = [
   "features/rent/rentLink.jsx",
   "features/rent/rentProfile.jsx",
   "features/rent/RentScreen.jsx",
+  "features/autopay/AutopayScreen.jsx",
   // Gloobal बाज़ार on Pay & Services: famous categories and Near me.
   "features/bazaar/gloobalMap.jsx",
   "features/bazaar/bazaarMap.jsx",

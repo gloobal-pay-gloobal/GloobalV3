@@ -42,6 +42,8 @@ let deps = null;
 function configureRent(d) { deps = d; rentLink.configureRentLink(d); }
 
 const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
+// What a saved payment is called in notes and notices.
+const labelOf = (place) => (place && place.purpose === 'autopay' ? 'Autopay' : 'Rent');
 const monthKey = (d) => `${d.y}-${String(d.m).padStart(2, '0')}`;
 
 function cleanTz(raw) {
@@ -160,6 +162,8 @@ async function publicPlace(place, me, now = new Date()) {
   return {
     id: String(place._id),
     kind: place.kind,
+    purpose: place.purpose === 'autopay' ? 'autopay' : 'rent',
+    toCreator: place.toCreator === true,
     name: place.name,
     amount: place.amount,
     currency: place.currency,
@@ -173,7 +177,9 @@ async function publicPlace(place, me, now = new Date()) {
       symbolId: other.symbolId,
       name: other.creatorProfile && other.creatorProfile.handle ? String(other.creatorProfile.handle).replace(/\./g, ' ') : (other.fullName && !other.nameIsMobile ? other.fullName : 'GLOOBAL User'),
       countryIso: other.countryIso || null,
-    } : { symbolId: place.counterpartySymbolId, name: 'GLOOBAL User', countryIso: null },
+      // 0262: the shop's name, so paying an autopay by hand goes to the shop.
+      handle: (other.creatorProfile && other.creatorProfile.handle) || null,
+    } : { symbolId: place.counterpartySymbolId, name: 'GLOOBAL User', countryIso: null, handle: null },
     nextDue: { date: `${due.y}-${String(due.m).padStart(2, '0')}-${String(due.d).padStart(2, '0')}`, inDays: daysUntil(due, now, place.tz || 'UTC') },
     thisMonth: paid ? { paid: true, at: paid.createdAt, referenceId: paid.referenceId, amount: paid.amount } : { paid: false, tried: tried ? { at: tried.at, outcome: tried.outcome } : null, paidSoFar, left: owed.amount },
     createdAt: place.createdAt,
@@ -278,10 +284,12 @@ async function settleOne(place, now = new Date(), figure = place.amount) {
     senderSymbolId: owner.symbolId,
     receiverSymbolId: place.counterpartySymbolId,
     amount: figure,
-    note: `Rent · ${place.name}`.slice(0, 140),
+    note: `${labelOf(place)} · ${place.name}`.slice(0, 140),
     idempotencyKey: `rent-${place._id}-${month}`,
     rentPlaceId: String(place._id),
     rentAuto: true,
+    // 0262: an autopay to a shop is paid to its shop side.
+    toCreator: place.toCreator === true ? true : undefined,
   };
   let outcome = 'error'; let referenceId = null; let message = '';
   try {
@@ -300,11 +308,11 @@ async function settleOne(place, now = new Date(), figure = place.amount) {
   await RentPlace.updateOne({ _id: place._id }, { $push: { attempts: { month, at: now, outcome, referenceId } } });
   const fmt = (n) => { try { return new Intl.NumberFormat('en-IN', { style: 'currency', currency: place.currency }).format(n); } catch (e) { return `${place.currency} ${n}`; } };
   if (outcome === 'paid') {
-    await Notification.create({ userId: owner._id, type: 'payment', title: `Rent paid · ${place.name}`, message: `${fmt(figure)} sent by itself, as you set. Receipt ${referenceId || ''}.`.trim(), metadata: { rentPlaceId: String(place._id), referenceId } }).catch(() => {});
+    await Notification.create({ userId: owner._id, type: 'payment', title: `${labelOf(place)} paid · ${place.name}`, message: `${fmt(figure)} sent by itself, as you set. Receipt ${referenceId || ''}.`.trim(), metadata: { rentPlaceId: String(place._id), referenceId } }).catch(() => {});
   } else if (outcome === 'short') {
-    await Notification.create({ userId: owner._id, type: 'payment', title: `Rent not sent · ${place.name}`, message: `GLOOBAL Bank was short of ${fmt(figure)} today, so nothing was sent. Add money and tap to pay.`, metadata: { rentPlaceId: String(place._id), rentShort: true } }).catch(() => {});
+    await Notification.create({ userId: owner._id, type: 'payment', title: `${labelOf(place)} not sent · ${place.name}`, message: `GLOOBAL Bank was short of ${fmt(figure)} today, so nothing was sent. Add money and tap to pay.`, metadata: { rentPlaceId: String(place._id), rentShort: true } }).catch(() => {});
   } else {
-    await Notification.create({ userId: owner._id, type: 'payment', title: `Rent not sent · ${place.name}`, message: `We couldn't send it by itself today${message ? ` (${message})` : ''}. Tap to pay.`, metadata: { rentPlaceId: String(place._id), rentFailed: true } }).catch(() => {});
+    await Notification.create({ userId: owner._id, type: 'payment', title: `${labelOf(place)} not sent · ${place.name}`, message: `We couldn't send it by itself today${message ? ` (${message})` : ''}. Tap to pay.`, metadata: { rentPlaceId: String(place._id), rentFailed: true } }).catch(() => {});
     console.error('rent auto-settle failed:', String(place._id), message);
   }
   return outcome;
@@ -332,7 +340,7 @@ async function runRentAutoSettle(now = new Date()) {
     if (!paid && place.remindDaysBefore > 0 && inDays === place.remindDaysBefore && !(place.reminders || []).some((r) => r.month === month && r.kind === 'ahead')) {
       const owner = await User.findById(place.userId).select('_id').lean();
       if (owner) {
-        await Notification.create({ userId: owner._id, type: 'payment', title: `Rent in ${inDays} day${inDays === 1 ? '' : 's'} · ${place.name}`, message: auto ? `${formatMoneyPair(figure, place.currency)} will be sent by itself on the ${place.dueDay}. Keep it in GLOOBAL Bank.` : `${formatMoneyPair(figure, place.currency)} is due on the ${place.dueDay}. Tap to pay.`, metadata: { rentPlaceId: String(place._id) } }).catch(() => {});
+        await Notification.create({ userId: owner._id, type: 'payment', title: `${labelOf(place)} in ${inDays} day${inDays === 1 ? '' : 's'} · ${place.name}`, message: auto ? `${formatMoneyPair(figure, place.currency)} will be sent by itself on the ${place.dueDay}. Keep it in GLOOBAL Bank.` : `${formatMoneyPair(figure, place.currency)} is due on the ${place.dueDay}. Tap to pay.`, metadata: { rentPlaceId: String(place._id) } }).catch(() => {});
         await RentPlace.updateOne({ _id: place._id }, { $push: { reminders: { month, at: now, kind: 'ahead' } } });
       }
     }
@@ -352,7 +360,7 @@ async function runRentAutoSettle(now = new Date()) {
       done.push([String(place._id), await settleOne(place, now, figure)]);
     } else if (!(place.reminders || []).some((r) => r.month === month && r.kind === 'day')) {
       const owner = await User.findById(place.userId).select('_id').lean();
-      if (owner) await Notification.create({ userId: owner._id, type: 'payment', title: `${late ? 'Rent is due' : 'Rent due today'} · ${place.name}`, message: `${formatMoneyPair(figure, place.currency)}${owed.pending ? ' · the new terms wait for you, so it did not pay by itself' : ''}. Tap to pay.`, metadata: { rentPlaceId: String(place._id) } }).catch(() => {});
+      if (owner) await Notification.create({ userId: owner._id, type: 'payment', title: `${late ? `${labelOf(place)} is due` : `${labelOf(place)} due today`} · ${place.name}`, message: `${formatMoneyPair(figure, place.currency)}${owed.pending ? ' · the new terms wait for you, so it did not pay by itself' : ''}. Tap to pay.`, metadata: { rentPlaceId: String(place._id) } }).catch(() => {});
       await RentPlace.updateOne({ _id: place._id }, { $push: { reminders: { month, at: now, kind: 'day' } } });
     }
   }
@@ -371,7 +379,10 @@ function registerRentRoutes(app, { requireAuth, writeLimit, lookupLimit, verifyP
 
   app.get('/api/rent/places', lookupLimit, requireAuth, async (req, res) => {
     try {
-      const rows = await RentPlace.find({ userId: req.authUser._id }).sort({ createdAt: 1 }).lean();
+      // The Rent screen keeps places; the Autopay screen (?purpose=all)
+      // keeps every saved payment, places and autopays alike.
+      const which = req.query.purpose === 'all' ? {} : { purpose: { $ne: 'autopay' } };
+      const rows = await RentPlace.find({ userId: req.authUser._id, ...which }).sort({ createdAt: 1 }).lean();
       const places = [];
       for (const p of rows) places.push(await publicPlace(p, req.authUser));
       return res.json({ success: true, places });
@@ -398,8 +409,12 @@ function registerRentRoutes(app, { requireAuth, writeLimit, lookupLimit, verifyP
       const c = cleanPlaceInput(req.body || {}, kind);
       if (c.errors.length) return res.status(400).json({ success: false, message: c.errors[0] });
       if (c.counterparty === req.authUser.symbolId) return res.status(400).json({ success: false, message: 'That is your own GLOOBAL ID.' });
-      const other = await User.findOne({ symbolId: c.counterparty }).select('_id').lean();
+      const other = await User.findOne({ symbolId: c.counterparty }).select('_id creatorProfile.handle').lean();
       if (!other) return res.status(404).json({ success: false, message: 'No GLOOBAL account has that ID.' });
+      // 0262: an autopay is a payment I make (never one I expect), and it
+      // goes to a shop's shop side only when that account has a shop.
+      const purpose = kind === 'live' && req.body && req.body.purpose === 'autopay' ? 'autopay' : 'rent';
+      const toCreator = purpose === 'autopay' && req.body.toCreator === true && Boolean(other.creatorProfile && other.creatorProfile.handle);
       const count = await RentPlace.countDocuments({ userId: req.authUser._id, active: true });
       if (count >= 20) return res.status(409).json({ success: false, message: 'Twenty places is the most one account keeps.' });
       let mandateAt = null;
@@ -409,7 +424,7 @@ function registerRentRoutes(app, { requireAuth, writeLimit, lookupLimit, verifyP
         mandateAt = new Date();
       }
       const currency = (await localCurrencyFor(accountCountryIso(req.authUser))) || 'INR';
-      const place = await RentPlace.create({ userId: req.authUser._id, kind, name: c.name, counterpartySymbolId: c.counterparty, amount: c.amount, currency, dueDay: c.dueDay, mode: c.mode, remindDaysBefore: c.remind, tz: c.tz, mandateAt });
+      const place = await RentPlace.create({ userId: req.authUser._id, kind, name: c.name, counterpartySymbolId: c.counterparty, amount: c.amount, currency, dueDay: c.dueDay, mode: c.mode, remindDaysBefore: c.remind, tz: c.tz, mandateAt, purpose, toCreator });
       return res.status(201).json({ success: true, place: await publicPlace(place, req.authUser) });
     } catch (error) {
       console.error('rent place create error:', error);

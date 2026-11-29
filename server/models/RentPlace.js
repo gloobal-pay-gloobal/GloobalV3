@@ -37,6 +37,13 @@ const RentPlaceSchema = new mongoose.Schema(
     // The IANA zone the owner set the place in, so "the 1st" is their 1st.
     tz: { type: String, default: 'UTC' },
     active: { type: Boolean, default: true },
+    // 0262: what this saved payment is. 'rent' is a place (the Rent screen).
+    // 'autopay' is any other regular payment the Autopay screen keeps — a
+    // shop, a person — on the same engine: same day, same PIN, same job.
+    // `toCreator` sends it to the payee's shop side, so it is on the shop's
+    // books and the payer's history with that shop.
+    purpose: { type: String, enum: ['rent', 'autopay'], default: 'rent' },
+    toCreator: { type: Boolean, default: false },
     mandateAt: { type: Date, default: null },
     // 0232: a place made by a connection (lib/rentLink.js). Its rent and
     // day follow the terms both people accepted, and its monthly figure is

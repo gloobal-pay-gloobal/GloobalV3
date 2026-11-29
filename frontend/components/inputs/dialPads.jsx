@@ -58,7 +58,7 @@ function SymbolChipRow({ length, value, masked, boxSize = 21, justify = "flex-st
 // symbol is in, and goes again when the box is cleared — the pay pad wants
 // nothing but the dial until somebody starts dialling. Everywhere else it
 // is always shown, as before.
-function SymbolDialPad({ value, onChange, length, showLogo = true, soundWhileTyping = false }) {
+function SymbolDialPad({ value, onChange, length, showLogo = true, soundWhileTyping = false, showDots = true }) {
   // Same symbol set as DIAL_SYMBOLS (the module-level constant Secure
   // ID/general ID generation actually use) — this used to be its own
   // separate, independently-hardcoded copy, which is exactly how it
@@ -307,7 +307,11 @@ function SymbolDialPad({ value, onChange, length, showLogo = true, soundWhileTyp
        on the way into a spin. Out here it cannot be hit unless it is aimed
        at. The dots stay optically centred because the button is positioned
        absolutely and takes no space in the row. */
-  }<div style={{ position: "relative", display: "flex", alignItems: "center", justifyContent: "center", gap: 8, width: "100%" }}><div style={{ display: "flex", gap: 8 }}>{Array.from({ length }).map((_, i) => <span
+  }<div style={{ position: "relative", display: "flex", alignItems: "center", justifyContent: "center", gap: 8, width: "100%", minHeight: showDots ? undefined : 32 }}>{
+    /* showDots={false}: the screen already shows the places being filled
+       (the registration screens' twelve slots), so a second row of twelve
+       dots here only repeated it. The sound switch keeps its place. */
+  }{showDots ? <div data-testid="symbol-dial-dots" style={{ display: "flex", gap: 8 }}>{Array.from({ length }).map((_, i) => <span
     key={i}
     style={{
       width: 10,
@@ -319,7 +323,7 @@ function SymbolDialPad({ value, onChange, length, showLogo = true, soundWhileTyp
       boxShadow: i < value.length ? `0 2px 6px rgba(${T.accentRgb},0.35)` : "none",
       transition: "background 0.15s ease, box-shadow 0.15s ease"
     }}
-  />)}</div>{(!soundWhileTyping || value.length > 0) && <button
+  />)}</div> : null}{(!soundWhileTyping || value.length > 0) && <button
     type="button"
     onClick={() => {
       const next = !soundOn;

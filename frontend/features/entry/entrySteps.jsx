@@ -117,6 +117,14 @@ function GloobalEntryLink({ children, onClick, testid, label }) {
   return <button type="button" onClick={onClick} data-testid={testid} aria-label={label} className="v2-tap" style={{ border: "none", background: "none", padding: "2px 2px", color: T.accent, fontWeight: 800, fontSize: "inherit", fontFamily: "inherit", cursor: "pointer" }}>{children}</button>;
 }
 
+// (29 Nov) The number sits in a card, the same box the code and the twelve
+// symbols sit in, so the three steps read as one set and the field is
+// plainly the thing to fill. A quiet ring says when it is right or wrong.
+function GloobalFieldCard({ children, card = T.surface, tone = "" }) {
+  const ring = tone === "bad" ? T.negative : tone === "ok" ? T.positive : null;
+  return <div data-testid="gloobal-field-card" style={{ width: "100%", padding: "8px 14px", borderRadius: 20, background: card, boxShadow: ring ? `${T.shadowCard}, inset 0 0 0 2px ${ring}` : T.shadowCard, boxSizing: "border-box", flexShrink: 0, transition: "box-shadow 0.18s ease" }}>{children}</div>;
+}
+
 // What is happening, in one line under the field.
 function GloobalEntryHint({ tone = "soft", children, testid = "gloobal-entry-hint" }) {
   const color = tone === "ok" ? T.positive : tone === "bad" ? T.negative : T.inkFaint;
@@ -126,7 +134,7 @@ function GloobalEntryHint({ tone = "soft", children, testid = "gloobal-entry-hin
 // The page: mark, title and what it's for at the top; the switch; the
 // field a third of the way between the top and the keys; the keys; the
 // button. Back top-left, help top-right.
-function GloobalEntryScreen({ testid, mark = <span style={{ fontSize: 22, fontWeight: 800, letterSpacing: 0.5, color: T.ink, fontFamily: T.fontDisplay }}><GloobalWordmark suffix=" ID" withSymbols /></span>, title, subtitle, onBack, help = null, modes = null, field, hint = null, note = null, pad, button, footer = null, background = T.bg }) {
+function GloobalEntryScreen({ testid, mark = <span style={{ fontSize: 22, fontWeight: 800, letterSpacing: 0.5, color: T.ink, fontFamily: T.fontDisplay }}><GloobalWordmark suffix=" ID" withSymbols /></span>, title, subtitle, onBack, help = null, modes = null, field, hint = null, note = null, pad, button, footer = null, lowGap = 2.2, background = T.bg }) {
   // With the Mobile / ID switch (logging in), the line saying what to type
   // sits under the switch, as the name of the side that is chosen; the
   // header is just the title (26 Nov). Without a switch it stays under the
@@ -149,7 +157,7 @@ function GloobalEntryScreen({ testid, mark = <span style={{ fontSize: 22, fontWe
     {field}
     {hint}
     {note ? <div style={{ width: "100%", display: "flex", flexDirection: "column", alignItems: "center", gap: 6, flexShrink: 0 }}>{note}</div> : null}
-    <div style={{ flex: 2.2, minHeight: 6 }} />
+    <div style={{ flex: lowGap, minHeight: 6 }} />
     {pad}
     <div style={{ width: "100%", maxWidth: 420, marginTop: 12, flexShrink: 0, boxSizing: "border-box", padding: "0 4px" }}>{button}{footer ? <div className="gentry-foot" style={{ textAlign: "center", fontSize: 12.5, color: T.inkSoft, marginTop: 10, lineHeight: 1.5 }}>{footer}</div> : null}</div>
   </div>;
@@ -185,7 +193,7 @@ function GloobalPhoneStep({ purpose = "create", mark, title, subtitle, backgroun
     title={title || <GloobalLoginHead />}
     subtitle={subtitle || (login ? "Your mobile number · then your PIN" : "Your mobile number · we send it a code")}
     modes={modes}
-    field={<GloobalPhoneLine digits={d} dialCode={dialCode} country={country} onPick={onPickCountry} color={taken || error ? T.negative : complete ? T.positive : T.ink} testid={lineTestid} countryTestid={countryTestid} card={card} />}
+    field={<GloobalFieldCard card={card} tone={taken || error ? "bad" : complete ? "ok" : ""}><GloobalPhoneLine digits={d} dialCode={dialCode} country={country} onPick={onPickCountry} color={taken || error ? T.negative : complete ? T.positive : T.ink} testid={lineTestid} countryTestid={countryTestid} card={card} /></GloobalFieldCard>}
     hint={hint}
     note={taken && onLoginInstead ? <>{notice}<GloobalEntryLink onClick={onLoginInstead} testid="gloobal-login-instead">Log in instead →</GloobalEntryLink></> : notice}
     pad={<GloobalNumberKeys digits={d} onDigits={onDigits} max={most} disabled={busy} />}
@@ -231,14 +239,17 @@ function GloobalSymbolStep({ purpose = "create", value = "", length = 12, onChan
     : login && found ? <GloobalEntryHint tone="ok">Account found · next, your PIN</GloobalEntryHint>
     : complete ? <GloobalEntryHint tone="ok">{login ? "12 symbols · next, your PIN" : referral ? "12 symbols" : "12 symbols · next, who invited you"}</GloobalEntryHint>
     : <GloobalEntryHint>{chars.length ? `${length - chars.length} more` : (purpose === "create" ? "Tap the symbols, or use the one suggested" : "")}</GloobalEntryHint>;
-  return <GloobalEntryScreen testid={testid} mark={!title && !referral ? null : mark} background={background} onBack={onBack} help={help}
+  // (29 Nov) The ID step carries the suggestion under its field, so the
+  // space between it and the round pad is shared more evenly: the pad no
+  // longer sits alone under a large empty gap.
+  return <GloobalEntryScreen testid={testid} mark={!title && !referral ? null : mark} background={background} onBack={onBack} help={help} lowGap={suggestion ? 1.1 : 2.2}
     title={title || (referral ? "Who invited you?" : <GloobalLoginHead />)}
     subtitle={subtitle || (login ? "Your 12-symbol ID · then your PIN" : referral ? <>Their <GloobalWordmark suffix=" ID" /> · you can skip this</> : "12 symbols · where your money arrives")}
     modes={modes}
     field={<GloobalSlotsBox value={value} length={length} done={complete && !bad && (!login || found || !error)} bad={bad} testid="gloobal-symbol-slots" label={`${chars.length} of ${length} symbols`} card={card} />}
     hint={hint}
     note={suggestion || notice ? <>{notice}{suggestion}</> : null}
-    pad={<div style={{ flexShrink: 0, display: "flex", justifyContent: "center", width: "100%" }}><SymbolDialPad value={value} onChange={onChange} length={length} soundWhileTyping /></div>}
+    pad={<div style={{ flexShrink: 0, display: "flex", justifyContent: "center", width: "100%" }}><SymbolDialPad value={value} onChange={onChange} length={length} soundWhileTyping showDots={false} /></div>}
     button={<Button onClick={go} disabled={!complete || busy || (referral && preview && preview.status === "none")} label={login ? "Log in" : referral ? "Continue" : "Choose"} testid="gloobal-symbol-go">{busy ? "Checking…" : login ? "Log in" : referral ? "Continue" : "Choose"}</Button>}
     footer={referral && onSkip ? <GloobalEntryLink onClick={onSkip} testid="gloobal-referral-skip">Skip for now</GloobalEntryLink> : footer} />;
 }
@@ -387,7 +398,7 @@ function GloobalJoinFlow({ initialCountry = null, initialDigits = "", mark, back
   const common = { mark, background, card, ...(Button ? { Button } : {}) };
   let screen = null;
   if (step === "phone") {
-    screen = <GloobalPhoneStep {...common} purpose="create" testid="gloobal-join-phone" title={<>Get your <GloobalWordmark suffix=" ID" /></>} subtitle="Free · one ID for calls, chats and money" country={country} onPickCountry={() => setPicking(true)} digits={digits} onDigits={(v) => { setTaken(false); setError(""); setDigits(v); }} onSubmit={sendCode} busy={busy} error={error} taken={taken} onLoginInstead={onLoginInstead ? () => onLoginInstead(country, digits) : null} onBack={onCancel ? back : null} footer={onLoginInstead ? <>Already have one? <GloobalEntryLink onClick={() => onLoginInstead(country, digits)} testid="gloobal-join-login">Sign in</GloobalEntryLink></> : null} />;
+    screen = <GloobalPhoneStep {...common} purpose="create" testid="gloobal-join-phone" subtitle="Free · one ID for calls, chats and money" country={country} onPickCountry={() => setPicking(true)} digits={digits} onDigits={(v) => { setTaken(false); setError(""); setDigits(v); }} onSubmit={sendCode} busy={busy} error={error} taken={taken} onLoginInstead={onLoginInstead ? () => onLoginInstead(country, digits) : null} onBack={onCancel ? back : null} footer={onLoginInstead ? <>Already have one? <GloobalEntryLink onClick={() => onLoginInstead(country, digits)} testid="gloobal-join-login">Sign in</GloobalEntryLink></> : null} />;
   } else if (step === "code") {
     screen = <GloobalCodeStep {...common} testid="gloobal-join-code" to={`${dialCode} ${gloobalSpacedPhone(digits, dialCode)}`} value={code} onChange={(v) => { setError(""); setCode(v); }} onSubmit={checkCode} busy={busy} error={error} onEditNumber={() => to("phone")} onResend={() => run(async () => { await GloobalApi.sendOtp(mobileNumber, "registration"); setCode(GLOOBAL_PROTOTYPE_OTP); })} onBack={back} />;
   } else if (step === "id") {

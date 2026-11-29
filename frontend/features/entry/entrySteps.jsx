@@ -343,6 +343,9 @@ function GloobalJoinFlow({ initialCountry = null, initialDigits = "", mark, back
   const [code, setCode] = useState114(GLOOBAL_PROTOTYPE_OTP);
   const [symbolId, setSymbolId] = useState114("");
   const [suggested] = useState114(() => genSuggestedId(12));
+  // (29 Nov) The same corner explanations GLOOBAL's own entry has: what the
+  // symbols mean on the ID step, how inviting works on the invited step.
+  const [helpOpen, setHelpOpen] = useState114(null);
   const [referral, setReferral] = useState114("");
   const [preview, setPreview] = useState114(null);
   const [photo, setPhoto] = useState114(G_LOGO_DATA_URI);
@@ -423,9 +426,9 @@ function GloobalJoinFlow({ initialCountry = null, initialDigits = "", mark, back
   } else if (step === "code") {
     screen = <GloobalCodeStep {...common} testid="gloobal-join-code" to={`${dialCode} ${gloobalSpacedPhone(digits, dialCode)}`} value={code} onChange={(v) => { setError(""); setCode(v); }} onSubmit={checkCode} busy={busy} error={error} onEditNumber={() => to("phone")} onResend={() => run(async () => { await GloobalApi.sendOtp(mobileNumber, "registration"); setCode(GLOOBAL_PROTOTYPE_OTP); })} onBack={back} />;
   } else if (step === "id") {
-    screen = <GloobalSymbolStep {...common} purpose="create" testid="gloobal-join-id" value={symbolId} onChange={(v) => { setError(""); setSymbolId(v); }} onSubmit={checkId} busy={busy} error={error} suggestion={<SuggestedIdRow id={suggested} onPick={(v) => { setError(""); setSymbolId(v); }} />} onBack={back} />;
+    screen = <GloobalSymbolStep {...common} purpose="create" testid="gloobal-join-id" value={symbolId} onChange={(v) => { setError(""); setSymbolId(v); }} onSubmit={checkId} busy={busy} error={error} suggestion={<SuggestedIdRow id={suggested} onPick={(v) => { setError(""); setSymbolId(v); }} />} onBack={back} help={<HelpCornerButton onClick={() => setHelpOpen("symbols")} label="What the GLOOBAL ID symbols mean" />} />;
   } else if (step === "referral") {
-    screen = <GloobalSymbolStep {...common} purpose="referral" testid="gloobal-join-referral" value={referral} onChange={(v) => { setError(""); setReferral(v); }} onSubmit={checkReferral} busy={busy} error={error} preview={preview} onSkip={() => { setReferral(""); to("profile"); }} onBack={back} />;
+    screen = <GloobalSymbolStep {...common} purpose="referral" testid="gloobal-join-referral" value={referral} onChange={(v) => { setError(""); setReferral(v); }} onSubmit={checkReferral} busy={busy} error={error} preview={preview} onSkip={() => { setReferral(""); to("profile"); }} onBack={back} help={<HelpCornerButton onClick={() => setHelpOpen("referral")} label="How inviting works" />} />;
   } else if (step === "profile") {
     screen = <ProfileSetupScreen onBack={back} onSubmit={finishProfile} photo={photo} onChangePhoto={setPhoto} onLiveResult={setLive} docType={docType} onSelectDocType={setDocType} name={name} onChangeName={setName} />;
   } else if (step === "pin") {
@@ -433,6 +436,8 @@ function GloobalJoinFlow({ initialCountry = null, initialDigits = "", mark, back
   }
   return <div data-testid="gloobal-join" data-step={step} style={{ position: "absolute", inset: 0, zIndex: 40, background: background || T.bg }}>
     {screen}
+    {step === "id" ? <SymbolIdHelpSheet open={helpOpen === "symbols"} onClose={() => setHelpOpen(null)} /> : null}
+    {step === "referral" ? <ReferralHelpSheet open={helpOpen === "referral"} onClose={() => setHelpOpen(null)} /> : null}
     {error && (step === "profile" || step === "pin") ? <div role="alert" data-testid="gloobal-join-error" onClick={() => setError("")} style={{ position: "fixed", left: "50%", transform: "translateX(-50%)", bottom: "calc(24px + env(safe-area-inset-bottom, 0px))", zIndex: 999, width: "calc(100% - 40px)", maxWidth: 340, padding: "12px 16px", borderRadius: 14, background: "#FEF2F2", border: "1px solid rgba(220,38,38,0.3)", boxShadow: "0 10px 30px rgba(0,0,0,0.14)", color: "#B91C1C", fontSize: 12.5, fontWeight: 600, lineHeight: 1.45, textAlign: "center", cursor: "pointer" }}>{error}</div> : null}
     {picking ? <CountryPickerScreen topCountries={TOP_COUNTRIES} countries={ALL_COUNTRIES} search={pickQ} onSearch={setPickQ} selectedIso={country && country.iso} onSelect={(c) => { setPicking(false); setPickQ(""); setCountry(c); setTaken(false); setDigits((d) => d.slice(0, gloobalMobileRange(c)[1])); }} onClose={() => { setPicking(false); setPickQ(""); }} /> : null}
   </div>;

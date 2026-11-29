@@ -47,3 +47,10 @@ test("the ID screens say twelve with twelve dots under the header, filling as sy
   assert.match(steps, /aria-label=\{`\$\{Math\.min\(count, length\)\} of \$\{length\} symbols`\}/);
   assert.match(steps, /marginLeft: i > 0 && i % 4 === 0 \? 6 : 0,/, "four, four and four, like the places");
 });
+
+test("the join flow keeps the corner explanations: symbols on the ID step, inviting on the invited step (29 Nov)", () => {
+  assert.match(steps, /testid="gloobal-join-id"[^\n]*help=\{<HelpCornerButton onClick=\{\(\) => setHelpOpen\("symbols"\)\} label="What the GLOOBAL ID symbols mean" \/>\}/);
+  assert.match(steps, /testid="gloobal-join-referral"[^\n]*help=\{<HelpCornerButton onClick=\{\(\) => setHelpOpen\("referral"\)\} label="How inviting works" \/>\}/);
+  assert.match(steps, /<SymbolIdHelpSheet open=\{helpOpen === "symbols"\}/);
+  assert.match(steps, /<ReferralHelpSheet open=\{helpOpen === "referral"\}/);
+});

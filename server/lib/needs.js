@@ -10,7 +10,7 @@
 // Nothing here moves or holds money, and GLOOBAL keeps 0%.
 //
 //   POST /api/needs                     ask for something
-//   GET  /api/needs?cat&q&km&lat&lng    what is needed, most wanted first
+//   GET  /api/needs?cat&q&km&lat&lng    what is needed within km (5 at most) of lat,lng, most wanted first
 //   GET  /api/needs/mine                what I asked for or joined, with who can supply
 //   POST /api/needs/:id/too             I need this too (again: not any more)
 //   POST /api/needs/:id/supply          I can supply this { note }
@@ -22,6 +22,9 @@ const mongoose = require('mongoose');
 const CATEGORIES = ['food', 'daily', 'repair', 'home', 'health', 'learning', 'transport', 'other'];
 const OFTEN = ['once', 'weekly', 'daily'];
 const LIVE_DAYS = 30;
+// Nearby means nearby: a reader sees asks within this of where they stand,
+// never further, and never without saying where they are.
+const MAX_KM = 5;
 const OPEN_AT_ONCE = 5;
 const OFFERS_PER_NEED = 20;
 const REPORTS_TO_HIDE = 3;
@@ -89,11 +92,14 @@ function createNeeds({ User, Need = require('../models/Need'), Notification = re
         const title = clean(b.title, 80);
         if (title.length < 3) return res.status(400).json({ success: false, code: 'title', message: 'Say what you need in a few words.' });
         if (NOT_ALLOWED.test(title)) return res.status(400).json({ success: false, code: 'not_allowed', message: 'That cannot be asked for here.' });
+        // An ask with no place could be shown to nobody near, so it is not taken.
+        const place = placeOf(b.lat, b.lng);
+        if (!place) return res.status(400).json({ success: false, code: 'place', message: `Turn on location first, so people within ${MAX_KM} km can see your ask.` });
         const openNow = await Need.countDocuments(open({ owner: me._id }));
         if (openNow >= OPEN_AT_ONCE) return res.status(400).json({ success: false, code: 'too_many', message: `You can have ${OPEN_AT_ONCE} needs open at a time. Close one first.` });
         const n = await Need.create({
           owner: me._id, title, category: CATEGORIES.includes(b.category) ? b.category : 'other', often: OFTEN.includes(b.often) ? b.often : 'once',
-          price: money(b.price), currency: await currencyOf(me), area: clean(b.area, 60), place: roundPlace(placeOf(b.lat, b.lng)),
+          price: money(b.price), currency: await currencyOf(me), area: clean(b.area, 60), place: roundPlace(place),
           wants: [me._id], offers: [], status: 'open', expiresAt: new Date(now() + LIVE_DAYS * 864e5), reports: [],
         });
         return res.json({ success: true, need: needOut(n, me._id, null, new Map()) });
@@ -103,18 +109,22 @@ function createNeeds({ User, Need = require('../models/Need'), Notification = re
     app.get('/api/needs', needsRead, requireAuth, async (req, res) => {
       try {
         const me = req.authUser; const where = whereOf(req);
-        const km = Number(req.query.km); const cat = String(req.query.cat || '');
+        const cat = String(req.query.cat || '');
+        // No place given: nothing is near. Further than 5 km is not asked for.
+        if (!where) return res.json({ success: true, zeroFee: true, needPlace: true, maxKm: MAX_KM, people: 0, needs: [] });
+        const asked = Number(req.query.km);
+        const km = Number.isFinite(asked) && asked > 0 ? Math.min(asked, MAX_KM) : MAX_KM;
         const q = clean(req.query.q, 40);
         const f = open({ currency: await currencyOf(me) });
         if (CATEGORIES.includes(cat)) f.category = cat;
         if (q.length >= 2) f.title = new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
         let rows = await Need.find(f).sort({ createdAt: -1 }).limit(600).lean();
-        // Near me: only with the reader's place, used for this answer alone.
-        if (where && Number.isFinite(km) && km > 0) rows = rows.filter((n) => hasPlace(n) && kmBetween(where, n.place) <= km);
+        // The reader's place is used for this answer alone.
+        rows = rows.filter((n) => hasPlace(n) && kmBetween(where, n.place) <= km);
         const total = rows.reduce((s, n) => s + n.wants.length, 0);
         rows = rows.sort(byWanted).slice(0, 40);
         const who = await people(rows.filter((n) => n.wants.some((w) => sameId(w, me._id))).flatMap((n) => n.offers.map((o) => o.by)));
-        return res.json({ success: true, zeroFee: true, people: total, needs: rows.map((n) => needOut(n, me._id, where, who)) });
+        return res.json({ success: true, zeroFee: true, km, maxKm: MAX_KM, people: total, needs: rows.map((n) => needOut(n, me._id, where, who)) });
       } catch (error) { return fail(res, 'browse', error); }
     });
 
@@ -204,4 +214,4 @@ function createNeeds({ User, Need = require('../models/Need'), Notification = re
   return { mount };
 }
 
-module.exports = { createNeeds, CATEGORIES, OFTEN, LIVE_DAYS, OPEN_AT_ONCE, REPORTS_TO_HIDE };
+module.exports = { createNeeds, CATEGORIES, OFTEN, LIVE_DAYS, OPEN_AT_ONCE, REPORTS_TO_HIDE, MAX_KM };

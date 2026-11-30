@@ -21,12 +21,15 @@ import {
 
 var NEED_CATEGORIES = [["food", "🥘", "Food"], ["daily", "🛒", "Daily needs"], ["repair", "🔧", "Repair"], ["home", "🏠", "Home help"], ["health", "💊", "Health"], ["learning", "📚", "Learning"], ["transport", "🚚", "Transport"], ["other", "✨", "Other"]];
 var NEED_OFTEN = [["once", "Once"], ["weekly", "Every week"], ["daily", "Every day"]];
-var NEED_RADII = [2, 5, 10, 25];
+// Nearby means nearby (30 Nov): never further than 5 km from where you
+// are standing, and always from your own place — there is no "anywhere".
+var NEED_RADII = [1, 2, 5];
+var NEED_MAX_KM = 5;
 var needEmoji = (k) => (NEED_CATEGORIES.find((c) => c[0] === k) || NEED_CATEGORIES[NEED_CATEGORIES.length - 1])[1];
 var needOftenText = (k) => (NEED_OFTEN.find((c) => c[0] === k) || NEED_OFTEN[0])[1];
 var needPeopleText = (n) => (n === 1 ? "1 person needs this" : `${n} people need this`);
 var needsApi = {
-  list: (o) => gloobalApiClient.get(`/api/needs?cat=${encodeURIComponent(o.cat || "")}&q=${encodeURIComponent(o.q || "")}${o.here && o.km ? `&km=${o.km}` : ""}${o.here ? `&lat=${o.here.lat}&lng=${o.here.lng}` : ""}`),
+  list: (o) => gloobalApiClient.get(`/api/needs?cat=${encodeURIComponent(o.cat || "")}&q=${encodeURIComponent(o.q || "")}${o.here ? `&km=${o.km || NEED_MAX_KM}` : ""}${o.here ? `&lat=${o.here.lat}&lng=${o.here.lng}` : ""}`),
   mine: () => gloobalApiClient.get("/api/needs/mine"),
   ask: (body) => gloobalApiClient.post("/api/needs", body),
   too: (id) => gloobalApiClient.post(`/api/needs/${id}/too`, {}),
@@ -93,8 +96,10 @@ function NeedAsk({ here, onHere, onBack, onDone, say, initialTitle = "" }) {
       const seen = await captureBrowserGeo({ timeoutMs: 12000, highAccuracy: true }).catch(() => null);
       if (seen && seen.status === LOCATION_STATUS.AVAILABLE) { place = { lat: seen.latitude, lng: seen.longitude }; onHere(place); }
     }
-    needsApi.ask(Object.assign({ title: title.trim(), category: cat, often, price: Number(price) || 0, area: area.trim() }, place ? { lat: place.lat, lng: place.lng } : {}))
-      .then(() => onDone(Boolean(place)))
+    // No place, no ask: it could not be shown to anybody near.
+    if (!place) { setBusy(false); say("Turn on location first, so people within 5 km can see your ask."); return; }
+    needsApi.ask({ title: title.trim(), category: cat, often, price: Number(price) || 0, area: area.trim(), lat: place.lat, lng: place.lng })
+      .then(() => onDone(true))
       .catch((e) => say((e && e.message) || "Couldn't post that. Try again."))
       .finally(() => setBusy(false));
   };
@@ -111,7 +116,7 @@ function NeedAsk({ here, onHere, onBack, onDone, say, initialTitle = "" }) {
       <input value={price} onChange={(e) => setPrice(e.target.value.replace(/[^\d.]/g, "").slice(0, 9))} inputMode="decimal" placeholder="0" aria-label="What would you pay?" data-testid="need-price" style={usedInput()} />
       {usedLabel("Your area")}
       <input value={area} onChange={(e) => setArea(e.target.value.slice(0, 60))} placeholder="Scheme 2, Alwar" aria-label="Your area" data-testid="need-area" style={usedInput()} />
-      <div style={{ display: "flex", gap: 10, alignItems: "flex-start", padding: "12px 14px", borderRadius: 16, background: T.surfaceAlt, marginTop: 16 }}><NdPin size={18} color={T.inkSoft} style={{ flexShrink: 0, marginTop: 1 }} /><span style={{ fontSize: 12.5, color: T.ink, lineHeight: 1.45 }}><b>Only your area and a distance are shown,</b> never your exact place or your name. It stays up for 30 days.</span></div>
+      <div style={{ display: "flex", gap: 10, alignItems: "flex-start", padding: "12px 14px", borderRadius: 16, background: T.surfaceAlt, marginTop: 16 }}><NdPin size={18} color={T.inkSoft} style={{ flexShrink: 0, marginTop: 1 }} /><span style={{ fontSize: 12.5, color: T.ink, lineHeight: 1.45 }}><b>People within 5 km see it.</b> Only your area and a distance are shown, never your exact place or your name. It stays up for 30 days.</span></div>
     </div>
     <div style={{ display: "flex", padding: "12px 16px calc(14px + env(safe-area-inset-bottom, 0px))", background: T.bg, flexShrink: 0 }}><UsedButton Icon={NdAsk} disabled={!ready || busy} testid="need-post" onClick={send}>{busy ? "Posting…" : "Ask nearby"}</UsedButton></div>
   </>;
@@ -123,7 +128,9 @@ function NeedsMarket({ here, onHere, onClose, onChat, startAsk = "" }) {
   const [at, setAt] = useStateNd(startAsk ? "ask" : "home");
   const [askWords, setAskWords] = useStateNd(startAsk);
   const [cat, setCat] = useStateNd("");
-  const [km, setKm] = useStateNd(0);
+  const [km, setKm] = useStateNd(NEED_MAX_KM);
+  // "" while it is being found, "blocked" or "lost" when it could not be.
+  const [placeState, setPlaceState] = useStateNd("");
   const [q, setQ] = useStateNd("");
   const [got, setGot] = useStateNd(null);          // { needs, people }
   const [mine, setMine] = useStateNd(null);
@@ -137,20 +144,23 @@ function NeedsMarket({ here, onHere, onClose, onChat, startAsk = "" }) {
   const oops = (e, fallback) => say((e && e.message) || fallback);
 
   const load = useCallbackNd(() => {
+    if (!here) { setGot(null); return; }
     needsApi.list({ cat, q: q.trim(), km, here }).then((r) => setGot({ needs: r.needs || [], people: r.people || 0 })).catch(() => setGot({ needs: [], people: 0 }));
   }, [cat, q, km, here]);
   useEffectNd(() => { if (at !== "home") return undefined; const t = setTimeout(load, q ? 350 : 0); return () => clearTimeout(t); }, [at, load]);
   const loadMine = () => needsApi.mine().then((r) => setMine(r.needs || [])).catch(() => setMine([]));
 
-  const pickKm = async (k) => {
-    if (!k) { setKm(0); return; }
-    if (here) { setKm(k); return; }
-    setLocating(true);
+  const findPlace = async () => {
+    if (here || locating) return;
+    setLocating(true); setPlaceState("");
     const seen = typeof captureBrowserGeo === "function" ? await captureBrowserGeo({ timeoutMs: 12000, highAccuracy: true }).catch(() => null) : null;
     setLocating(false);
-    if (seen && seen.status === LOCATION_STATUS.AVAILABLE) { onHere({ lat: seen.latitude, lng: seen.longitude }); setKm(k); return; }
-    say(seen && seen.status === LOCATION_STATUS.DENIED ? "Location is blocked. Allow it in your browser settings to see what is needed near you." : "Couldn't find your location. Try again near a window or outside.");
+    if (seen && seen.status === LOCATION_STATUS.AVAILABLE) { onHere({ lat: seen.latitude, lng: seen.longitude }); return; }
+    setPlaceState(seen && seen.status === LOCATION_STATUS.DENIED ? "blocked" : "lost");
   };
+  // Opening it looks for where you are straight away: without that there
+  // is nothing near to show.
+  useEffectNd(() => { findPlace(); }, []);
   const swap = (need) => setGot((g) => (g ? { people: g.people, needs: g.needs.map((n) => (n.id === need.id ? Object.assign({}, n, need, { km: n.km }) : n)) } : g));
   const too = (need) => {
     setBusy(need.id);
@@ -167,7 +177,7 @@ function NeedsMarket({ here, onHere, onClose, onChat, startAsk = "" }) {
 
   let body = null;
   if (at === "ask") {
-    body = <NeedAsk here={here} onHere={onHere} initialTitle={askWords} onBack={() => { setAskWords(""); setAt("home"); }} say={say} onDone={(placed) => { say(placed ? "Asked · people and shops near you can see it" : "Asked · add your location next time so nearby shops find it"); setAt("mine"); loadMine(); }} />;
+    body = <NeedAsk here={here} onHere={onHere} initialTitle={askWords} onBack={() => { setAskWords(""); setAt("home"); }} say={say} onDone={() => { say("Asked · people and shops within 5 km can see it"); setAt("mine"); loadMine(); }} />;
   } else if (at === "mine") {
     body = <>
       <UsedTop onBack={() => setAt("home")} title="My asks" subtitle="What you asked for, and who can supply it" />
@@ -203,12 +213,13 @@ function NeedsMarket({ here, onHere, onClose, onChat, startAsk = "" }) {
     body = <>
       <UsedTop onBack={onClose} title="Needed nearby" subtitle="What people are asking for" right={<button onClick={() => { setAt("mine"); loadMine(); }} data-testid="needs-open-mine" className="v2-tap" style={{ height: 38, padding: "0 12px", borderRadius: 999, border: "none", background: T.surface, boxShadow: T.shadowCard, color: T.ink, display: "flex", alignItems: "center", gap: 6, fontSize: 12.5, fontWeight: 800, cursor: "pointer", fontFamily: T.fontBody, flexShrink: 0 }}><NdAsk size={15} color={T.accent} />My asks</button>} />
       <div style={{ padding: "0 16px 8px", flexShrink: 0 }}><div style={{ display: "flex", alignItems: "center", gap: 8, height: 46, padding: "0 14px", borderRadius: 16, background: T.surface, boxShadow: T.shadowCard }}><NdSearch size={17} color={T.inkSoft} /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search what people need" aria-label="Search what people need" data-testid="needs-search" style={{ flex: 1, minWidth: 0, border: "none", outline: "none", background: "none", fontSize: 14.5, fontWeight: 600, color: T.ink, fontFamily: T.fontBody }} />{q ? <button onClick={() => setQ("")} aria-label="Clear" className="v2-tap" style={{ border: "none", background: "none", padding: 4, cursor: "pointer", display: "flex" }}><NdX size={16} color={T.inkSoft} /></button> : null}</div></div>
-      <div style={{ display: "flex", alignItems: "center", gap: 8, overflowX: "auto", padding: "4px 16px 6px", scrollbarWidth: "none", flexShrink: 0 }}><NdPin size={16} color={T.accent} style={{ flexShrink: 0 }} />{NEED_RADII.map((k) => <UsedChip key={k} on={km === k} disabled={locating} testid={`needs-km-${k}`} onClick={() => pickKm(km === k ? 0 : k)}>{k} km</UsedChip>)}<UsedChip on={!km} onClick={() => pickKm(0)}>Anywhere</UsedChip></div>
+      <div style={{ display: "flex", alignItems: "center", gap: 8, overflowX: "auto", padding: "4px 16px 6px", scrollbarWidth: "none", flexShrink: 0 }}><NdPin size={16} color={T.accent} style={{ flexShrink: 0 }} />{NEED_RADII.map((k) => <UsedChip key={k} on={km === k} disabled={!here} testid={`needs-km-${k}`} onClick={() => setKm(k)}>{k} km</UsedChip>)}<span style={{ fontSize: 12, fontWeight: 700, color: T.inkSoft, whiteSpace: "nowrap", flexShrink: 0 }}>from where you are</span></div>
       <div style={{ display: "flex", gap: 8, overflowX: "auto", padding: "4px 16px 10px", scrollbarWidth: "none", flexShrink: 0 }}><UsedChip on={!cat} onClick={() => setCat("")}>✨ All</UsedChip>{NEED_CATEGORIES.slice(0, -1).map(([k, e, l]) => <UsedChip key={k} on={cat === k} testid={`needs-cat-${k}`} onClick={() => setCat(cat === k ? "" : k)}>{e} {l}</UsedChip>)}</div>
       <div data-testid="needs-list" style={{ flex: 1, minHeight: 0, overflowY: "auto", padding: "2px 16px 96px", display: "flex", flexDirection: "column", gap: 12 }}>
-        {needs && needs.length ? <div data-testid="needs-summary" style={{ display: "flex", alignItems: "center", gap: 12, padding: "12px 14px", borderRadius: 18, background: T.gradButton, color: "#fff" }}><span style={{ fontSize: 28, fontWeight: 900, fontFamily: T.fontDisplay, lineHeight: 1 }}>{got.people}</span><span style={{ fontSize: 13, fontWeight: 700, lineHeight: 1.35 }}>{got.people === 1 ? "ask" : "asks"} {km ? `within ${km} km of you` : "from people in your country"}<span style={{ display: "block", fontSize: 12, fontWeight: 600, opacity: 0.85 }}>Most wanted first · can you supply one?</span></span></div> : null}
-        {needs === null ? <div style={{ textAlign: "center", color: T.inkSoft, fontSize: 13, padding: 30 }}>Loading…</div> : null}
-        {needs && !needs.length ? <div data-testid="needs-empty" style={{ ...usedCard(), padding: 22, textAlign: "center" }}><div style={{ fontSize: 34 }}>🙋</div><div style={{ fontSize: 15, fontWeight: 800, color: T.ink, marginTop: 6 }}>{q || cat || km ? "Nobody has asked for that here yet" : "Nobody has asked for anything yet"}</div><div style={{ fontSize: 13, color: T.inkSoft, marginTop: 4, lineHeight: 1.45 }}>Be the first: say what you can't find nearby.</div></div> : null}
+        {needs && needs.length ? <div data-testid="needs-summary" style={{ display: "flex", alignItems: "center", gap: 12, padding: "12px 14px", borderRadius: 18, background: T.gradButton, color: "#fff" }}><span style={{ fontSize: 28, fontWeight: 900, fontFamily: T.fontDisplay, lineHeight: 1 }}>{got.people}</span><span style={{ fontSize: 13, fontWeight: 700, lineHeight: 1.35 }}>{got.people === 1 ? "ask" : "asks"} within {km} km of you<span style={{ display: "block", fontSize: 12, fontWeight: 600, opacity: 0.85 }}>Most wanted first · can you supply one?</span></span></div> : null}
+        {!here && placeState ? <div data-testid="needs-no-place" style={{ ...usedCard(), padding: 22, textAlign: "center" }}><div style={{ fontSize: 34 }}>📍</div><div style={{ fontSize: 15, fontWeight: 800, color: T.ink, marginTop: 6 }}>{placeState === "blocked" ? "Location is turned off for GLOOBAL" : "Couldn't find where you are"}</div><div style={{ fontSize: 13, color: T.inkSoft, margin: "4px 0 14px", lineHeight: 1.45 }}>{placeState === "blocked" ? "Needed nearby shows asks within 5 km of you. Allow location in your browser or phone settings, then try again." : "Needed nearby shows asks within 5 km of you. Try again near a window or outside."}</div><div style={{ display: "flex" }}><UsedButton Icon={NdPin} testid="needs-find-place" onClick={findPlace}>Use my location</UsedButton></div></div> : null}
+        {needs === null && !(!here && placeState) ? <div style={{ textAlign: "center", color: T.inkSoft, fontSize: 13, padding: 30 }}>{here ? "Loading…" : "Finding where you are…"}</div> : null}
+        {needs && !needs.length ? <div data-testid="needs-empty" style={{ ...usedCard(), padding: 22, textAlign: "center" }}><div style={{ fontSize: 34 }}>🙋</div><div style={{ fontSize: 15, fontWeight: 800, color: T.ink, marginTop: 6 }}>{q || cat ? `Nobody within ${km} km has asked for that yet` : `Nobody within ${km} km has asked for anything yet`}</div><div style={{ fontSize: 13, color: T.inkSoft, marginTop: 4, lineHeight: 1.45 }}>Be the first: say what you can't find nearby.</div></div> : null}
         {(needs || []).map((need) => <NeedRow key={need.id} need={need} busy={busy === need.id} onToo={too} onSupply={(n) => setSupplyFor({ need: n, note: "" })} />)}
         {needs && needs.length ? <div style={{ marginTop: 2 }}><UsedZero><b>GLOOBAL takes 0%.</b> It only shows who needs what and connects you. Nothing here moves money.</UsedZero></div> : null}
       </div>

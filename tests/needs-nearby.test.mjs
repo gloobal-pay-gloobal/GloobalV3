@@ -9,9 +9,10 @@ import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 const require = createRequire(new URL('../server/package.json', import.meta.url));
 const mongoose = require('mongoose');
-const { createNeeds, OPEN_AT_ONCE } = require('../server/lib/needs');
+const { createNeeds, OPEN_AT_ONCE, MAX_KM } = require('../server/lib/needs');
 
 const same = (a, b) => String(a) === String(b);
+const HERE = { lat: 27.553, lng: 76.6346 };
 function world() {
   let clock = Date.parse('2026-11-29T10:00:00Z');
   const rows = []; const notes = [];
@@ -36,7 +37,10 @@ function world() {
   const routes = {};
   const app = { get: (p, ...h) => { routes[`GET ${p}`] = h[h.length - 1]; }, post: (p, ...h) => { routes[`POST ${p}`] = h[h.length - 1]; } };
   createNeeds({ User, Need, Notification, rateLimit: () => (q, s, n) => n(), windowMs: 1, currencyOf: async () => 'INR', now: () => clock }).mount(app, (q, s, n) => n());
-  const call = async (who, route, { body = {}, query = {}, id = '' } = {}) => {
+  // Everybody here stands in Alwar unless a test says where (or `bare`).
+  const call = async (who, route, { body = {}, query = {}, id = '', bare = false } = {}) => {
+    if (!bare && route === 'POST /api/needs' && body.lat === undefined) body = Object.assign({}, HERE, body);
+    if (!bare && route === 'GET /api/needs' && query.lat === undefined) query = Object.assign({}, HERE, query);
     let status = 200; let out = null;
     const res = { status: (c) => { status = c; return res; }, json: (j) => { out = j; return res; } };
     await routes[route]({ authUser: users[who], body, query, params: { id } }, res);
@@ -75,11 +79,33 @@ test('I need this too adds one tap at a time; the list is most wanted first, wit
   assert.deepEqual(near.needs.map((n) => [n.title, n.people, n.too]), [['Fresh paneer', 3, true], ['Cycle repair', 1, false]]);
   assert.equal(near.people, 4, 'four asks within 5 km');
   assert.ok(near.needs.every((n) => n.km !== null && n.km < 1 && !('place' in n) && !('owner' in n)), 'a distance, never the place or who');
-  assert.equal((await w.call(3, 'GET /api/needs', { query: {} })).needs.length, 3, 'anywhere: all three');
   assert.deepEqual((await w.call(3, 'GET /api/needs', { query: { cat: 'repair' } })).needs.map((n) => n.id), [cycle.id]);
-  assert.deepEqual((await w.call(3, 'GET /api/needs', { query: { q: 'tuit' } })).needs.map((n) => n.title), ['Tuition for class 8']);
+  assert.deepEqual((await w.call(3, 'GET /api/needs', { query: { q: 'cycl' } })).needs.map((n) => n.title), ['Cycle repair']);
+  assert.deepEqual((await w.call(3, 'GET /api/needs', { query: { q: 'tuit' } })).needs, [], 'Delhi is not nearby');
   // Tapped again, it takes them off.
   assert.equal((await w.call(3, 'POST /api/needs/:id/too', { id: paneer.id })).need.people, 2);
+});
+
+test(`nearby means nearby: ${MAX_KM} km at most, from the reader's own place, and no ask without a place (30 Nov)`, async () => {
+  const w = world();
+  // About 1.1 km, 4.4 km and 7.8 km north of the reader.
+  for (const [title, lat] of [['One km away', 27.563], ['Four km away', 27.593], ['Eight km away', 27.623]]) await w.call(0, 'POST /api/needs', { body: { title, lat, lng: 76.6346 } });
+  const titles = async (query) => (await w.call(1, 'GET /api/needs', { query })).needs.map((n) => n.title).sort();
+  assert.deepEqual(await titles({ km: 2 }), ['One km away']);
+  assert.deepEqual(await titles({ km: 5 }), ['Four km away', 'One km away']);
+  assert.deepEqual(await titles({}), ['Four km away', 'One km away'], 'no distance asked: 5 km');
+  assert.deepEqual(await titles({ km: 25 }), ['Four km away', 'One km away'], 'more than 5 km is not given');
+  assert.deepEqual(await titles({ km: 0 }), ['Four km away', 'One km away'], 'there is no "anywhere"');
+  const nowhere = await w.call(1, 'GET /api/needs', { query: {}, bare: true });
+  assert.deepEqual([nowhere.needPlace, nowhere.needs.length, nowhere.people, nowhere.maxKm], [true, 0, 0, 5], 'without a place nothing is near');
+  const noPlace = await w.call(0, 'POST /api/needs', { body: { title: 'Somewhere unknown' }, bare: true });
+  assert.deepEqual([noPlace.status, noPlace.code], [400, 'place']);
+  assert.equal(w.rows.length, 3);
+  const ui = readFileSync(new URL('../frontend/features/needs/needs.jsx', import.meta.url), 'utf8');
+  assert.match(ui, /var NEED_RADII = \[1, 2, 5\];/);
+  assert.ok(!ui.includes('Anywhere') && !ui.includes('in your country'), 'no "anywhere" on the screen');
+  assert.match(ui, /useEffectNd\(\(\) => \{ findPlace\(\); \}, \[\]\);/, 'it looks for where you are on opening');
+  assert.match(ui, /data-testid="needs-no-place"/);
 });
 
 test('I can supply tells everybody who asked, once; only they see who', async () => {

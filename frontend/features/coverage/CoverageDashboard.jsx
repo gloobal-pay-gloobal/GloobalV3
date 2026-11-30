@@ -106,10 +106,28 @@ function CoveragePill({ tone = "ok", children }) {
   const c = tone === "ok" ? ["#E5F4EC", "#0F8A4F"] : tone === "wait" ? ["#FDF0DE", "#B45309"] : tone === "bad" ? ["#FDE8E8", "#B42318"] : [T.surfaceAlt, T.inkSoft];
   return <span style={{ display: "inline-flex", alignItems: "center", gap: 4, fontSize: 10.5, fontWeight: 800, padding: "3px 8px", borderRadius: 999, background: c[0], color: c[1], whiteSpace: "nowrap" }}>{children}</span>;
 }
+// A COUNT THAT STAYS IN ITS BOX (30 Nov). Up to 99,999 it is written in
+// full with its commas; from a lakh up it is shortened (1.2M, 173.6M, 4.1B)
+// so a tile or a third of a row never spills. Tested with 123,456,789
+// payments and 173,559,600 an hour at 320 and 360 px.
+function coverageCount(n) {
+  const v = Number(n);
+  if (!Number.isFinite(v)) return "–";
+  const a = Math.abs(v);
+  if (a < 100000) return Math.round(v).toLocaleString("en-US");
+  const [d, unit] = a >= 1e12 ? [1e12, "T"] : a >= 1e9 ? [1e9, "B"] : a >= 1e6 ? [1e6, "M"] : [1e3, "K"];
+  const x = v / d;
+  return `${Math.abs(x) >= 100 ? Math.round(x) : Math.round(x * 10) / 10}${unit}`;
+}
+// A change past 999% says so and stops: "▲ 999%+", never an eight-digit percentage.
+function coverageChangeText(pct) {
+  const a = Math.abs(pct);
+  return a > 999 ? "999%+" : `${a.toFixed(a >= 100 ? 0 : 1)}%`;
+}
 function CoverageChange({ pct }) {
   if (pct == null) return <span style={{ fontSize: 11, fontWeight: 800, color: T.inkFaint }}>first time</span>;
   const up = pct >= 0;
-  return <span style={{ fontSize: 11, fontWeight: 800, color: up ? "#0F8A4F" : "#B42318" }}>{`${up ? "▲" : "▼"} ${Math.abs(pct).toFixed(pct >= 100 ? 0 : 1)}%`}</span>;
+  return <span style={{ fontSize: 11, fontWeight: 800, color: up ? "#0F8A4F" : "#B42318" }}>{`${up ? "▲" : "▼"} ${coverageChangeText(pct)}`}</span>;
 }
 // ── MY IMPACT, WHEN THE NUMBERS GET BIG (0206) ──────────────────────────
 // Tested at 320, 360 and 390 px with ₹26 lakh, ₹45 crore and ₹987 crore.
@@ -206,7 +224,7 @@ function CoverageLive() {
       <span style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12.5, fontWeight: 800, color: T.ink }}><span aria-hidden="true" style={{ width: 8, height: 8, borderRadius: "50%", background: down || !live ? "#B45309" : "#22C55E", animation: down || !live ? "none" : "livePulse 1.6s ease-in-out infinite" }} />Payments right now</span>
       <span data-testid="coverage-live-last" style={{ fontSize: 11, fontWeight: 700, color: T.inkFaint, whiteSpace: "nowrap" }}>{down ? "not answering · trying again" : !live ? "checking…" : live.lastAt ? `last payment ${lastAgo}` : "no payments yet"}</span>
     </div>
-    <div style={{ display: "flex", gap: 8 }}>{cell(live ? String(live.second) : "–", "this second")}{cell(live ? String(live.minute) : "–", "this minute")}{cell(live ? String(live.hour) : "–", "this hour")}</div>
+    <div style={{ display: "flex", gap: 8 }}>{cell(live ? coverageCount(live.second) : "–", "this second")}{cell(live ? coverageCount(live.minute) : "–", "this minute")}{cell(live ? coverageCount(live.hour) : "–", "this hour")}</div>
   </div></CoverageCard>;
 }
 
@@ -235,6 +253,7 @@ function coverageInsightText(i, view, money) {
 function CoverageDashboard({ currency = "INR", signedIn = false, onOpenProjects, onOpenMyShare }) {
   const tz = useMemo18(coverageTz, []);
   const [period, setPeriod] = useState76("7d");
+  const [sizeOpen, setSizeOpen] = useState76(false);
   const [view, setView] = useState76(null);
   const [failed, setFailed] = useState76(false);
   const [retry, setRetry] = useState76(0);
@@ -314,7 +333,7 @@ function CoverageDashboard({ currency = "INR", signedIn = false, onOpenProjects,
 
   const trustTiles = [
     { key: "books", Icon: CovScale, title: "Adds up", sub: t.books.ok ? "yes ✓" : `${money(Math.abs(t.books.difference))} ${t.books.difference < 0 ? "missing" : "extra"}`, ok: t.books.ok },
-    { key: "data", Icon: CovData, title: "Counted", sub: `${t.data.exact} of ${t.data.rows}`, ok: t.data.complete && t.data.exact === t.data.rows },
+    { key: "data", Icon: CovData, title: "Counted", sub: `${coverageCount(t.data.exact)} of ${coverageCount(t.data.rows)}`, ok: t.data.complete && t.data.exact === t.data.rows },
     { key: "rates", Icon: CovRates, title: "Rates", sub: ratesAge == null ? "not yet" : `${ratesAge} h ago`, ok: ratesAge != null && ratesAge <= t.rates.maxAgeHours },
     { key: "test", Icon: CovTest, title: "Test money", sub: "not real yet", ok: null }
   ];
@@ -324,20 +343,26 @@ function CoverageDashboard({ currency = "INR", signedIn = false, onOpenProjects,
     <div data-testid="coverage-map" style={{ background: "#15112B", color: "#fff", borderRadius: 24, overflow: "hidden", boxShadow: "0 16px 34px rgba(21,17,43,0.35)" }}>
       <div style={{ padding: "12px 14px 0", display: "flex", justifyContent: "space-between", alignItems: "center" }}><span style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 10.5, fontWeight: 800, letterSpacing: 0.8, color: "#86EFAC", background: "rgba(34,197,94,0.12)", padding: "4px 8px", borderRadius: 999 }}><span style={{ width: 7, height: 7, borderRadius: "50%", background: "#22C55E" }} />LIVE</span><span style={{ fontSize: 11, color: "#A9A3C9", fontWeight: 600 }}>{`updated ${coverageClock(view.generatedAt).slice(0, 5)}`}</span></div>
       <CoverageDotMap lit={lit} arcs={arcs} pins={top && top.people ? [{ iso: top.iso, color: "#8B5CF6", label: `${coverageCountryName(top.iso)} ${money(top.money)}` }] : []} onPick={(iso) => { setCountryIso(iso); setScreen("country"); }} />
-      <div style={{ padding: "0 16px 14px", display: "flex", justifyContent: "space-between", alignItems: "flex-end" }}><div><div style={{ fontSize: 11.5, color: "#A9A3C9", fontWeight: 600 }}>{`Money paid · ${periodLabel}`}</div><div style={{ fontFamily: T.fontDisplay, fontWeight: 700, fontSize: 32, lineHeight: 1.1 }} data-testid="coverage-money">{moneyFig(k.money.value)}</div></div>{k.money.previous != null ? <div style={{ textAlign: "right" }}><div style={{ fontSize: 12, fontWeight: 800, color: k.money.changePct == null || k.money.changePct >= 0 ? "#86EFAC" : "#FCA5A5" }}>{k.money.changePct == null ? "first time" : `${k.money.changePct >= 0 ? "▲" : "▼"} ${Math.abs(k.money.changePct).toFixed(0)}%`}</div><div style={{ fontSize: 11, color: "#A9A3C9", fontWeight: 600 }}>{`${money(k.money.previous)} the ${period === "today" ? "day" : periodLabel} before`}</div></div> : null}</div>
+      <div style={{ padding: "0 16px 14px", display: "flex", justifyContent: "space-between", alignItems: "flex-end" }}><div><div style={{ fontSize: 11.5, color: "#A9A3C9", fontWeight: 600 }}>{`Money paid · ${periodLabel}`}</div><div style={{ fontFamily: T.fontDisplay, fontWeight: 700, fontSize: 32, lineHeight: 1.1 }} data-testid="coverage-money">{moneyFig(k.money.value)}</div></div>{k.money.previous != null ? <div style={{ textAlign: "right" }}><div style={{ fontSize: 12, fontWeight: 800, color: k.money.changePct == null || k.money.changePct >= 0 ? "#86EFAC" : "#FCA5A5" }}>{k.money.changePct == null ? "first time" : `${k.money.changePct >= 0 ? "▲" : "▼"} ${Math.abs(k.money.changePct) > 999 ? "999%+" : `${Math.abs(k.money.changePct).toFixed(0)}%`}`}</div><div style={{ fontSize: 11, color: "#A9A3C9", fontWeight: 600 }}>{`${money(k.money.previous)} the ${period === "today" ? "day" : periodLabel} before`}</div></div> : null}</div>
     </div>
     <CoverageLive />
     <CoveragePeriodSwitch value={period} onChange={setPeriod} />
     <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 8 }}>{[
-      ["Payments", String(k.payments.value), k.payments.changePct, () => { setMetric("payments"); setScreen("analyse"); }],
-      ["People", String(k.people.total), null, () => setScreen("countries"), `${k.people.joined} joined`],
+      ["Payments", coverageCount(k.payments.value), k.payments.changePct, () => { setMetric("payments"); setScreen("analyse"); }],
+      ["People", coverageCount(k.people.total), null, () => setScreen("countries"), `${coverageCount(k.people.joined)} joined`],
       ["Countries", String(k.countries.active), null, () => setScreen("countries"), `of ${k.countries.total} paying`]
     ].map(([label, value, change, onClick, sub]) => <CoverageCard key={label} onClick={onClick} label={`${label} ${value}`} style={{ padding: "10px 11px" }}><span style={{ display: "block", fontSize: 10.5, fontWeight: 700, color: T.inkSoft }}>{label}</span><b style={{ display: "block", fontFamily: T.fontDisplay, fontSize: 20, color: T.ink, marginTop: 2 }}>{value}</b>{sub ? <span style={{ fontSize: 10.5, fontWeight: 800, color: T.inkFaint }}>{sub}</span> : <CoverageChange pct={change} />}</CoverageCard>)}</div>
-    {/* (30 Nov) The size of a payment in this period: lowest, average, highest. */}
-    {k.size ? <CoverageCard style={{ padding: "11px 14px" }}><div data-testid="coverage-size">
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}><b style={{ fontSize: 12.5, color: T.ink }}>Payment size</b><span style={{ fontSize: 11, fontWeight: 700, color: T.inkFaint }}>{periodLabel}</span></div>
-      <div style={{ display: "flex", gap: 8 }}>{[["Lowest", k.size.lowest], ["Average", k.size.average], ["Highest", k.size.highest]].map(([label, value]) => <div key={label} style={{ flex: 1, minWidth: 0, textAlign: "center" }}><b style={{ display: "block", fontFamily: T.fontDisplay, fontSize: 12.5, lineHeight: 1.3, color: T.ink, whiteSpace: "nowrap" }}>{value == null ? "–" : money(value)}</b><span style={{ fontSize: 10.5, fontWeight: 700, color: T.inkSoft }}>{label}</span></div>)}</div>
-      {k.size.average == null ? <div style={{ fontSize: 11, fontWeight: 600, color: T.inkFaint, marginTop: 7, textAlign: "center" }}>No payments in this period yet</div> : k.size.lowest == null ? <div style={{ fontSize: 11, fontWeight: 600, color: T.inkFaint, marginTop: 7, textAlign: "center" }}>{`Lowest and highest show from ${k.size.minPayments} payments, so no single payment is pointed at`}</div> : null}
+    {/* (30 Nov) The size of a payment in this period. Closed until tapped:
+        one row with a side arrow; open, the three figures one under another. */}
+    {k.size ? <CoverageCard><div data-testid="coverage-size">
+      <button onClick={() => setSizeOpen((v) => !v)} aria-expanded={sizeOpen} data-testid="coverage-size-toggle" className="v2-tap" style={{ display: "flex", alignItems: "center", gap: 10, width: "100%", boxSizing: "border-box", padding: "12px 14px", border: "none", background: "none", cursor: "pointer", textAlign: "left", fontFamily: "inherit" }}>
+        <span style={{ flex: 1, minWidth: 0 }}><b style={{ display: "block", fontSize: 13, color: T.ink }}>Payment size</b><span style={{ fontSize: 11, fontWeight: 700, color: T.inkFaint }}>{`Lowest, average, highest · ${periodLabel}`}</span></span>
+        <CovChevron size={16} color={T.inkFaint} style={{ flexShrink: 0, transform: sizeOpen ? "rotate(90deg)" : "none", transition: "transform 0.18s ease" }} />
+      </button>
+      {sizeOpen ? <div data-testid="coverage-size-rows" style={{ padding: "0 14px 12px" }}>
+        {[["Lowest", k.size.lowest], ["Average", k.size.average], ["Highest", k.size.highest]].map(([label, value], i) => <div key={label} style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 10, padding: "8px 0", borderTop: `1px solid ${T.line}` }}><span style={{ fontSize: 12.5, fontWeight: 700, color: T.inkSoft, flexShrink: 0 }}>{label}</span><b style={{ fontFamily: T.fontDisplay, fontSize: 14, color: T.ink, minWidth: 0, textAlign: "right", overflowWrap: "anywhere" }}>{value == null ? "–" : fullFig(value)}</b></div>)}
+        {k.size.average == null ? <div style={{ fontSize: 11, fontWeight: 600, color: T.inkFaint, marginTop: 4 }}>No payments in this period yet</div> : k.size.lowest == null ? <div style={{ fontSize: 11, fontWeight: 600, color: T.inkFaint, marginTop: 4, lineHeight: 1.4 }}>{`Lowest and highest show from ${k.size.minPayments} payments, so no single payment is pointed at`}</div> : null}
+      </div> : null}
     </div></CoverageCard> : null}
     <CoverageCard onClick={() => { setMetric("money"); setScreen("analyse"); }} label="Money over time" style={{ padding: "11px 14px 6px" }}><div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}><b style={{ fontSize: 13.5, color: T.ink }}>Money over time</b><span style={{ fontSize: 11, color: T.inkFaint, fontWeight: 600 }}>{view.previousSeries ? "now ━  before ┈" : ""}</span></div><CoverageAreaChart series={view.series} previous={view.previousSeries} labelOf={(key) => coverageBucketLabel(key, view.window.bucket)} money={money} /></CoverageCard>
     <CoverageSection title="Can you trust these numbers?" action="See how" onAction={() => setScreen("trust")} />
@@ -388,7 +413,7 @@ function CoverageDashboard({ currency = "INR", signedIn = false, onOpenProjects,
       {books.length ? <div style={{ display: "flex", gap: 4, marginTop: 10 }}>{books.slice().reverse().map((d) => <div key={d.day} style={{ flex: 1, display: "flex", flexDirection: "column", alignItems: "center", gap: 4 }}><span style={{ width: 24, height: 24, borderRadius: "50%", display: "grid", placeItems: "center", background: d.ok ? "#E5F4EC" : "#FDE8E8" }}>{d.ok ? <CovCheck size={12} color="#0F8A4F" strokeWidth={3.5} /> : <CovMinus size={12} color="#B42318" strokeWidth={3.5} />}</span><span style={{ fontSize: 10, color: T.inkFaint, fontWeight: 700 }}>{new Date(`${d.day}T12:00:00Z`).toLocaleDateString([], { weekday: "short" })}</span></div>)}</div> : null}
     </CoverageCard>
     <CoverageCard>{[
-      [CovData, t.data.complete ? "#0F8A4F" : "#B45309", "Every payment counted", !t.data.rows ? "No payments in this period yet" : `${t.data.exact} of ${t.data.rows} payments counted${t.data.unconvertibleCurrencies.length ? ` · could not convert ${t.data.unconvertibleCurrencies.join(", ")}` : " · every currency converted"}`, t.data.complete ? "ok" : "wait", !t.data.rows ? "—" : t.data.complete ? "✓" : "!"],
+      [CovData, t.data.complete ? "#0F8A4F" : "#B45309", "Every payment counted", !t.data.rows ? "No payments in this period yet" : `${coverageCount(t.data.exact)} of ${coverageCount(t.data.rows)} payments counted${t.data.unconvertibleCurrencies.length ? ` · could not convert ${t.data.unconvertibleCurrencies.join(", ")}` : " · every currency converted"}`, t.data.complete ? "ok" : "wait", !t.data.rows ? "—" : t.data.complete ? "✓" : "!"],
       [CovRates, ratesAge != null && ratesAge <= t.rates.maxAgeHours ? "#0F8A4F" : "#B45309", "Currency rates up to date", ratesAge == null ? "No rates yet" : `Last updated at ${coverageClock(t.rates.newestFetchedAt).slice(0, 5)} · we refresh them every ${t.rates.maxAgeHours} hours`, ratesAge != null && ratesAge <= t.rates.maxAgeHours ? "ok" : "wait", ratesAge == null ? "—" : `${ratesAge} h ago`],
       [CovTest, T.inkSoft, "This is test money", "Balances are not real money until a bank partner is connected", "info", "Info"]
     ].map(([Icon, col, title, sub, tone, pill], n) => <div key={title} style={{ display: "flex", alignItems: "center", gap: 10, padding: "11px 14px", borderTop: n ? `1px solid ${T.line}` : "none" }}><Icon size={18} color={col} /><span style={{ flex: 1, minWidth: 0 }}><b style={{ display: "block", fontSize: 13.5, color: T.ink }}>{title}</b><span style={{ fontSize: 11.5, color: T.inkFaint, fontWeight: 600 }}>{sub}</span></span><CoveragePill tone={tone}>{pill}</CoveragePill></div>)}</CoverageCard>

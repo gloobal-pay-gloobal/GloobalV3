@@ -38,3 +38,21 @@ test('the home shows the three figures for the chosen period', () => {
   assert.match(ui, /data-testid="coverage-size"/);
   assert.match(read('server/lib/coverageView.js'), /sourceMin: \{ \$min: '\$sourceAmount' \},\n\s+sourceMax: \{ \$max: '\$sourceAmount' \},/);
 });
+
+test('payment size is closed until tapped: one row with a side arrow, then three rows one under another', () => {
+  const ui = readFileSync(new URL('../frontend/features/coverage/CoverageDashboard.jsx', import.meta.url), 'utf8');
+  assert.match(ui, /const \[sizeOpen, setSizeOpen\] = useState76\(false\);/);
+  assert.match(ui, /aria-expanded=\{sizeOpen\} data-testid="coverage-size-toggle"/);
+  assert.match(ui, /\{sizeOpen \? <div data-testid="coverage-size-rows"/);
+  assert.match(ui, /transform: sizeOpen \? "rotate\(90deg\)" : "none"/);
+});
+
+test('big counts are shortened and a huge change is capped, so nothing spills', () => {
+  const ui = readFileSync(new URL('../frontend/features/coverage/CoverageDashboard.jsx', import.meta.url), 'utf8');
+  const body = ui.slice(ui.indexOf('function coverageCount(n) {'), ui.indexOf('function CoverageChange('));
+  const { coverageCount, coverageChangeText } = new Function(`${body}; return { coverageCount, coverageChangeText };`)();
+  assert.deepEqual([0, 7, 1264, 99999, 100000, 2892660, 173559600, 123456789, 4100000000].map(coverageCount), ['0', '7', '1,264', '99,999', '100K', '2.9M', '174M', '123M', '4.1B']);
+  assert.deepEqual([16, 99.94, 250, 999, 11326211.8, -7899999].map(coverageChangeText), ['16.0%', '99.9%', '250%', '999%', '999%+', '999%+']);
+  assert.match(ui, /\["Payments", coverageCount\(k\.payments\.value\)/);
+  assert.match(ui, /cell\(live \? coverageCount\(live\.hour\) : "–", "this hour"\)/);
+});

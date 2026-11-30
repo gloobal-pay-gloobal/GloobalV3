@@ -209,6 +209,24 @@ function pushHost(endpoint) {
 // `app: 'staff'` to the staff site's; without it, only Gloobal's devices are
 // addressed.
 //
+// THE NUMBER ON THE APP'S ICON (30 Nov). Every push carries `badge`: how
+// many things that account has not seen yet in that app, counted at the
+// moment of sending — so the icon is right even when the app is closed.
+// Who counts is set once by the server (setBadgeCounter); a payload that
+// already has `badge` keeps its own. A counter that fails or is not set
+// leaves the push exactly as it was: the notice matters more than the number.
+let badgeCounter = null;
+function setBadgeCounter(fn) { badgeCounter = typeof fn === 'function' ? fn : null; }
+async function withBadge(userId, payload, app) {
+  if (!badgeCounter || !payload || typeof payload !== 'object' || payload.badge !== undefined) return payload;
+  try {
+    const n = Number(await badgeCounter(userId, app));
+    return Number.isFinite(n) && n >= 0 ? { ...payload, badge: Math.min(Math.floor(n), 9999) } : payload;
+  } catch (error) {
+    return payload;
+  }
+}
+
 // Never throws: every caller is post-commit best-effort code.
 async function sendPushToUser(userId, payload, { category, app } = {}) {
   const result = emptyResult();
@@ -240,7 +258,7 @@ async function sendPushToUser(userId, payload, { category, app } = {}) {
 
   let json;
   try {
-    json = JSON.stringify(payload);
+    json = JSON.stringify(await withBadge(userId, payload, app));
   } catch (error) {
     console.error('Web Push payload could not be serialized:', error.message);
     return result;
@@ -292,4 +310,6 @@ module.exports = {
   validateSubscriptionInput,
   sendPushToUser,
   sendPushToUsers,
+  setBadgeCounter,
+  withBadge,
 };

@@ -554,6 +554,28 @@ function createHelloo(deps) {
     return HellooMessage.countDocuments(filter);
   }
 
+  // ── THE NUMBER ON HELLOO'S ICON (30 Nov) ────────────────────────────────
+  // What this person has not seen yet: unread messages, and calls they
+  // missed since they last looked at their calls (a week back at most).
+  // A private chat makes no sign of any kind, so neither its messages nor a
+  // call from that person is counted. Sent with every Helloo push and asked
+  // for by the app, so the icon and the tabs say the same number.
+  const BADGE_CALL_DAYS = 7;
+  async function badgeFor(userId, { now = Date.now() } = {}) {
+    const all = await HellooConversation.find({ members: userId, lastMessageAt: { $ne: null } }).sort({ lastMessageAt: -1 }).limit(200).lean();
+    const open = all.filter((c) => { const st = stateOf(c, userId); return !st.private && (!st.clearedAt || c.lastMessageAt > st.clearedAt); });
+    const quiet = new Set(all.filter((c) => stateOf(c, userId).private && !c.group).flatMap((c) => c.members.map(String)));
+    const counts = await Promise.all(open.map((c) => unreadFor(c, userId)));
+    const messages = counts.reduce((n, v) => n + v, 0);
+    const seen = await HellooPresence.findOne({ userId }).select('callsSeenAt').lean();
+    const since = new Date(Math.max(seen && seen.callsSeenAt ? new Date(seen.callsSeenAt).getTime() : 0, now - BADGE_CALL_DAYS * 864e5));
+    // Nobody answered, or the caller gave up first. A call the person
+    // declined themselves is one they saw.
+    const missed = await HellooCall.find({ calleeId: userId, status: { $in: ['missed', 'cancelled'] }, createdAt: { $gt: since } }).select('callerId').limit(200).lean();
+    const calls = missed.filter((c) => !quiet.has(String(c.callerId))).length;
+    return { messages, calls, total: messages + calls, callsSeenAt: seen && seen.callsSeenAt ? seen.callsSeenAt : null };
+  }
+
   async function blockState(meId, otherId) {
     const rows = await HellooBlock.find({
       $or: [{ userId: meId, blockedId: otherId }, { userId: otherId, blockedId: meId }],
@@ -3059,6 +3081,25 @@ function createHelloo(deps) {
       }
     });
 
+    // The number for the app's icon: unread messages and missed calls not
+    // looked at yet.
+    app.get('/api/helloo/badge', hellooRead, requireAuth, async (req, res) => {
+      try { return res.json({ success: true, ...(await badgeFor(req.authUser._id)) }); } catch (error) {
+        console.error('Helloo badge error:', error);
+        return res.status(500).json({ success: false, message: 'Could not count that right now.' });
+      }
+    });
+    // "I have looked at my calls": the missed ones stop counting.
+    app.post('/api/helloo/calls/seen', hellooWrite, requireAuth, async (req, res) => {
+      try {
+        await HellooPresence.updateOne({ userId: req.authUser._id }, { $set: { callsSeenAt: new Date() } }, { upsert: true });
+        return res.json({ success: true, ...(await badgeFor(req.authUser._id)) });
+      } catch (error) {
+        console.error('Helloo calls seen error:', error);
+        return res.status(500).json({ success: false, message: 'Could not save that right now.' });
+      }
+    });
+
     app.get('/api/helloo/calls/active', hellooRead, requireAuth, async (req, res) => {
       try {
         const me = req.authUser._id;
@@ -3307,7 +3348,7 @@ function createHelloo(deps) {
     return wss;
   }
 
-  return { mount, attachLive, VOICE_PATH, emit, cardsFor, media: { takeBack: (id, me) => (takeBackMediaNow ? takeBackMediaNow(id, me) : false) }, faces: { card, faced, sideOf, nameOn, callsOut, pictureOut }, chats: { openChat, reachRule, callRule, reachFor, releaseOut } };
+  return { mount, attachLive, VOICE_PATH, emit, cardsFor, badgeFor, media: { takeBack: (id, me) => (takeBackMediaNow ? takeBackMediaNow(id, me) : false) }, faces: { card, faced, sideOf, nameOn, callsOut, pictureOut }, chats: { openChat, reachRule, callRule, reachFor, releaseOut } };
 }
 
 module.exports = { createHelloo, HELLOO_VOICE_PATH: VOICE_PATH, stickerMine, configureHellooMoney, replyTokenFor, readReplyToken, readCallMandate, callMandateCovers, callCost, secondsFor, CALL_MANDATE_HEADER };

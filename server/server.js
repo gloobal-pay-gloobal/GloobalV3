@@ -1552,6 +1552,15 @@ const helloo = createHelloo({
   // What a paid call draws on: the GLOOBAL balance.
   balanceOf: (user) => Math.max(0, accountBalanceOf(user)),
 });
+// The number on each app's icon (services/pushService.js): what the account
+// has not seen yet, counted as a push is sent. Helloo counts unread messages
+// and missed calls; GLOOBAL counts unread notifications; the staff site has
+// no number.
+pushService.setBadgeCounter(async (userId, app) => {
+  if (app === 'staff') return undefined;
+  if (app === 'helloo') return (await helloo.badgeFor(userId)).total;
+  return Notification.countDocuments({ userId, readAt: null });
+});
 helloo.mount(app, requireAuth);
 
 // GLOOBAL Social — posts, follows, likes, comments (lib/social.js).

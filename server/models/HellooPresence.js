@@ -7,6 +7,9 @@ const hellooPresenceSchema = new mongoose.Schema(
   {
     userId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, unique: true },
     lastSeenAt: { type: Date, default: null },
+    // When they last looked at their calls: a missed call after this is one
+    // they have not seen, and counts on the app's icon until they look.
+    callsSeenAt: { type: Date, default: null },
   },
   { timestamps: true }
 );

@@ -2111,6 +2111,9 @@ function GloobalId() {
       if (!gloobalCurrentSymbolId()) return;
       pushSyncedForRef.current = "";
       gloobalPushSyncOnStart().then((r) => setPushState(r && r.ok ? "ok" : (r && r.reason) || ""));
+      // (30 Nov) And the icon's number: whatever arrived while the app was
+      // in the background is counted the moment it comes back to the front.
+      GloobalApi.getUnreadNotificationCount().then(gloobalPushSetAppBadge).catch(() => {});
     };
     document.addEventListener("visibilitychange", onVisible);
     return () => document.removeEventListener("visibilitychange", onVisible);

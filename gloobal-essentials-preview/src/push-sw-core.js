@@ -141,8 +141,26 @@ export function gloobalParsePushPayload(rawText) {
     icon: icon,
     url: typeof parsed.url === "string" ? parsed.url : "",
     tag: tag,
-    timestamp: timestamp
+    timestamp: timestamp,
+    // How many things this account has not seen yet, counted by the server
+    // as it sent this push (30 Nov). null when the push did not say.
+    badge: typeof parsed.badge === "number" && isFinite(parsed.badge) && parsed.badge >= 0 ? Math.floor(parsed.badge) : null
   };
+}
+
+// The number on the app's icon, set by the worker so it is right while the
+// app is closed. Where the phone does not let an app set it (Android shows
+// its own count of waiting notifications), this does nothing.
+export function gloobalApplyBadge(swSelf, count) {
+  try {
+    var nav = swSelf && swSelf.navigator;
+    if (count === null || count === undefined || !nav) return null;
+    if (count > 0 && typeof nav.setAppBadge === "function") return Promise.resolve(nav.setAppBadge(count)).catch(function () {});
+    if (count === 0 && typeof nav.clearAppBadge === "function") return Promise.resolve(nav.clearAppBadge()).catch(function () {});
+  } catch (e) {
+    // Never worth losing the notification over.
+  }
+  return null;
 }
 
 // Where a tap on this notification should land, forced same-origin.
@@ -212,7 +230,8 @@ export function installGloobalPushHandlers(swSelf) {
         });
       }).catch(function () {})
       : null;
-    if (event && typeof event.waitUntil === "function") event.waitUntil(tell ? Promise.all([show, tell]) : show);
+    var badge = gloobalApplyBadge(swSelf, payload ? payload.badge : null);
+    if (event && typeof event.waitUntil === "function") event.waitUntil(Promise.all([show, tell, badge].filter(Boolean)));
   });
 
   swSelf.addEventListener("notificationclick", function (event) {

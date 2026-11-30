@@ -3081,6 +3081,17 @@ app.get('/api/coverage/live', coverageLiveLimit, async (req, res) => {
     return res.status(500).json({ success: false, message: 'Could not load the live figures just now.' });
   }
 });
+// GET /api/coverage/size?currency=INR&tz=Asia/Kolkata — the lowest, average
+// and highest payment today, up to this moment. Figures only; public.
+app.get('/api/coverage/size', coverageLiveLimit, async (req, res) => {
+  try {
+    res.set('Cache-Control', 'no-store');
+    return res.json(await coverageView.sizeToday({ currency: String(req.query.currency || ''), tz: String(req.query.tz || '') }));
+  } catch (error) {
+    console.error('coverage size error:', error);
+    return res.status(500).json({ success: false, message: 'Could not load the payment sizes just now.' });
+  }
+});
 app.get('/api/coverage/view', lookupLimit, async (req, res) => {
   try {
     const view = await coverageView.buildCoverageView({

@@ -31,20 +31,25 @@ test('no payments: nothing, not zeros', async () => {
   assert.deepEqual(paymentSize(await fold([])), { average: null, lowest: null, highest: null, minPayments: 5 });
 });
 
-test('the home shows the three figures for the chosen period', () => {
+test('payment size on the home is TODAY up to now, asked for again every thirty seconds, not the period on the switch', () => {
   const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
   const ui = read('frontend/features/coverage/CoverageDashboard.jsx');
-  assert.match(ui, /\[\["Lowest", k\.size\.lowest\], \["Average", k\.size\.average\], \["Highest", k\.size\.highest\]\]/);
-  assert.match(ui, /data-testid="coverage-size"/);
-  assert.match(read('server/lib/coverageView.js'), /sourceMin: \{ \$min: '\$sourceAmount' \},\n\s+sourceMax: \{ \$max: '\$sourceAmount' \},/);
+  assert.match(ui, /<CoverageSizeToday currency=\{currency\} tz=\{tz\} fullFig=\{fullFig\} \/>/);
+  assert.match(ui, /GloobalApi\.getCoverageSize\(currency, tz\)/);
+  assert.match(ui, /`Today · up to \$\{asOf\}`/);
+  assert.match(ui, /\[\["Lowest", size && size\.lowest\], \["Average", size && size\.average\], \["Highest", size && size\.highest\]\]/);
+  assert.ok(!/k\.size\./.test(ui), 'the 7-day figure is not used for this any more');
+  const lib = read('server/lib/coverageView.js');
+  assert.match(lib, /sourceMin: \{ \$min: '\$sourceAmount' \},\n\s+sourceMax: \{ \$max: '\$sourceAmount' \},/);
+  assert.match(lib, /const w = periodWindow\('today', now, zone\);\n  const groups = await windowGroups\(\{ from: w\.from, to: null, bucket: w\.bucket, tz: zone \}\);/, "since midnight in the reader's zone");
+  assert.match(lib, /const SIZE_KEEP_MS = 30000;/);
+  assert.match(read('server/server.js'), /app\.get\('\/api\/coverage\/size', coverageLiveLimit, async/);
 });
 
 test('payment size is closed until tapped: one row with a side arrow, then three rows one under another', () => {
   const ui = readFileSync(new URL('../frontend/features/coverage/CoverageDashboard.jsx', import.meta.url), 'utf8');
-  assert.match(ui, /const \[sizeOpen, setSizeOpen\] = useState76\(false\);/);
-  assert.match(ui, /aria-expanded=\{sizeOpen\} data-testid="coverage-size-toggle"/);
-  assert.match(ui, /\{sizeOpen \? <div data-testid="coverage-size-rows"/);
-  assert.match(ui, /transform: sizeOpen \? "rotate\(90deg\)" : "none"/);
+  assert.match(ui, /aria-expanded=\{open\} data-testid="coverage-size-toggle"/);
+  assert.match(ui, /\{open \? <div data-testid="coverage-size-rows"/);
 });
 
 test('big counts are shortened and a huge change is capped, so nothing spills', () => {

@@ -331,6 +331,28 @@ async function liveNow({ now = new Date() } = {}) {
   return value;
 }
 
+// ── Payment size, today, up to this moment (30 Nov) ───────────────────────
+// The lowest, average and highest payment since midnight in the reader's
+// own time zone, in the reader's currency, counted again every thirty
+// seconds. The same rule as everywhere: lowest and highest only from five
+// payments. Figures only — nobody and no place is named.
+const SIZE_KEEP_MS = 30000;
+const sizeKept = new Map();
+async function sizeToday({ currency, tz, now = new Date() } = {}) {
+  const target = /^[A-Z]{3}$/.test(String(currency || '').toUpperCase()) ? String(currency).toUpperCase() : REFERENCE_CURRENCY;
+  const zone = cleanTz(tz);
+  const key = `${target}|${zone}`;
+  const hit = sizeKept.get(key);
+  if (hit && now - hit.at < SIZE_KEEP_MS && now >= hit.at) return hit.value;
+  const w = periodWindow('today', now, zone);
+  const groups = await windowGroups({ from: w.from, to: null, bucket: w.bucket, tz: zone });
+  const cur = await foldWindow(groups, { accountCountries: await resolveAccountCountries(), rateTo: makeRateResolver(target), target });
+  const value = { success: true, currency: target, timezone: zone, from: w.from.toISOString(), asOf: now.toISOString(), payments: cur.payments, everySeconds: SIZE_KEEP_MS / 1000, ...paymentSize(cur) };
+  if (sizeKept.size > 500) sizeKept.clear();
+  sizeKept.set(key, { at: now, value });
+  return value;
+}
+
 // ── The public view ───────────────────────────────────────────────────────
 const viewCache = new Map();
 
@@ -731,6 +753,7 @@ async function openDataCsv(name, { currency } = {}) {
 
 module.exports = {
   liveNow,
+  sizeToday,
   foldWindow,
   paymentSize,
   PERIODS,

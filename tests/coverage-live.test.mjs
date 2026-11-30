@@ -43,7 +43,7 @@ test('wired in: its own route and limit, and the home screen asks every five sec
   assert.match(server, /rateLimit\(\{ name: 'coverage-live', max: 900, windowMs: WINDOW_MS \}\)/);
   assert.match(read('backend/services/api/gloobalApi.js'), /gloobalApiClient\.get\("\/api\/coverage\/live", \{ timeoutMs: 8000 \}\)/);
   const ui = read('frontend/features/coverage/CoverageDashboard.jsx');
-  assert.ok(ui.indexOf('label="Money over time"') < ui.indexOf('    <CoverageLive />') && ui.indexOf('    <CoverageLive />') < ui.indexOf('data-testid="coverage-size"') && ui.indexOf('data-testid="coverage-size"') < ui.indexOf('<CoverageSection title="Can you trust these numbers?"'), 'chart, then Payments right now, then Payment size');
+  assert.ok(ui.indexOf('label="Money over time"') < ui.indexOf('    <CoverageLive />') && ui.indexOf('    <CoverageLive />') < ui.indexOf('    <CoverageSizeToday currency') && ui.indexOf('    <CoverageSizeToday currency') < ui.indexOf('<CoverageSection title="Can you trust these numbers?"'), 'chart, then Payments right now, then Payment size');
   assert.match(ui, /aria-expanded=\{open\} data-testid="coverage-live-toggle"/, 'closed until tapped, with a side arrow');
   assert.match(ui, /\[\["This second", live && live\.second\], \["This minute", live && live\.minute\], \["This hour", live && live\.hour\]\]/, 'three rows, one under another');
   assert.match(ui, /if \(typeof document !== "undefined" && document\.hidden\)/, 'it does not ask while the screen is hidden');

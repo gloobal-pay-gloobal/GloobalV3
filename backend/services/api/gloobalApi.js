@@ -650,6 +650,19 @@ var GloobalApi = {
     }
   },
 
+  // Payment size today, up to this moment: { lowest, average, highest,
+  // payments, asOf }. Null when the server does not answer.
+  async getCoverageSize(currency = "INR", tz = "") {
+    try {
+      const p = new URLSearchParams({ currency: String(currency || "INR").toUpperCase() });
+      if (tz) p.set("tz", tz);
+      const result = await gloobalApiClient.get(`/api/coverage/size?${p.toString()}`, { timeoutMs: 12000 });
+      return result && result.success ? result : null;
+    } catch (e) {
+      return null;
+    }
+  },
+
   // My impact: this account's own figures, signed in only.
   async getMyImpact(period = "30d", tz = "") {
     try {

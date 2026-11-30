@@ -168,6 +168,48 @@ function ImpactRing({ parts, paid, payments, currency, own = null, size = 184, t
   </div>;
 }
 
+// RIGHT NOW (30 Nov): payments in the last second, minute and hour, asked
+// for every five seconds while this is on screen, with "last payment N s
+// ago" counted up every second in between. Counts only. When the server
+// does not answer it says so instead of showing an old figure as live.
+function coverageAgoShort(ms) {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  if (s < 60) return `${s} s ago`;
+  if (s < 3600) return `${Math.floor(s / 60)} min ago`;
+  if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
+  return `${Math.floor(s / 86400)} d ago`;
+}
+function CoverageLive() {
+  const [live, setLive] = useState76(null);        // { second, minute, hour, lastAt, skew }
+  const [down, setDown] = useState76(false);
+  const [tick, setTick] = useState76(0);
+  useEffect71(() => {
+    let alive = true;
+    let timer = 0;
+    const ask = () => {
+      if (typeof document !== "undefined" && document.hidden) { timer = setTimeout(ask, 5000); return; }
+      GloobalApi.getCoverageLive().then((r) => {
+        if (!alive) return;
+        // skew: the server's clock against this phone's, so "N s ago" is right on a phone whose clock is off.
+        if (r) { setLive(Object.assign({}, r, { skew: Date.now() - new Date(r.now).getTime() })); setDown(false); } else setDown(true);
+        timer = setTimeout(ask, Math.max(3, Number(r && r.everySeconds) || 5) * 1000);
+      });
+    };
+    ask();
+    const second = setInterval(() => setTick((t) => t + 1), 1000);
+    return () => { alive = false; clearTimeout(timer); clearInterval(second); };
+  }, []);
+  const cell = (value, label) => <div style={{ flex: 1, minWidth: 0, textAlign: "center" }}><b style={{ display: "block", fontFamily: T.fontDisplay, fontSize: 22, lineHeight: 1.1, color: T.ink }}>{value}</b><span style={{ fontSize: 10.5, fontWeight: 700, color: T.inkSoft }}>{label}</span></div>;
+  const lastAgo = live && live.lastAt ? coverageAgoShort(Date.now() - live.skew - new Date(live.lastAt).getTime()) : "";
+  return <CoverageCard style={{ padding: "11px 14px" }}><div data-testid="coverage-live" data-tick={tick}>
+    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, marginBottom: 8 }}>
+      <span style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12.5, fontWeight: 800, color: T.ink }}><span aria-hidden="true" style={{ width: 8, height: 8, borderRadius: "50%", background: down || !live ? "#B45309" : "#22C55E", animation: down || !live ? "none" : "livePulse 1.6s ease-in-out infinite" }} />Payments right now</span>
+      <span data-testid="coverage-live-last" style={{ fontSize: 11, fontWeight: 700, color: T.inkFaint, whiteSpace: "nowrap" }}>{down ? "not answering · trying again" : !live ? "checking…" : live.lastAt ? `last payment ${lastAgo}` : "no payments yet"}</span>
+    </div>
+    <div style={{ display: "flex", gap: 8 }}>{cell(live ? String(live.second) : "–", "this second")}{cell(live ? String(live.minute) : "–", "this minute")}{cell(live ? String(live.hour) : "–", "this hour")}</div>
+  </div></CoverageCard>;
+}
+
 function CoverageSubScreen({ title, onBack, right, children }) {
   // The map button floats over every screen; a sub-screen is full-page,
   // so it tells the button to step aside, as Pay & Services does.
@@ -284,6 +326,7 @@ function CoverageDashboard({ currency = "INR", signedIn = false, onOpenProjects,
       <CoverageDotMap lit={lit} arcs={arcs} pins={top && top.people ? [{ iso: top.iso, color: "#8B5CF6", label: `${coverageCountryName(top.iso)} ${money(top.money)}` }] : []} onPick={(iso) => { setCountryIso(iso); setScreen("country"); }} />
       <div style={{ padding: "0 16px 14px", display: "flex", justifyContent: "space-between", alignItems: "flex-end" }}><div><div style={{ fontSize: 11.5, color: "#A9A3C9", fontWeight: 600 }}>{`Money paid · ${periodLabel}`}</div><div style={{ fontFamily: T.fontDisplay, fontWeight: 700, fontSize: 32, lineHeight: 1.1 }} data-testid="coverage-money">{moneyFig(k.money.value)}</div></div>{k.money.previous != null ? <div style={{ textAlign: "right" }}><div style={{ fontSize: 12, fontWeight: 800, color: k.money.changePct == null || k.money.changePct >= 0 ? "#86EFAC" : "#FCA5A5" }}>{k.money.changePct == null ? "first time" : `${k.money.changePct >= 0 ? "▲" : "▼"} ${Math.abs(k.money.changePct).toFixed(0)}%`}</div><div style={{ fontSize: 11, color: "#A9A3C9", fontWeight: 600 }}>{`${money(k.money.previous)} the ${period === "today" ? "day" : periodLabel} before`}</div></div> : null}</div>
     </div>
+    <CoverageLive />
     <CoveragePeriodSwitch value={period} onChange={setPeriod} />
     <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 8 }}>{[
       ["Payments", String(k.payments.value), k.payments.changePct, () => { setMetric("payments"); setScreen("analyse"); }],

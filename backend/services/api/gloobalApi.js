@@ -639,6 +639,17 @@ var GloobalApi = {
     }
   },
 
+  // Right now: payments in the last second, minute and hour, and when the
+  // last one was. Null when the server does not answer.
+  async getCoverageLive() {
+    try {
+      const result = await gloobalApiClient.get("/api/coverage/live", { timeoutMs: 8000 });
+      return result && result.success ? result : null;
+    } catch (e) {
+      return null;
+    }
+  },
+
   // My impact: this account's own figures, signed in only.
   async getMyImpact(period = "30d", tz = "") {
     try {

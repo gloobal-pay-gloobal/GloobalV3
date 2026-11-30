@@ -3068,6 +3068,19 @@ rent.registerRentRoutes(app, { requireAuth, writeLimit, lookupLimit, verifyPin: 
 rentProfile.registerRentProfileRoutes(app, { requireAuth, writeLimit, lookupLimit, buildHandle: buildCreatorHandle, brandRefusal: creatorBrandRefusal, creatorHandleTaken });
 
 
+// GET /api/coverage/live — payments in the last second, minute and hour,
+// and when the last one was. Counts only; public. The Coverage home asks
+// every five seconds while it is open, so it has its own, wider limit.
+const coverageLiveLimit = rateLimit({ name: 'coverage-live', max: 900, windowMs: WINDOW_MS });
+app.get('/api/coverage/live', coverageLiveLimit, async (req, res) => {
+  try {
+    res.set('Cache-Control', 'no-store');
+    return res.json(await coverageView.liveNow());
+  } catch (error) {
+    console.error('coverage live error:', error);
+    return res.status(500).json({ success: false, message: 'Could not load the live figures just now.' });
+  }
+});
 app.get('/api/coverage/view', lookupLimit, async (req, res) => {
   try {
     const view = await coverageView.buildCoverageView({

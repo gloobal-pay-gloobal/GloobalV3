@@ -293,6 +293,25 @@ async function booksIn(books, target, rateTo) {
   return { ok: Boolean(books.ok), checkedAt: books.checkedAt, should: round2(should), does: round2(does), difference: round2(does - should), parts, unconvertible: missing, currencies: (books.currencies || []).length, unopened: (books.unopened || []).length, legacy: round2(legacy), legacySince: books.legacySince || null, testMoney: true };
 }
 
+// ── Right now (30 Nov) ────────────────────────────────────────────────────
+// How many payments went through in the last second, minute and hour, and
+// when the last one was. Counts only — no amounts, no people, no countries
+// — so it is safe to hand to anybody, and one answer is kept for two
+// seconds so a crowd of open screens costs four small counts, not four each.
+const LIVE_KEEP_MS = 2000;
+let liveKept = null;
+async function liveNow({ now = new Date() } = {}) {
+  if (liveKept && now - liveKept.at < LIVE_KEEP_MS && now >= liveKept.at) return liveKept.value;
+  const since = (ms) => Transaction.countDocuments(spendMatch(new Date(now.getTime() - ms), null));
+  const [second, minute, hour, last] = await Promise.all([
+    since(1000), since(60000), since(3600000),
+    Transaction.findOne(spendMatch(null, null), 'createdAt').sort({ createdAt: -1 }).lean(),
+  ]);
+  const value = { success: true, now: now.toISOString(), second, minute, hour, lastAt: last ? new Date(last.createdAt).toISOString() : null, everySeconds: 5 };
+  liveKept = { at: now, value };
+  return value;
+}
+
 // ── The public view ───────────────────────────────────────────────────────
 const viewCache = new Map();
 
@@ -688,6 +707,7 @@ async function openDataCsv(name, { currency } = {}) {
 }
 
 module.exports = {
+  liveNow,
   PERIODS,
   OPEN_DATA_MIN_GROUP,
   BOOKS_TOLERANCE,

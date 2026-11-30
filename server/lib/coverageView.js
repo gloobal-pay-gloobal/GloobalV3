@@ -145,6 +145,9 @@ async function windowGroups({ from, to, bucket, tz }) {
           destinationCurrency: { $toUpper: { $ifNull: ['$destinationCurrency', ''] } },
         },
         sourceTotal: { $sum: '$sourceAmount' },
+        // The smallest and the largest single payment in the group (30 Nov).
+        sourceMin: { $min: '$sourceAmount' },
+        sourceMax: { $max: '$sourceAmount' },
         destinationTotal: { $sum: '$destinationAmount' },
         shareTotal: { $sum: '$share' },
         transactions: { $sum: 1 },
@@ -156,7 +159,7 @@ async function windowGroups({ from, to, bucket, tz }) {
 
 // Folds window groups into totals, per bucket and per country, converted.
 async function foldWindow(groups, { accountCountries, rateTo, target }) {
-  const out = { money: 0, share: 0, payments: 0, exact: 0, byBucket: {}, byCountry: {}, unconvertible: new Set() };
+  const out = { money: 0, share: 0, payments: 0, exact: 0, lowest: null, highest: null, byBucket: {}, byCountry: {}, unconvertible: new Set() };
   for (const g of groups) {
     const snap = String(g._id.snapshotIso || '').trim().toUpperCase();
     const iso = /^[A-Z]{2}$/.test(snap) ? snap : (accountCountries.get(String(g._id.partyId)) || DEFAULT_COUNTRY_ISO);
@@ -170,11 +173,27 @@ async function foldWindow(groups, { accountCountries, rateTo, target }) {
     // The share is in the sender's currency, so it converts at the same
     // ratio the group's money did.
     if (g.sourceTotal > 0) out.share += (Number(g.shareTotal) || 0) * (conv.value / g.sourceTotal);
+    // The group's smallest and largest payment, at the same ratio.
+    if (g.sourceTotal > 0 && Number.isFinite(Number(g.sourceMin)) && Number.isFinite(Number(g.sourceMax))) {
+      const ratio = conv.value / g.sourceTotal;
+      const lo = Number(g.sourceMin) * ratio; const hi = Number(g.sourceMax) * ratio;
+      if (lo > 0 && (out.lowest === null || lo < out.lowest)) out.lowest = lo;
+      if (out.highest === null || hi > out.highest) out.highest = hi;
+    }
   }
   return out;
 }
 
 const pct = (cur, prev) => (prev > 0 ? round2(((cur - prev) / prev) * 100) : null);
+function paymentSize(cur) {
+  const enough = cur.payments >= OPEN_DATA_MIN_GROUP;
+  return {
+    average: cur.payments > 0 ? round2(cur.money / cur.payments) : null,
+    lowest: enough && cur.lowest !== null ? round2(cur.lowest) : null,
+    highest: enough && cur.highest !== null ? round2(cur.highest) : null,
+    minPayments: OPEN_DATA_MIN_GROUP,
+  };
+}
 
 // ── The books check (M5) ──────────────────────────────────────────────────
 //
@@ -447,6 +466,10 @@ async function buildCoverageView({ period = '7d', currency, tz, now = new Date()
     kpis: {
       money: { value: round2(cur.money), previous: w.prevFrom ? round2(prev.money) : null, changePct: w.prevFrom ? pct(cur.money, prev.money) : null },
       payments: { value: cur.payments, previous: w.prevFrom ? prev.payments : null, changePct: w.prevFrom ? pct(cur.payments, prev.payments) : null },
+      // The size of a payment in this period: the average always; the
+      // smallest and the largest only once there are enough payments that
+      // neither figure points at one person's payment.
+      size: paymentSize(cur),
       people: { total: peopleTotal, joined },
       countries: { active: active.length, withPayments: Object.keys(cur.byCountry).length, total: countriesTotal },
     },
@@ -708,6 +731,8 @@ async function openDataCsv(name, { currency } = {}) {
 
 module.exports = {
   liveNow,
+  foldWindow,
+  paymentSize,
   PERIODS,
   OPEN_DATA_MIN_GROUP,
   BOOKS_TOLERANCE,

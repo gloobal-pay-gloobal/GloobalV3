@@ -9784,6 +9784,9 @@ require('./lib/guide').createGuide({
   //   Where members' balances sit: the true order, hidden members included
   //   and marked, how concentrated it is, and the split by country. The
   //   app's own board is /api/coverage/liquidity; see lib/liquidityBoard.js.
+  // What the public reported or hid (Needed nearby, Used, Social), and the
+  // payments that run by themselves. See lib/staffReview.js.
+  require('./lib/staffReview').createStaffReview({ staff: admin, User, lookupLimit, writeLimit }).mount(app);
   app.get('/api/admin/liquidity', lookupLimit, admin.requireStaff(['admin', 'finance'], 'view.liquidity'), async (req, res) => {
     try {
       const currency = String(req.query.currency || 'INR').toUpperCase().replace(/[^A-Z]/g, '').slice(0, 3) || 'INR';

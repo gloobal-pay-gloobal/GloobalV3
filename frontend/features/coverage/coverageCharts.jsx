@@ -66,7 +66,11 @@ function CoverageDotMap({ lit = {}, arcs = [], pins = [], land = "#544C86", crop
 // `axis` writes the tick labels. They are a SCALE in a 34px gutter, not
 // figures, so they keep the short form; every figure the chart scales (the
 // headline, the tip) carries both names (0224).
-function CoverageAreaChart({ series, previous, value = "money", labelOf, money, axis, highlight, tip }) {
+// bars (30 Nov): the number of payments in each bucket, drawn as soft bars
+// behind the money line on their own scale, so a high day reads as "many
+// small payments" or "a few big ones" at a glance. guide: a thin upright
+// line at `highlight`, for the point a finger is resting on.
+function CoverageAreaChart({ series, previous, value = "money", labelOf, money, axis, highlight, tip, bars, guide }) {
   const W = 330, H = 168, L = 34, B = 20, Tp = 10;
   const cur = (series || []).map((s) => Number(s[value]) || 0);
   const prev = previous ? previous.map((s) => Number(s[value]) || 0) : [];
@@ -79,7 +83,12 @@ function CoverageAreaChart({ series, previous, value = "money", labelOf, money, 
   const hi = highlight == null ? cur.indexOf(Math.max(...cur)) : highlight;
   const every = Math.ceil(n / 7);
   const gid = `cova${value}`;
-  return <svg width="100%" viewBox={`0 0 ${W} ${H}`} style={{ display: "block" }} role="img" aria-label="Chart of this period against the one before"><defs><linearGradient id={gid} x1="0" x2="0" y1="0" y2="1"><stop offset="0" stopColor={T.accent} stopOpacity="0.28" /><stop offset="1" stopColor={T.accent} stopOpacity="0" /></linearGradient></defs>{ticks.map((t, i) => <g key={i}><line x1={L} x2={W} y1={Y(t)} y2={Y(t)} stroke={T.line} /><text x={0} y={Y(t) + 3.5} fontSize={9.5} fill={T.inkFaint} fontWeight={600} fontFamily="Inter, system-ui">{t ? (axis || money)(t) : "0"}</text></g>)}{cur.length > 1 ? <path d={`${path(cur)} L ${X(cur.length - 1)} ${H - B} L ${X(0)} ${H - B} Z`} fill={`url(#${gid})`} /> : null}{prev.length > 1 ? <path d={path(prev)} fill="none" stroke={T.inkFaint} strokeWidth={1.5} strokeDasharray="4 4" /> : null}{cur.length > 1 ? <path d={path(cur)} fill="none" stroke={T.accent} strokeWidth={2.6} strokeLinejoin="round" /> : null}{(series || []).map((s, i) => (i % every === 0 || i === n - 1) ? <text key={i} x={X(i)} y={H - 5} fontSize={9.5} fill={T.inkFaint} textAnchor="middle" fontWeight={600} fontFamily="Inter, system-ui">{labelOf(s.key)}</text> : null)}{hi >= 0 && cur.length ? <g><line x1={X(hi)} x2={X(hi)} y1={Tp} y2={H - B} stroke={T.accent} strokeOpacity={0.35} strokeDasharray="2 3" /><circle cx={X(hi)} cy={Y(cur[hi])} r={5} fill={T.surface} stroke={T.accent} strokeWidth={2.5} />{tip ? (() => {
+  const barVals = bars ? (series || []).map((s) => Number(s[bars]) || 0) : [];
+  const barMax = Math.max(1, ...barVals);
+  const barW = Math.max(3, Math.min(16, ((W - L - 22) / Math.max(n - 1, 1)) * 0.5));
+  const barsEl = bars && barVals.some((v) => v > 0) ? <g data-chart-bars="">{barVals.map((v, i) => (v > 0 ? <rect key={i} x={X(i) - barW / 2} y={H - B - (v / barMax) * (H - B - Tp) * 0.6} width={barW} height={(v / barMax) * (H - B - Tp) * 0.6} rx={2.5} fill={T.accent} fillOpacity={hi === i && guide ? 0.34 : 0.16} /> : null))}</g> : null;
+  const guideEl = guide && cur.length > 1 && hi >= 0 ? <line data-chart-guide="" x1={X(hi)} x2={X(hi)} y1={Tp} y2={H - B} stroke={T.ink} strokeOpacity={0.35} strokeWidth={1} strokeDasharray="2 3" /> : null;
+  return <svg width="100%" viewBox={`0 0 ${W} ${H}`} style={{ display: "block" }} role="img" aria-label="Chart of this period against the one before"><defs><linearGradient id={gid} x1="0" x2="0" y1="0" y2="1"><stop offset="0" stopColor={T.accent} stopOpacity="0.28" /><stop offset="1" stopColor={T.accent} stopOpacity="0" /></linearGradient></defs>{ticks.map((t, i) => <g key={i}><line x1={L} x2={W} y1={Y(t)} y2={Y(t)} stroke={T.line} /><text x={0} y={Y(t) + 3.5} fontSize={9.5} fill={T.inkFaint} fontWeight={600} fontFamily="Inter, system-ui">{t ? (axis || money)(t) : "0"}</text></g>)}{barsEl}{guideEl}{cur.length > 1 ? <path d={`${path(cur)} L ${X(cur.length - 1)} ${H - B} L ${X(0)} ${H - B} Z`} fill={`url(#${gid})`} /> : null}{prev.length > 1 ? <path d={path(prev)} fill="none" stroke={T.inkFaint} strokeWidth={1.5} strokeDasharray="4 4" /> : null}{cur.length > 1 ? <path d={path(cur)} fill="none" stroke={T.accent} strokeWidth={2.6} strokeLinejoin="round" /> : null}{(series || []).map((s, i) => (i % every === 0 || i === n - 1) ? <text key={i} x={X(i)} y={H - 5} fontSize={9.5} fill={T.inkFaint} textAnchor="middle" fontWeight={600} fontFamily="Inter, system-ui">{labelOf(s.key)}</text> : null)}{hi >= 0 && cur.length ? <g><line x1={X(hi)} x2={X(hi)} y1={Tp} y2={H - B} stroke={T.accent} strokeOpacity={0.35} strokeDasharray="2 3" /><circle cx={X(hi)} cy={Y(cur[hi])} r={5} fill={T.surface} stroke={T.accent} strokeWidth={2.5} />{tip ? (() => {
     const tw = tip.length * 5.6 + 16;
     const tx = Math.max(L, Math.min(X(hi) - tw / 2, W - tw - 2));
     const ty = Math.max(2, Y(cur[hi]) - 32);

@@ -232,6 +232,55 @@ function CoverageLive() {
   </div></CoverageCard>;
 }
 
+// THE CHART YOU CAN READ (30 Nov).
+// The best and the quietest bucket of a series, as one plain line under
+// the chart — so the story is there without reading the graph.
+function coverageBestQuiet(series, bucket, labelOf, money) {
+  const rows = (series || []).filter((s) => s && Number.isFinite(Number(s.money)));
+  if (rows.length < 2 || !rows.some((s) => s.money > 0)) return "";
+  const best = rows.reduce((a, s) => (s.money > a.money ? s : a), rows[0]);
+  const paid = rows.filter((s) => s.money > 0);
+  const quiet = paid.reduce((a, s) => (s.money < a.money ? s : a), paid[0]);
+  const noun = bucket === "hour" ? "hour" : bucket === "month" ? "month" : "day";
+  const empty = rows.length - paid.length;
+  const head = `${bucket === "hour" ? "Busiest" : "Best"} ${noun}: ${labelOf(best.key)}, ${money(best.money)}`;
+  if (paid.length < 2 || quiet.key === best.key) return empty ? `${head} · ${empty} ${noun}${empty === 1 ? "" : "s"} with no payments` : head;
+  return `${head} · Quietest: ${labelOf(quiet.key)}, ${money(quiet.money)}${empty ? ` · ${empty} with none` : ""}`;
+}
+// The chart on its own screen: slide a finger along it and the row above
+// reads that point — which day, how much, how many payments, and against
+// the same day before. Bars behind the line are the number of payments.
+function CoverageChartReader({ view, metric, money, axisMoney }) {
+  const series = view.series || [];
+  const values = series.map((s) => Number(s[metric]) || 0);
+  const best = values.length ? values.indexOf(Math.max(...values)) : -1;
+  const [picked, setPicked] = useState76(null);
+  useEffect71(() => { setPicked(null); }, [view.period, view.generatedAt, metric]);
+  const at = picked != null && picked < series.length ? picked : best;
+  const point = at >= 0 ? series[at] : null;
+  const before = point && view.previousSeries ? view.previousSeries[at] : null;
+  const change = before && before[metric] > 0 ? Math.round(((point[metric] - before[metric]) / before[metric]) * 100) : null;
+  const label = (key) => coverageBucketLabel(key, view.window.bucket);
+  // The same geometry CoverageAreaChart draws with: 330 wide, the line from 38 to 312.
+  const pick = (e) => {
+    const n = Math.max(series.length, 2);
+    const box = e.currentTarget.getBoundingClientRect();
+    if (!box.width || series.length < 2) return;
+    const x = ((e.clientX - box.left) / box.width) * 330;
+    setPicked(Math.max(0, Math.min(series.length - 1, Math.round((x - 38) / ((330 - 34 - 22) / (n - 1))))));
+  };
+  return <div data-testid="coverage-chart-reader">
+    <div data-testid="coverage-chart-point" style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 8, margin: "8px 0 4px", padding: "8px 10px", borderRadius: 12, background: T.surfaceAlt, minHeight: 20 }}>{point ? <>
+      <b style={{ fontSize: 12.5, color: T.ink, whiteSpace: "nowrap" }}>{coverageBucketLabel(point.key, view.window.bucket, true)}</b>
+      <span style={{ fontSize: 12, fontWeight: 700, color: T.inkSoft, textAlign: "right", minWidth: 0 }}>{`${money(point.money)} · ${coverageCount(point.payments)} payment${point.payments === 1 ? "" : "s"}`}{change != null ? <span style={{ color: change >= 0 ? "#0F8A4F" : "#B42318", fontWeight: 800 }}>{` · ${change >= 0 ? "+" : "−"}${coverageChangeText(change)}`}</span> : null}</span>
+    </> : <span style={{ fontSize: 12, fontWeight: 600, color: T.inkFaint }}>No payments in this period yet</span>}</div>
+    <div onPointerDown={pick} onPointerMove={(e) => { if (e.pointerType !== "mouse" || e.buttons) pick(e); }} style={{ touchAction: "pan-y", cursor: "crosshair", userSelect: "none", WebkitUserSelect: "none" }}>
+      <CoverageAreaChart series={series} previous={view.previousSeries} value={metric} labelOf={label} money={metric === "money" ? money : (v) => String(Math.round(v))} axis={metric === "money" ? axisMoney : null} highlight={at} tip="" bars={metric === "money" ? "payments" : null} guide />
+    </div>
+    <div style={{ fontSize: 11, color: T.inkFaint, fontWeight: 600, margin: "2px 0 2px" }}>{series.length > 1 ? "Slide along the chart to read a point." : ""}</div>
+  </div>;
+}
+
 // PAYMENT SIZE, TODAY, UP TO NOW (30 Nov): lowest, average and highest
 // since midnight where the reader is, asked for on opening the screen and
 // every thirty seconds after, so it is the figure for the moment they are
@@ -382,7 +431,7 @@ function CoverageDashboard({ currency = "INR", signedIn = false, onOpenProjects,
     <div data-testid="coverage-map" style={{ background: "#15112B", color: "#fff", borderRadius: 24, overflow: "hidden", boxShadow: "0 16px 34px rgba(21,17,43,0.35)" }}>
       <div style={{ padding: "12px 14px 0", display: "flex", justifyContent: "space-between", alignItems: "center" }}><span style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 10.5, fontWeight: 800, letterSpacing: 0.8, color: "#86EFAC", background: "rgba(34,197,94,0.12)", padding: "4px 8px", borderRadius: 999 }}><span style={{ width: 7, height: 7, borderRadius: "50%", background: "#22C55E" }} />LIVE</span><span style={{ fontSize: 11, color: "#A9A3C9", fontWeight: 600 }}>{`updated ${coverageClock(view.generatedAt).slice(0, 5)}`}</span></div>
       <CoverageDotMap lit={lit} arcs={arcs} pins={top && top.people ? [{ iso: top.iso, color: "#8B5CF6", label: `${coverageCountryName(top.iso)} ${money(top.money)}` }] : []} onPick={(iso) => { setCountryIso(iso); setScreen("country"); }} />
-      <div style={{ padding: "0 16px 14px", display: "flex", justifyContent: "space-between", alignItems: "flex-end" }}><div><div style={{ fontSize: 11.5, color: "#A9A3C9", fontWeight: 600 }}>{`Money paid · ${periodLabel}`}</div><div style={{ fontFamily: T.fontDisplay, fontWeight: 700, fontSize: 32, lineHeight: 1.1 }} data-testid="coverage-money">{moneyFig(k.money.value)}</div></div>{k.money.previous != null ? <div style={{ textAlign: "right" }}><div style={{ fontSize: 12, fontWeight: 800, color: k.money.changePct == null || k.money.changePct >= 0 ? "#86EFAC" : "#FCA5A5" }}>{k.money.changePct == null ? "first time" : `${k.money.changePct >= 0 ? "▲" : "▼"} ${Math.abs(k.money.changePct) > 999 ? "999%+" : `${Math.abs(k.money.changePct).toFixed(0)}%`}`}</div><div style={{ fontSize: 11, color: "#A9A3C9", fontWeight: 600 }}>{`${money(k.money.previous)} the ${period === "today" ? "day" : periodLabel} before`}</div></div> : null}</div>
+      <div style={{ padding: "0 16px 14px", display: "flex", flexWrap: "wrap", gap: "4px 10px", justifyContent: "space-between", alignItems: "flex-end" }}><div><div style={{ fontSize: 11.5, color: "#A9A3C9", fontWeight: 600 }}>{`Money paid · ${periodLabel}`}</div><div style={{ fontFamily: T.fontDisplay, fontWeight: 700, fontSize: 32, lineHeight: 1.1 }} data-testid="coverage-money">{moneyFig(k.money.value)}</div></div>{k.money.previous != null ? <div style={{ textAlign: "right", marginLeft: "auto", minWidth: 110 }}><div style={{ fontSize: 12, fontWeight: 800, color: k.money.changePct == null || k.money.changePct >= 0 ? "#86EFAC" : "#FCA5A5" }}>{k.money.changePct == null ? "first time" : `${k.money.changePct >= 0 ? "▲" : "▼"} ${Math.abs(k.money.changePct) > 999 ? "999%+" : `${Math.abs(k.money.changePct).toFixed(0)}%`}`}</div><div style={{ fontSize: 11, color: "#A9A3C9", fontWeight: 600 }}>{`${money(k.money.previous)} the ${period === "today" ? "day" : periodLabel} before`}</div></div> : null}</div>
     </div>
     <CoveragePeriodSwitch value={period} onChange={setPeriod} />
     <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 8 }}>{[
@@ -390,7 +439,7 @@ function CoverageDashboard({ currency = "INR", signedIn = false, onOpenProjects,
       ["People", coverageCount(k.people.total), null, () => setScreen("countries"), `${coverageCount(k.people.joined)} joined`],
       ["Countries", String(k.countries.active), null, () => setScreen("countries"), `of ${k.countries.total} paying`]
     ].map(([label, value, change, onClick, sub]) => <CoverageCard key={label} onClick={onClick} label={`${label} ${value}`} style={{ padding: "10px 11px" }}><span style={{ display: "block", fontSize: 10.5, fontWeight: 700, color: T.inkSoft }}>{label}</span><b style={{ display: "block", fontFamily: T.fontDisplay, fontSize: 20, color: T.ink, marginTop: 2 }}>{value}</b>{sub ? <span style={{ fontSize: 10.5, fontWeight: 800, color: T.inkFaint }}>{sub}</span> : <CoverageChange pct={change} />}</CoverageCard>)}</div>
-    <CoverageCard onClick={() => { setMetric("money"); setScreen("analyse"); }} label="Money over time" style={{ padding: "11px 14px 6px" }}><div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}><b style={{ fontSize: 13.5, color: T.ink }}>Money over time</b><span style={{ fontSize: 11, color: T.inkFaint, fontWeight: 600 }}>{view.previousSeries ? "now ━  before ┈" : ""}</span></div><CoverageAreaChart series={view.series} previous={view.previousSeries} labelOf={(key) => coverageBucketLabel(key, view.window.bucket)} money={money} /></CoverageCard>
+    <CoverageCard onClick={() => { setMetric("money"); setScreen("analyse"); }} label="Money over time" style={{ padding: "11px 14px 6px" }}><div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}><b style={{ fontSize: 13.5, color: T.ink }}>Money over time</b><span style={{ fontSize: 11, color: T.inkFaint, fontWeight: 600 }}>{view.previousSeries ? "now ━  before ┈" : ""}</span></div><CoverageAreaChart series={view.series} previous={view.previousSeries} labelOf={(key) => coverageBucketLabel(key, view.window.bucket)} money={money} axis={(v) => coverageMoney(v, cur)} bars="payments" />{coverageBestQuiet(view.series, view.window.bucket, (key) => coverageBucketLabel(key, view.window.bucket), money) ? <span data-testid="coverage-home-story" style={{ display: "block", fontSize: 11.5, color: T.inkSoft, fontWeight: 700, margin: "2px 0 6px", lineHeight: 1.4 }}>{coverageBestQuiet(view.series, view.window.bucket, (key) => coverageBucketLabel(key, view.window.bucket), money)}</span> : null}</CoverageCard>
     <CoverageLive />
     <CoverageSizeToday currency={currency} tz={tz} fullFig={fullFig} />
     <CoverageSection title="Can you trust these numbers?" action="See how" onAction={() => setScreen("trust")} />
@@ -405,15 +454,7 @@ function CoverageDashboard({ currency = "INR", signedIn = false, onOpenProjects,
   const analyse = screen === "analyse" ? <CoverageSubScreen title="Money over time" onBack={() => setScreen("")}>
     <div role="tablist" aria-label="Show" style={{ display: "flex", gap: 6 }}>{[["money", "Money paid"], ["payments", "Number of payments"]].map(([kk, l]) => <button key={kk} role="tab" aria-selected={metric === kk} onClick={() => setMetric(kk)} style={{ padding: "7px 13px", borderRadius: 999, fontSize: 12.5, fontWeight: 800, border: `1.5px solid ${metric === kk ? T.ink : T.line}`, background: metric === kk ? T.ink : T.surface, color: metric === kk ? T.surface : T.inkSoft, cursor: "pointer", fontFamily: "inherit" }}>{l}</button>)}</div>
     <CoveragePeriodSwitch value={period} onChange={setPeriod} />
-    <CoverageCard style={{ padding: "12px 14px 8px" }}><div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}><b style={{ fontFamily: T.fontDisplay, fontSize: 26, color: T.ink }}>{metric === "money" ? moneyFig(k.money.value) : k.payments.value}</b><CoverageChange pct={metric === "money" ? k.money.changePct : k.payments.changePct} /></div>{(() => {
-      const values = view.series.map((s) => s[metric]);
-      const hi = values.indexOf(Math.max(...values));
-      const best = view.series[hi];
-      const prevAt = view.previousSeries ? view.previousSeries[hi] : null;
-      const change = prevAt && prevAt[metric] > 0 ? Math.round(((best[metric] - prevAt[metric]) / prevAt[metric]) * 100) : null;
-      const tip = best && best[metric] > 0 ? `${coverageBucketLabel(best.key, view.window.bucket)} ${metric === "money" ? money(best.money) : best.payments}${change != null ? ` · ${change >= 0 ? "+" : ""}${change}%` : ""}` : "";
-      return <CoverageAreaChart series={view.series} previous={view.previousSeries} value={metric} labelOf={(key) => coverageBucketLabel(key, view.window.bucket)} money={metric === "money" ? money : (v) => String(Math.round(v))} axis={metric === "money" ? (v) => coverageMoney(v, cur) : null} highlight={hi} tip={tip} />;
-    })()}<div style={{ fontSize: 11, color: T.inkFaint, fontWeight: 600, margin: "2px 0 4px" }}>{view.previousSeries ? "Solid line: now. Dashed line: the same days before." : "Since GLOOBAL started, month by month."}</div></CoverageCard>
+    <CoverageCard style={{ padding: "12px 14px 8px" }}><div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}><b style={{ fontFamily: T.fontDisplay, fontSize: 26, color: T.ink }}>{metric === "money" ? moneyFig(k.money.value) : k.payments.value}</b><CoverageChange pct={metric === "money" ? k.money.changePct : k.payments.changePct} /></div><CoverageChartReader view={view} metric={metric} money={money} axisMoney={(v) => coverageMoney(v, cur)} /><div style={{ fontSize: 11, color: T.inkFaint, fontWeight: 600, margin: "2px 0 4px" }}>{`${view.previousSeries ? "Solid line: now. Dashed line: the same days before." : "Since GLOOBAL started, month by month."}${metric === "money" ? " Bars: number of payments." : ""}`}</div>{coverageBestQuiet(view.series, view.window.bucket, (key) => coverageBucketLabel(key, view.window.bucket), money) ? <div data-testid="coverage-chart-story" style={{ fontSize: 12, color: T.ink, fontWeight: 700, margin: "6px 0 6px", lineHeight: 1.45 }}>{coverageBestQuiet(view.series, view.window.bucket, (key) => coverageBucketLabel(key, view.window.bucket), money)}</div> : null}</CoverageCard>
     {view.insights.length ? <CoverageCard><div style={{ padding: "11px 14px 3px", fontSize: 13.5, fontWeight: 800, color: T.ink }}>What we noticed</div>{view.insights.map((i, n) => {
       const [Icon, text] = coverageInsightText(i, view, money);
       return <div key={n} style={{ display: "flex", gap: 10, alignItems: "flex-start", padding: "9px 14px", borderTop: n ? `1px solid ${T.line}` : "none", fontSize: 12.5, fontWeight: 600, lineHeight: 1.45, color: T.ink }}><span style={{ width: 24, height: 24, borderRadius: 8, background: T.accentSoft, display: "grid", placeItems: "center", flexShrink: 0 }}><Icon size={13} color={T.accent} /></span><span>{text}</span></div>;

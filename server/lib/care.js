@@ -91,7 +91,7 @@ function detailOf(body) {
 // is managed from the helper's own account.
 const NOT_WHILE_HELPING = [
   /^\/api\/pin\/(?!verify$)/,
-  /^\/api\/passkey\/register/,
+  /^\/api\/passkey\/(register|remove)/,
   /^\/api\/payment-check\/device/,
   /^\/api\/face\/(enroll|payment-approval)/,
   /^\/api\/bank\/(draft|id|open|selfie)/,
@@ -101,9 +101,21 @@ const NOT_WHILE_HELPING = [
   /^\/api\/admin\//,
   /^\/api\/care\/(?!acting$)/,
 ];
+// Express matches routes whatever their letter case, ignores a trailing
+// slash and decodes %xx, so the path is put in that same plain form before it
+// is compared — otherwise "/API/PIN/set" reached the PIN route while slipping
+// past this list (audit S5).
+function plainPath(path) {
+  let p = String(path || '').split('?')[0];
+  try { p = decodeURIComponent(p); } catch (e) { /* a malformed %xx stays as it is */ }
+  p = p.toLowerCase().replace(/\/{2,}/g, '/');
+  if (p.length > 1) p = p.replace(/\/+$/, '');
+  return p;
+}
 function refusedWhileHelping(method, path) {
-  if (String(method).toUpperCase() === 'GET' && /^\/api\/care\/acting$/.test(path)) return false;
-  return NOT_WHILE_HELPING.some((re) => re.test(String(path || '')));
+  const p = plainPath(path);
+  if (String(method).toUpperCase() === 'GET' && /^\/api\/care\/acting$/.test(p)) return false;
+  return NOT_WHILE_HELPING.some((re) => re.test(p));
 }
 
 function createCare({
@@ -483,4 +495,4 @@ function createCare({
   return { mount, isVerified, activeLink, recordAction, runChecksNow, startChecking, peopleOf, addPerson, invite, answer, leave, removeSecond, openFor, actionsOf };
 }
 
-module.exports = { createCare, CareError, refusedWhileHelping, describeAction, detailOf, ageOn, ADULT_AGE, PEOPLE_MAX, HELPERS_MAX };
+module.exports = { createCare, CareError, refusedWhileHelping, plainPath, describeAction, detailOf, ageOn, ADULT_AGE, PEOPLE_MAX, HELPERS_MAX };

@@ -300,7 +300,8 @@ function createAdmin(deps) {
         }
         const pinRecord = await Pin.findOne({ userId: user._id });
         if (!pinRecord) return res.status(403).json({ success: false, code: 'not_admin', message: 'This GLOOBAL ID is not on the GLOOBAL team.' });
-        await beginPinAttempt(pinRecord);
+        // Staff sign-in counts in the sign-in run, never the payments one.
+        await beginPinAttempt(pinRecord, 'signin');
         if (pinLockRemainingMs(pinRecord) > 0) {
           const locked = pinLockoutResponse(pinRecord);
           return res.status(locked.status).json({ success: false, code: 'pin_locked', message: locked.message, retryAfterSeconds: locked.retryAfterSeconds });

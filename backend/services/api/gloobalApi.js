@@ -480,9 +480,15 @@ var GloobalApi = {
   // tell a 404 ("nothing enrolled") and a 409 ("already enrolled") apart
   // from a genuine failure, which it does by reading GloobalApiError.status.
 
-  // POST /api/passkey/status → { hasPasskey, user }
+  // POST /api/passkey/status → { hasPasskey, passkeys: [{ deviceType, backedUp, addedAt }], user }
   async passkeyStatus(symbolId) {
     return gloobalApiClient.post("/api/passkey/status", { symbolId });
+  },
+
+  // POST /api/passkey/remove → { success, removed, hasPasskey, paymentCheck }
+  // Takes fingerprint / Face ID off the account; needs the PIN typed now.
+  async passkeyRemove(symbolId, pin) {
+    return gloobalApiClient.post("/api/passkey/remove", { symbolId, pin });
   },
 
   // POST /api/passkey/register/options → PublicKeyCredentialCreationOptions

@@ -151,7 +151,18 @@ async function gloobalEnrolBiometric(symbolId) {
     return { ok: false, reason: "This device has no Face ID or fingerprint sensor.", unsupported: true };
   }
   try {
-    const options = await GloobalApi.passkeyRegisterOptions(id);
+    let options;
+    try {
+      options = await GloobalApi.passkeyRegisterOptions(id);
+    } catch (err) {
+      // The server now asks for a PIN typed in the last few minutes before
+      // fingerprint / Face ID can be added (audit S2). Ask for it here, once,
+      // and go on; a person who just chose or typed their PIN never sees this.
+      if (!(err instanceof GloobalApiError && err.status === 403 && err.body && err.body.code === "recent_check_required")) throw err;
+      const confirmed = await gloobalRunPinFallback({ symbolId: id, pinReason: "Confirm it's you with your PIN to turn on fingerprint / Face ID." });
+      if (!confirmed) return { ok: false, reason: "Fingerprint / Face ID was not turned on. Enter your PIN to turn it on." };
+      options = await GloobalApi.passkeyRegisterOptions(id);
+    }
     const credential = await navigator.credentials.create({ publicKey: gloobalDecodeCreationOptions(options) });
     if (!credential) return { ok: false, reason: "Setup was cancelled." };
     await GloobalApi.passkeyRegisterVerify(id, gloobalEncodeRegistrationCredential(credential));

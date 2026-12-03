@@ -32,6 +32,22 @@ const pinSchema = new mongoose.Schema(
       default: null,
     },
 
+    // Wrong PINs typed INSIDE a signed-in session (payments, confirming it's
+    // you) count here, apart from wrong PINs at sign-in (failedAttempts /
+    // lockedUntil above). A stranger who only knows a GLOOBAL ID can lock the
+    // sign-in door, but never the payments of the person already signed in
+    // (audit S4).
+    sessionFailedAttempts: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+
+    sessionLockedUntil: {
+      type: Date,
+      default: null,
+    },
+
     changedAt: {
       type: Date,
       default: null,

@@ -313,6 +313,7 @@ const FRONTEND_MODULES = [
   "features/identity/liveFaceCheck.jsx",
   "features/entry/entrySteps.jsx",
   "features/identity/passportStamps.jsx",
+  "features/identity/passkeyRow.jsx",
   "features/complaints/complaints.jsx",
   // The Creator side's own name, mark and address. Emitted before the
   // Dashboard, which both hosts the setup screen and calls

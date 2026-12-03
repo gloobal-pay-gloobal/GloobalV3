@@ -1043,6 +1043,17 @@ const resolveAuthTokenSecret = () => {
 
 const AUTH_TOKEN_SECRET = resolveAuthTokenSecret();
 
+// The fixed prototype code may not open an account that already exists, and
+// real money may not be switched on while it is in use (lib/otpGuard.js).
+const otpGuard = require('./lib/otpGuard');
+{
+  const refusal = otpGuard.realMoneyRefusal();
+  if (refusal) {
+    console.error(`FATAL: ${refusal}`);
+    process.exit(1);
+  }
+}
+
 // People looked after by a helper (lib/care.js). The helper's session is
 // read in authenticatedUser and requireAuth below; `care` is made further
 // down, once the bank and the PIN helpers it needs exist.
@@ -1512,7 +1523,9 @@ const accountOf = (req) => {
   const body = req.body || {};
   const mobile = typeof body.mobileNumber === 'string' ? normalizeMobileNumber(body.mobileNumber) : '';
   if (mobile) return `m:${mobile}`;
-  const id = [body.symbolId, body.identifier].find((value) => typeof value === 'string' && value.trim());
+  // secureId is what /api/login is sent too; leaving it out let a sign-in by
+  // secureId skip this per-account limit (audit S4).
+  const id = [body.symbolId, body.secureId, body.identifier].find((value) => typeof value === 'string' && value.trim());
   return id ? `i:${id.trim().toLowerCase()}` : '';
 };
 const otpAccountLimit = rateLimit({ name: 'otp-account', max: 10, windowMs: WINDOW_MS, keyOf: accountOf, perAccount: true });
@@ -1610,6 +1623,12 @@ app.post('/api/otp/send', otpLimit, otpAccountLimit, async (req, res) => {
       return res.status(400).json({
         message: 'Mobile number is required.'
       });
+    }
+
+    // A PIN-reset code would only lead to /api/pin/reset, which is off on the
+    // live server while the code is the fixed one (lib/otpGuard.js).
+    if (cleanPurpose === 'pin_reset' && !otpGuard.codeMayOpenExistingAccount()) {
+      return res.status(otpGuard.RESET_OFF.status).json(otpGuard.RESET_OFF.body);
     }
 
     // Country-code lock. An account is identified by its *full* stored
@@ -1761,6 +1780,12 @@ app.post('/api/otp/verify', otpLimit, otpAccountLimit, async (req, res) => {
 
 // PIN Prototype APIs
 const isValidPinFormat = (pin) => /^\d{4,6}$/.test(String(pin || '').trim());
+// A NEW PIN is six digits (audit S4). Four-digit PINs set earlier keep
+// working where a PIN is checked; only setting, changing or resetting one
+// asks for six. The app's PIN pads were already six slots everywhere.
+const NEW_PIN_LENGTH = 6;
+const isValidNewPinFormat = (pin) => new RegExp(`^\\d{${NEW_PIN_LENGTH}}$`).test(String(pin || '').trim());
+const NEW_PIN_MESSAGE = `Your PIN must be ${NEW_PIN_LENGTH} digits.`;
 
 // ── PIN attempt accounting (audit finding GLB-14) ───────────────────────────
 //
@@ -1790,150 +1815,13 @@ const isValidPinFormat = (pin) => /^\d{4,6}$/.test(String(pin || '').trim());
 // minutes, and a caller who keeps guessing still spends ten minutes per five
 // guesses — a rate that makes brute force useless while letting a real person
 // who fat-fingered their PIN back in.
-const PIN_MAX_ATTEMPTS = 5;
-const PIN_LOCKOUT_MS = 10 * 60 * 1000;
-
-// Milliseconds left on an active lockout, or 0 if there is none.
-const pinLockRemainingMs = (pinRecord) => {
-  const until = pinRecord?.lockedUntil ? new Date(pinRecord.lockedUntil).getTime() : 0;
-  const remaining = until - Date.now();
-  return remaining > 0 ? remaining : 0;
-};
-
-// PIN checks for one account run ONE AT A TIME (audit F-05).
-//
-// The lockout used to be read before the compare and written after it, so
-// 20 parallel wrong guesses all read "0 failures" and all got compared. Now
-// each check waits for the previous check on the same account to finish,
-// then reads the lock fresh from the database. Parallel guesses therefore
-// meet the lock after the fifth wrong one, exactly as sequential ones do,
-// while parallel CORRECT PINs (many payments at once) all still go through,
-// just one bcrypt at a time.
-//
-// The queue is per process; the counting itself is atomic in the database,
-// so with more than one server the lock still holds, only a little later.
-// A check that never reports back (an exception between begin and
-// success/failure) frees its place after PIN_QUEUE_HOLD_MS.
-const PIN_QUEUE_HOLD_MS = 10 * 1000;
-const pinQueues = new Map();
-
-const releasePinTurn = (pinRecord) => {
-  const release = pinRecord && pinRecord.$locals && pinRecord.$locals.releasePinTurn;
-  if (release) {
-    pinRecord.$locals.releasePinTurn = null;
-    release();
-  }
-};
-
-// Callers keep their shape:
-//     await beginPinAttempt(pinRecord);
-//     if (pinLockRemainingMs(pinRecord) > 0) -> 423
-const beginPinAttempt = async (pinRecord) => {
-  const key = String(pinRecord.userId || pinRecord._id);
-  const previous = pinQueues.get(key) || Promise.resolve();
-  let free;
-  const mine = new Promise((resolve) => { free = resolve; });
-  const tail = previous.then(() => mine);
-  pinQueues.set(key, tail);
-
-  await Promise.race([previous, new Promise((resolve) => setTimeout(resolve, PIN_QUEUE_HOLD_MS).unref())]);
-
-  const timer = setTimeout(() => free(), PIN_QUEUE_HOLD_MS);
-  timer.unref();
-  pinRecord.$locals = pinRecord.$locals || {};
-  pinRecord.$locals.releasePinTurn = () => {
-    clearTimeout(timer);
-    free();
-    if (pinQueues.get(key) === tail) pinQueues.delete(key);
-  };
-
-  // An elapsed lock ends that attempt run.
-  const now = new Date();
-  await Pin.updateOne(
-    { _id: pinRecord._id, lockedUntil: { $ne: null, $lte: now } },
-    { $set: { lockedUntil: null, failedAttempts: 0 } }
-  );
-
-  // Read fresh: an earlier check in the queue may have just locked it, or
-  // the PIN may have just been changed.
-  const fresh = await Pin.findById(pinRecord._id).select('pinHash failedAttempts lockedUntil').lean();
-  if (fresh) {
-    pinRecord.$locals.pinFresh = fresh;
-    if (fresh.pinHash && fresh.pinHash !== pinRecord.pinHash) pinRecord.pinHash = fresh.pinHash;
-    if (fresh.lockedUntil && new Date(fresh.lockedUntil).getTime() > Date.now()) {
-      pinRecord.lockedUntil = fresh.lockedUntil;
-      // Refused without a compare, so this check is over.
-      releasePinTurn(pinRecord);
-    }
-  }
-  return pinRecord;
-};
-
-// The 423 body every locked-out route answers with. One shape, one wording,
-// and — unlike the four hand-written copies it replaces — it actually tells
-// the person how long to wait instead of "please try again later".
-const pinLockoutResponse = (pinRecord) => {
-  const retryAfterSeconds = Math.ceil(pinLockRemainingMs(pinRecord) / 1000);
-  const minutes = Math.ceil(retryAfterSeconds / 60);
-
-  return {
-    status: 423,
-    retryAfterSeconds,
-    lockedUntil: pinRecord.lockedUntil,
-    message:
-      `Too many incorrect PIN attempts. This account is locked for ` +
-      `${minutes} more minute${minutes === 1 ? '' : 's'}. ` +
-      `You can reset your PIN with a verified OTP instead of waiting.`,
-  };
-};
-
-// Records one wrong PIN, atomically, and locks the account if that was the
-// fifth in this run. Returns what the caller should tell the person.
-const registerPinFailure = async (pinRecord) => {
-  try {
-    const doc = await Pin.findOneAndUpdate(
-      { _id: pinRecord._id },
-      { $inc: { failedAttempts: 1 } },
-      { returnDocument: 'after' }
-    ).lean();
-    const count = doc ? doc.failedAttempts : PIN_MAX_ATTEMPTS;
-    const lockedNow = count >= PIN_MAX_ATTEMPTS;
-    if (lockedNow) {
-      const lockedUntil = new Date(Date.now() + PIN_LOCKOUT_MS);
-      await Pin.updateOne({ _id: pinRecord._id, lockedUntil: null }, { $set: { lockedUntil } });
-      pinRecord.lockedUntil = lockedUntil;
-    }
-
-    const attemptsRemaining = Math.max(0, PIN_MAX_ATTEMPTS - count);
-
-    return {
-      lockedNow,
-      attemptsRemaining,
-      retryAfterSeconds: lockedNow ? Math.ceil(PIN_LOCKOUT_MS / 1000) : 0,
-      // The count is stated because a silent "Invalid PIN." five times over is
-      // how somebody walks into a lockout without ever being warned.
-      message: lockedNow
-        ? `Invalid PIN. That was ${PIN_MAX_ATTEMPTS} incorrect attempts, so this account is ` +
-          `locked for ${Math.round(PIN_LOCKOUT_MS / 60000)} minutes.`
-        : `Invalid PIN. ${attemptsRemaining} attempt${attemptsRemaining === 1 ? '' : 's'} left ` +
-          `before this account is locked for ${Math.round(PIN_LOCKOUT_MS / 60000)} minutes.`,
-    };
-  } finally {
-    releasePinTurn(pinRecord);
-  }
-};
-
-// Clears the attempt run after a correct PIN, in one database step.
-const registerPinSuccess = async (pinRecord) => {
-  try {
-    await Pin.updateOne(
-      { _id: pinRecord._id },
-      { $set: { failedAttempts: 0, lockedUntil: null, lastVerifiedAt: new Date() } }
-    );
-  } finally {
-    releasePinTurn(pinRecord);
-  }
-};
+// Wrong-PIN counting and the lockout live in lib/pinLockout.js: five wrong
+// PINs pause it for ten minutes, counted separately at sign-in and inside a
+// session (audit S4).
+const {
+  beginPinAttempt, pinLockRemainingMs, pinLockoutResponse, registerPinFailure, registerPinSuccess,
+  PIN_MAX_ATTEMPTS, PIN_LOCKOUT_MS,
+} = require('./lib/pinLockout').createPinLockout({ Pin });
 
 // For actions that change who an account is (its GLOOBAL ID): a session token
 // alone is not enough, the person must have just confirmed it's them with
@@ -1982,9 +1870,9 @@ app.post('/api/pin/set', credentialLimit, credentialAccountLimit, async (req, re
       });
     }
 
-    if (!isValidPinFormat(cleanPin)) {
+    if (!isValidNewPinFormat(cleanPin)) {
       return res.status(400).json({
-        message: 'PIN must be 4 to 6 digits.'
+        message: NEW_PIN_MESSAGE
       });
     }
 
@@ -2019,7 +1907,7 @@ app.post('/api/pin/set', credentialLimit, credentialAccountLimit, async (req, re
     if (existingPin) {
       return res.status(409).json({
         code: 'pin_exists',
-        message: 'This account already has a PIN. Log in with it, or use Forgot PIN to set a new one.'
+        message: 'This account already has a PIN. Log in with it.'
       });
     }
 
@@ -2032,6 +1920,12 @@ app.post('/api/pin/set', credentialLimit, credentialAccountLimit, async (req, re
         pinHash,
         failedAttempts: 0,
         lockedUntil: null,
+        sessionFailedAttempts: 0,
+        sessionLockedUntil: null,
+        // Choosing the PIN a moment ago is as fresh a check as typing it, so
+        // registration's very next step — turning on fingerprint / Face ID,
+        // which asks for a recent check — goes straight through.
+        lastVerifiedAt: new Date(),
         changedAt: new Date()
       },
       {
@@ -2101,7 +1995,11 @@ app.post('/api/pin/verify', credentialLimit, credentialAccountLimit, async (req,
       });
     }
 
-    await beginPinAttempt(pinRecord);
+    // Without a session this is a sign-in (it mints a token), so it counts
+    // in the sign-in run; inside the account's own session it is a check.
+    const verifySignedIn = await authenticatedUser(req);
+    const verifyLane = verifySignedIn && String(verifySignedIn._id) === String(user._id) ? 'session' : 'signin';
+    await beginPinAttempt(pinRecord, verifyLane);
 
     if (pinLockRemainingMs(pinRecord) > 0) {
       const locked = pinLockoutResponse(pinRecord);
@@ -2189,8 +2087,8 @@ app.post(
         });
       }
 
-      if (!isValidPinFormat(newPin)) {
-        return res.status(400).json({ success: false, message: 'PIN must be 4 to 6 digits.' });
+      if (!isValidNewPinFormat(newPin)) {
+        return res.status(400).json({ success: false, message: NEW_PIN_MESSAGE });
       }
 
       if (currentPin === newPin) {
@@ -2252,6 +2150,8 @@ app.post(
           // write would otherwise carry the pre-success document forward.
           failedAttempts: 0,
           lockedUntil: null,
+          sessionFailedAttempts: 0,
+          sessionLockedUntil: null,
           lastVerifiedAt: null,
           changedAt: new Date(),
         },
@@ -2375,6 +2275,11 @@ app.patch(
 
 app.post('/api/pin/reset', credentialLimit, credentialAccountLimit, async (req, res) => {
   try {
+    // Off on the live server while every code is the fixed "123456": with it,
+    // anybody who knew a phone number could take the account (audit S1).
+    if (!otpGuard.codeMayOpenExistingAccount()) {
+      return res.status(otpGuard.RESET_OFF.status).json(otpGuard.RESET_OFF.body);
+    }
     const { symbolId, mobileNumber, pin, newPin } = req.body;
     const cleanSymbolId = String(symbolId || '').trim();
     const cleanMobileNumber = normalizeMobileNumber(mobileNumber);
@@ -2386,9 +2291,9 @@ app.post('/api/pin/reset', credentialLimit, credentialAccountLimit, async (req, 
       });
     }
 
-    if (!isValidPinFormat(cleanPin)) {
+    if (!isValidNewPinFormat(cleanPin)) {
       return res.status(400).json({
-        message: 'PIN must be 4 to 6 digits.'
+        message: NEW_PIN_MESSAGE
       });
     }
 
@@ -2447,6 +2352,8 @@ app.post('/api/pin/reset', credentialLimit, credentialAccountLimit, async (req, 
         pinHash,
         failedAttempts: 0,
         lockedUntil: null,
+        sessionFailedAttempts: 0,
+        sessionLockedUntil: null,
         lastVerifiedAt: null,
         changedAt: new Date()
       },
@@ -2477,7 +2384,13 @@ app.post('/api/pin/reset', credentialLimit, credentialAccountLimit, async (req, 
     // their own reset. authenticatedUser compares with a strict `<`, so a
     // token minted in the same millisecond survives.
     const invalidatedAt = new Date();
-    await User.updateOne({ _id: user._id }, { $set: { credentialsInvalidatedAt: invalidatedAt } });
+    // A passkey added by whoever had the account is removed with the old PIN,
+    // or it would keep signing them back in after this reset (audit S2). The
+    // person turns fingerprint / Face ID on again from this phone.
+    await User.updateOne(
+      { _id: user._id },
+      { $set: { credentialsInvalidatedAt: invalidatedAt, passkeys: [], currentChallenge: null, ...(user.securitySettings?.paymentCheck === 'device' ? { 'securitySettings.paymentCheck': 'pin' } : {}) } }
+    );
 
     recordAudit({
       userId: user._id, action: 'pin.reset', status: 'success',
@@ -2610,6 +2523,16 @@ app.post('/api/register-symbol', registerLimit, async (req, res) => {
       }
 
       await consumeOtp(verifiedRegistrationOtp);
+
+      // While the code is the fixed prototype one it proves nothing about who
+      // holds the number, so it never signs anybody into an account that
+      // already exists: they log in with its PIN (lib/otpGuard.js).
+      if (!otpGuard.codeMayOpenExistingAccount()) {
+        return res.status(200).json({
+          message: 'This Secure ID is already registered. Log in with its PIN.',
+          alreadyRegistered: true,
+        });
+      }
 
       return res.status(200).json({
         message: 'This Secure ID is already registered. Continue to login.',
@@ -2846,7 +2769,7 @@ app.post('/api/login', credentialLimit, credentialAccountLimit, async (req, res)
       });
     }
 
-    await beginPinAttempt(pinRecord);
+    await beginPinAttempt(pinRecord, 'signin');
 
     if (pinLockRemainingMs(pinRecord) > 0) {
       const locked = pinLockoutResponse(pinRecord);
@@ -3797,6 +3720,27 @@ async function notifyPinReset(user) {
     }
   } catch (error) {
     console.error('PIN reset alert error (non-fatal):', error);
+  }
+}
+
+// A change to how the account is signed in to — fingerprint / Face ID added
+// or removed — in the inbox and on the phone, so the owner hears about one
+// they did not make (audit S2). Best-effort, like notifyPinReset.
+async function notifySecurityChange(user, title, message, event) {
+  try {
+    const row = await Notification.create({
+      userId: user._id, type: 'security', title, message: message.slice(0, 500), metadata: { event },
+    });
+    await pruneNotifications(user._id);
+    if (pushService.isPushEnabled()) {
+      await pushService.sendPushToUser(
+        user._id,
+        { v: 1, category: 'transactional', type: 'security', notificationId: String(row._id), title, body: message.slice(0, 200), url: '/', tag: `gloobal-${event}-${Date.now()}`, timestamp: Date.now() },
+        { category: 'transactional', app: 'gloobal' }
+      );
+    }
+  } catch (error) {
+    console.error('Security alert error (non-fatal):', error);
   }
 }
 
@@ -4854,7 +4798,7 @@ async function faceOnlySpentToday(userId) {
 // passkey the app already uses, asked with userVerification REQUIRED — the
 // sensor must actually have been used, not just the phone held — and the
 // answer signed for exactly this payment's bind, like the face approval.
-app.post('/api/payment-check/device/options', credentialLimit, requireAuth, async (req, res) => {
+app.post('/api/payment-check/device/options', credentialLimit, requireWebAuthnOrigin, requireAuth, async (req, res) => {
   try {
     const bind = typeof req.body?.bind === 'string' ? req.body.bind : '';
     if (!bind || bind.length > 300) return res.status(400).json({ success: false, message: 'Start the payment again.' });
@@ -4878,7 +4822,7 @@ app.post('/api/payment-check/device/options', credentialLimit, requireAuth, asyn
   }
 });
 
-app.post('/api/payment-check/device/verify', credentialLimit, requireAuth, async (req, res) => {
+app.post('/api/payment-check/device/verify', credentialLimit, requireWebAuthnOrigin, requireAuth, async (req, res) => {
   try {
     const bind = typeof req.body?.bind === 'string' ? req.body.bind : '';
     const response = req.body?.response;
@@ -7363,6 +7307,21 @@ app.post(
   }
 );
 
+// Fingerprint / Face ID is answered only for GLOOBAL's own sites (audit S2).
+// The origin used to be taken from whatever the request said; now a browser
+// origin outside the list is refused before a challenge is ever made. A
+// caller with no Origin header keeps the old fallback, which only ever
+// verifies against GLOOBAL's own site.
+function requireWebAuthnOrigin(req, res, next) {
+  const origin = req.get('origin');
+  if (!origin || GLOOBAL_APP_ORIGINS.includes(origin)) return next();
+  return res.status(403).json({
+    success: false,
+    code: 'origin_not_allowed',
+    message: 'Fingerprint / Face ID works only from the GLOOBAL app.'
+  });
+}
+
 async function getWebAuthnServer() {
   return await import('@simplewebauthn/server');
 }
@@ -7470,8 +7429,12 @@ app.post('/api/passkey/status', lookupLimit, requireAuth, requireSelf('symbolId'
       });
     }
 
+    const keys = Array.isArray(user.passkeys) ? user.passkeys : [];
     return res.status(200).json({
-      hasPasskey: Array.isArray(user.passkeys) && user.passkeys.length > 0,
+      hasPasskey: keys.length > 0,
+      // What the Security screen lists: kind of key and when it was added,
+      // never the key itself.
+      passkeys: keys.map((k) => ({ deviceType: k.deviceType || '', backedUp: Boolean(k.backedUp), addedAt: k.createdAt || null })),
       user: await publicUserPayload(user)
     });
   } catch (error) {
@@ -7483,8 +7446,44 @@ app.post('/api/passkey/status', lookupLimit, requireAuth, requireSelf('symbolId'
   }
 });
 
+// POST /api/passkey/remove { symbolId, pin } — takes fingerprint / Face ID off
+// the account, with the PIN typed now (audit S2: there was no way to remove
+// one, so a passkey planted by somebody else could never be taken away).
+// Payments that were confirmed with the phone go back to the PIN.
+app.post('/api/passkey/remove', credentialLimit, requireAuth, requireSelf('symbolId'), async (req, res) => {
+  try {
+    const user = await User.findById(req.authUser._id);
+    if (!user) return res.status(404).json({ success: false, message: 'Secure ID not found.' });
+    const check = await verifyPinForUser(user, req.body && req.body.pin);
+    if (!check.verified) {
+      return res.status(check.status || 401).json({ success: false, message: check.status === 400 ? 'Enter your PIN to remove fingerprint / Face ID.' : check.message });
+    }
+    const had = Array.isArray(user.passkeys) ? user.passkeys.length : 0;
+    if (!had) return res.status(200).json({ success: true, removed: 0, hasPasskey: false });
+    const set = { passkeys: [], currentChallenge: null };
+    if (user.securitySettings && user.securitySettings.paymentCheck === 'device') set['securitySettings.paymentCheck'] = 'pin';
+    await User.updateOne({ _id: user._id }, { $set: set });
+    recordAudit({ userId: user._id, action: 'passkey.remove', status: 'success', message: 'Fingerprint / Face ID removed', req, metadata: { symbolId: user.symbolId, removed: had } });
+    await notifySecurityChange(
+      user,
+      'Fingerprint / Face ID removed',
+      `Fingerprint / Face ID was removed from your GLOOBAL account on ${new Date().toUTCString().replace(' GMT', ' UTC')}. ` +
+        "You can turn it on again from this phone. If this wasn't you, contact GLOOBAL support.",
+      'passkey_removed'
+    );
+    return res.status(200).json({ success: true, removed: had, hasPasskey: false, paymentCheck: set['securitySettings.paymentCheck'] || (user.securitySettings && user.securitySettings.paymentCheck) || 'pin' });
+  } catch (error) {
+    console.error('Passkey remove error:', error);
+    return res.status(500).json({ success: false, message: 'Could not remove fingerprint / Face ID right now.' });
+  }
+});
+
 // Device Authentication Prototype - Register Options
-app.post('/api/passkey/register/options', writeLimit, requireAuth, requireSelf('symbolId'), async (req, res) => {
+// Adding fingerprint / Face ID needs a PIN typed in the last five minutes
+// (requireRecentCheck), not just a session: a stolen session alone can no
+// longer plant its own passkey (audit S2). Registration passes because
+// choosing the PIN counts as that check; signing in with the PIN does too.
+app.post('/api/passkey/register/options', writeLimit, requireWebAuthnOrigin, requireAuth, requireSelf('symbolId'), requireRecentCheck, async (req, res) => {
   try {
     const { symbolId } = req.body;
     const cleanSymbolId = String(symbolId || '').trim();
@@ -7545,7 +7544,7 @@ app.post('/api/passkey/register/options', writeLimit, requireAuth, requireSelf('
 });
 
 // Device Authentication Prototype - Register Verify
-app.post('/api/passkey/register/verify', writeLimit, requireAuth, requireSelf('symbolId'), async (req, res) => {
+app.post('/api/passkey/register/verify', writeLimit, requireWebAuthnOrigin, requireAuth, requireSelf('symbolId'), requireRecentCheck, async (req, res) => {
   try {
     const { symbolId, response } = req.body;
     const cleanSymbolId = String(symbolId || '').trim();
@@ -7620,6 +7619,15 @@ app.post('/api/passkey/register/verify', writeLimit, requireAuth, requireSelf('s
     // The challenge was already cleared by consumeWebAuthnChallenge above.
     await user.save();
 
+    recordAudit({ userId: user._id, action: 'passkey.add', status: 'success', message: 'Fingerprint / Face ID turned on', req, metadata: { symbolId: user.symbolId } });
+    await notifySecurityChange(
+      user,
+      'Fingerprint / Face ID turned on',
+      `Fingerprint / Face ID was turned on for your GLOOBAL account on ${new Date().toUTCString().replace(' GMT', ' UTC')}. ` +
+        "If this wasn't you, remove it in Profile, then Security, and contact GLOOBAL support.",
+      'passkey_added'
+    );
+
     return res.status(200).json({
       verified: true,
       message: 'Device authentication enabled.',
@@ -7636,7 +7644,7 @@ app.post('/api/passkey/register/verify', writeLimit, requireAuth, requireSelf('s
 });
 
 // Device Authentication Prototype - Auth Options
-app.post('/api/passkey/auth/options', credentialLimit, async (req, res) => {
+app.post('/api/passkey/auth/options', credentialLimit, requireWebAuthnOrigin, async (req, res) => {
   try {
     const { symbolId } = req.body;
     const cleanSymbolId = String(symbolId || '').trim();
@@ -7688,7 +7696,7 @@ app.post('/api/passkey/auth/options', credentialLimit, async (req, res) => {
 });
 
 // Device Authentication Prototype - Auth Verify
-app.post('/api/passkey/auth/verify', credentialLimit, async (req, res) => {
+app.post('/api/passkey/auth/verify', credentialLimit, requireWebAuthnOrigin, async (req, res) => {
   try {
     const { symbolId, response } = req.body;
     const cleanSymbolId = String(symbolId || '').trim();

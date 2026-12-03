@@ -19,11 +19,12 @@
 // read from, and what the owner's history lists as "received at <shop>".
 
 const mongoose = require('mongoose');
+const { accountCountryIso } = require('./accountCountry');
 
 const MAX_SHOPS = 5; // including the account's own
 const round2 = (n) => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
 
-function createShops({ User, Transaction, LedgerEntry, Notification, CreatorLogo, requireAuth, writeLimit, lookupLimit, withAtomicSession, mintSymbolId }) {
+function createShops({ User, Transaction, LedgerEntry, Notification, CreatorLogo, requireAuth, writeLimit, lookupLimit, withAtomicSession, mintSymbolId, currencyOfAccount = null }) {
   const idsOf = async (ownerId) => (await User.find({ shopOwnerId: ownerId }, '_id').lean()).map((u) => u._id);
 
   // Move whatever a shop holds to the account that runs it.
@@ -35,6 +36,20 @@ function createShops({ User, Transaction, LedgerEntry, Notification, CreatorLogo
       if (!(amount > 0.004)) return { moved: 0 };
       const owner = await User.findById(shop.shopOwnerId).session(session);
       if (!owner) return { moved: 0 };
+      // A sweep moves a number from one balance to another with no
+      // conversion, so it is only right when both are the same currency.
+      // A shop made with the owner's STORED country ('IN' by default) could
+      // be in rupees while the owner, whose phone number says otherwise, is
+      // in dollars: ₹x became $x (audit F2, 3 Dec 2026). Now the shop keeps
+      // its money until the two match; nothing is lost and nothing is
+      // created. scripts/repair-shop-currency.mjs lists such shops.
+      if (currencyOfAccount) {
+        const [shopCurrency, ownerCurrency] = await Promise.all([currencyOfAccount(shop), currencyOfAccount(owner)]);
+        if (!shopCurrency || !ownerCurrency || shopCurrency !== ownerCurrency) {
+          console.error(`Shop sweep held: shop ${shop.symbolId} is ${shopCurrency || 'unknown'}, its owner is ${ownerCurrency || 'unknown'}.`);
+          return { moved: 0, held: 'currency', shopCurrency: shopCurrency || null, ownerCurrency: ownerCurrency || null };
+        }
+      }
       const last = await Transaction.findOne({ toUserId: shop._id }).sort({ createdAt: -1 }).select('_id currency').session(session).lean();
       const transactionId = last ? last._id : new mongoose.Types.ObjectId();
       const ownerBefore = Number(owner.balance) || 0;
@@ -106,7 +121,12 @@ function createShops({ User, Transaction, LedgerEntry, Notification, CreatorLogo
       if (!(await User.exists({ symbolId: candidate }).session(session))) symbolId = candidate;
     }
     if (!symbolId) return null;
-    const shop = new User({ fullName: owner.fullName, symbolId, symbolIdHistory: [{ symbolId, action: 'created' }], countryIso: owner.countryIso, shopOwnerId: owner._id, balance: 0, cashbackRate: owner.cashbackRate });
+    // The owner's country as GLOOBAL reads it (their phone number wins over a
+    // stored default 'IN'), so the shop's money is in the owner's currency.
+    // A shop has no phone number of its own, so its stored country is all it
+    // has: copying the owner's stored field could give the two different
+    // currencies (audit F2).
+    const shop = new User({ fullName: owner.fullName, symbolId, symbolIdHistory: [{ symbolId, action: 'created' }], countryIso: accountCountryIso(owner), shopOwnerId: owner._id, balance: 0, cashbackRate: owner.cashbackRate });
     shop.set('mobileNumber', undefined);
     shop.set('referralCode', undefined);
     await shop.save({ session });
@@ -277,7 +297,8 @@ function createShops({ User, Transaction, LedgerEntry, Notification, CreatorLogo
           fullName: owner.fullName,
           symbolId,
           symbolIdHistory: [{ symbolId, action: 'created' }],
-          countryIso: owner.countryIso,
+          // The owner's country as GLOOBAL reads it, as in createShop above.
+          countryIso: accountCountryIso(owner),
           shopOwnerId: owner._id,
           // A shop holds nothing: what is paid to it moves to its owner.
           balance: 0,

@@ -9734,6 +9734,8 @@ const shops = require('./lib/shops').createShops({
   User, Transaction, LedgerEntry, Notification, CreatorLogo, requireAuth, writeLimit, lookupLimit,
   withAtomicSession: (work) => withAtomicSession(work),
   mintSymbolId: () => mintShopSymbolId(),
+  // Money is swept from a shop to its owner only within one currency.
+  currencyOfAccount: async (u) => localCurrencyFor(accountCountryIso(u)),
 });
 shops.mount(app);
 

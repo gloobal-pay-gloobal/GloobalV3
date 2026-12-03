@@ -280,10 +280,20 @@ async function settleOne(place, now = new Date(), figure = place.amount) {
   const t = partsIn(now, place.tz || 'UTC');
   const month = monthKey(t);
   const token = deps.issueAuthToken(owner);
+  // The figure is the PAYER's money, in the place's currency (which is the
+  // payer's own, set when the place was made). It used to go as the legacy
+  // `amount`, which the send route reads in the RECEIVER's currency: ₹15,000
+  // rent to someone abroad would have left as 15,000 of their currency
+  // (audit F1, 3 Dec 2026). Saying so with amountBasis 'source' makes the
+  // route charge exactly this figure and convert it for the receiver; naming
+  // sourceCurrency makes it refuse, rather than guess, if the payer's
+  // currency has changed since the place was made.
   const body = {
     senderSymbolId: owner.symbolId,
     receiverSymbolId: place.counterpartySymbolId,
-    amount: figure,
+    amountBasis: 'source',
+    sourceAmount: figure,
+    sourceCurrency: place.currency,
     note: `${labelOf(place)} · ${place.name}`.slice(0, 140),
     idempotencyKey: `rent-${place._id}-${month}`,
     rentPlaceId: String(place._id),
@@ -514,4 +524,4 @@ function startRentAutoSettle() {
   setInterval(tick, 60 * 60 * 1000).unref();
 }
 
-module.exports = { amountDue, rentStamp, monthStateFrom, inMonth, monthBounds, partsIn, configureRent, registerRentRoutes, readRentMandate, mandateCovers, runRentAutoSettle, startRentAutoSettle, nextDue, daysUntil, MANDATE_HEADER };
+module.exports = { settleOne, amountDue, rentStamp, monthStateFrom, inMonth, monthBounds, partsIn, configureRent, registerRentRoutes, readRentMandate, mandateCovers, runRentAutoSettle, startRentAutoSettle, nextDue, daysUntil, MANDATE_HEADER };

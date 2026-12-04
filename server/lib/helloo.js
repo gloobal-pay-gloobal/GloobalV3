@@ -561,17 +561,28 @@ function createHelloo(deps) {
   // call from that person is counted. Sent with every Helloo push and asked
   // for by the app, so the icon and the tabs say the same number.
   const BADGE_CALL_DAYS = 7;
+  //
+  // Every side of the person counts — personal and each shop they run — the
+  // same as the app's icon (audit C4, 3 Dec 2026): a push for a shop's
+  // message used to carry the owner's personal count only, so the number
+  // changed between the push arriving and the app opening.
   async function badgeFor(userId, { now = Date.now() } = {}) {
-    const all = await HellooConversation.find({ members: userId, lastMessageAt: { $ne: null } }).sort({ lastMessageAt: -1 }).limit(200).lean();
-    const open = all.filter((c) => { const st = stateOf(c, userId); return !st.private && (!st.clearedAt || c.lastMessageAt > st.clearedAt); });
-    const quiet = new Set(all.filter((c) => stateOf(c, userId).private && !c.group).flatMap((c) => c.members.map(String)));
-    const counts = await Promise.all(open.map((c) => unreadFor(c, userId)));
-    const messages = counts.reduce((n, v) => n + v, 0);
+    const shops = await User.find({ shopOwnerId: userId }).select('_id').lean();
+    const ids = [userId, ...shops.map((x) => x._id)];
+    let messages = 0;
+    const quiet = new Set();
+    for (const id of ids) {
+      const all = await HellooConversation.find({ members: id, lastMessageAt: { $ne: null } }).sort({ lastMessageAt: -1 }).limit(200).lean();
+      const open = all.filter((c) => { const st = stateOf(c, id); return !st.private && (!st.clearedAt || c.lastMessageAt > st.clearedAt); });
+      for (const c of all) if (stateOf(c, id).private && !c.group) for (const m of c.members) quiet.add(String(m));
+      const counts = await Promise.all(open.map((c) => unreadFor(c, id)));
+      messages += counts.reduce((n, v) => n + v, 0);
+    }
     const seen = await HellooPresence.findOne({ userId }).select('callsSeenAt').lean();
     const since = new Date(Math.max(seen && seen.callsSeenAt ? new Date(seen.callsSeenAt).getTime() : 0, now - BADGE_CALL_DAYS * 864e5));
     // Nobody answered, or the caller gave up first. A call the person
     // declined themselves is one they saw.
-    const missed = await HellooCall.find({ calleeId: userId, status: { $in: ['missed', 'cancelled'] }, createdAt: { $gt: since } }).select('callerId').limit(200).lean();
+    const missed = await HellooCall.find({ calleeId: { $in: ids }, status: { $in: ['missed', 'cancelled'] }, createdAt: { $gt: since } }).select('callerId').limit(200).lean();
     const calls = missed.filter((c) => !quiet.has(String(c.callerId))).length;
     return { messages, calls, total: messages + calls, callsSeenAt: seen && seen.callsSeenAt ? seen.callsSeenAt : null };
   }

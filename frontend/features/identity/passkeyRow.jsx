@@ -84,3 +84,38 @@ function GloobalPasskeyRow({ symbolId, onRemoved }) {
     ><GloobalPinPanel title="Remove fingerprint / Face ID" note="Enter your PIN to take it off this account." length={6} value={pin} onChange={(v) => { setError(""); setPin(v); }} onSubmit={submit} onBack={requestClose} backLabel="Cancel" busy={busy} error={error} /></div> : null}
   </div>;
 }
+
+// Profile → Security: sign out of every other phone and browser (audit C6).
+// Signing out on one phone used to leave the account signed in everywhere
+// else, Helloo included, for up to seven days. This phone stays signed in.
+function GloobalSignOutOthersRow({ symbolId, onDone }) {
+  const [sure, setSure] = useStatePk(false);
+  const [busy, setBusy] = useStatePk(false);
+  const [note, setNote] = useStatePk("");
+  const go = async () => {
+    if (busy) return;
+    setBusy(true);
+    setNote("");
+    try {
+      await GloobalApi.signOutOthers(symbolId);
+      setNote("Done. Every other phone and browser has to sign in again, Helloo too.");
+      setSure(false);
+      if (onDone) onDone();
+    } catch (err) {
+      setNote(gloobalApiIsUnreachable(err) ? "Couldn't reach the server. Try again." : (err && err.message) || "That didn't work. Try again.");
+    }
+    setBusy(false);
+  };
+  const btn = (label, onClick, primary, testId) => <button type="button" data-testid={testId} onClick={onClick} disabled={busy} className="v2-tap" style={{ flexShrink: 0, height: 34, padding: "0 14px", borderRadius: 12, border: primary ? "none" : `1.5px solid ${T.line}`, background: primary ? T.ink : T.surface, color: primary ? T.surface : T.ink, fontSize: 12.5, fontWeight: 800, cursor: "pointer", fontFamily: T.fontBody }}>{label}</button>;
+  return <div data-testid="security-signout-others" style={{ padding: "15px 18px", borderTop: `1px solid ${T.line}` }}>
+    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
+      <span style={{ minWidth: 0 }}>
+        <div style={{ fontSize: 13.5, fontWeight: 700, color: T.ink }}>Other phones and browsers</div>
+        <div style={{ fontSize: 11.5, color: T.inkFaint, marginTop: 1, lineHeight: 1.4 }}>{sure ? "Sign out everywhere except this phone?" : "Sign them out. This phone stays signed in."}</div>
+      </span>
+      {sure ? null : btn("Sign out", () => { setNote(""); setSure(true); }, false, "security-signout-others-open")}
+    </div>
+    {sure ? <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", marginTop: 10 }}>{btn("Cancel", () => setSure(false), false, "security-signout-cancel")}{btn(busy ? "…" : "Sign out the others", go, true, "security-signout-confirm")}</div> : null}
+    {note ? <div data-testid="security-signout-note" style={{ fontSize: 11.5, fontWeight: 600, color: T.inkSoft, marginTop: 8, lineHeight: 1.45 }}>{note}</div> : null}
+  </div>;
+}

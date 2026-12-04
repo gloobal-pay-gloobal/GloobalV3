@@ -44,7 +44,9 @@ test("+ More searches a place and clearing it goes back to my own location", () 
 });
 
 test("Rent finds a place with the same search as the map", () => {
-  assert.match(ui, /GloobalApi\.geoSearch\(term\)/);
+  // Asked when Search is pressed (the place search's rules forbid asking
+  // on every letter), since update 74 added the route.
+  assert.match(ui, /GloobalApi\.geoSearch\(asked\)/);
 });
 
 test("the Stamps screen draws no scroll bar of its own, which the rule above can't hide", () => {

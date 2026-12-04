@@ -69,21 +69,26 @@ function BazaarMapDetails({ shop, placeName, onClose, onOpen, onPay, onChat, onT
 function BazaarMapPlaceSearch({ onPick, onClose }) {
   const [q, setQ] = useState66("");
   const [rows, setRows] = useState66(null);
+  // Searched when Search (or Enter) is pressed, not on every letter — the
+  // place search's rules forbid searching as somebody types.
+  const [asked, setAsked] = useState66("");
   const term = q.trim();
   useEffect63(() => {
-    if (term.length < 3) { setRows(null); return undefined; }
+    if (asked.length < 3) { setRows(null); return undefined; }
     let live = true;
     setRows(null);
-    const t = setTimeout(async () => { const r = await GloobalApi.geoSearch(term); if (live) setRows(r); }, 600);
-    return () => { live = false; clearTimeout(t); };
-  }, [term]);
+    GloobalApi.geoSearch(asked).then((r) => { if (live) setRows(r); });
+    return () => { live = false; };
+  }, [asked]);
+  const go = () => { if (term.length >= 3) setAsked(term); };
   return <div data-testid="map-place-search" style={{ position: "absolute", inset: 0, zIndex: 7, background: T.bg, padding: "calc(14px + env(safe-area-inset-top, 0px)) 16px 16px", display: "flex", flexDirection: "column", gap: 10 }}>
     <div style={{ display: "flex", alignItems: "center", gap: 10 }}><NavBackButton onClick={onClose} /><b style={{ fontSize: 16, color: T.ink, fontFamily: T.fontDisplay }}>Search another place</b></div>
-    <div style={{ display: "flex", alignItems: "center", gap: 8, background: T.surface, borderRadius: 15, padding: "0 13px", boxShadow: T.shadowCard }}><BmFind size={17} color={T.inkFaint} /><input data-testid="map-place-input" autoFocus value={q} onChange={(e) => setQ(e.target.value.slice(0, 80))} placeholder="Pin code, city or nearby place" style={{ flex: 1, minWidth: 0, border: "none", outline: "none", padding: "13px 0", fontSize: 14.5, fontWeight: 650, background: "transparent", color: T.ink, fontFamily: "inherit" }} /></div>
+    <form onSubmit={(e) => { e.preventDefault(); go(); }} style={{ display: "flex", alignItems: "center", gap: 8, background: T.surface, borderRadius: 15, padding: "0 6px 0 13px", boxShadow: T.shadowCard }}><BmFind size={17} color={T.inkFaint} /><input data-testid="map-place-input" autoFocus enterKeyHint="search" value={q} onChange={(e) => { setQ(e.target.value.slice(0, 80)); if (asked) setAsked(""); }} placeholder="Pin code, city or nearby place" style={{ flex: 1, minWidth: 0, border: "none", outline: "none", padding: "13px 0", fontSize: 14.5, fontWeight: 650, background: "transparent", color: T.ink, fontFamily: "inherit" }} /><button type="submit" data-testid="map-place-go" disabled={term.length < 3} style={{ flexShrink: 0, border: "none", borderRadius: 11, padding: "8px 12px", background: term.length >= 3 ? T.accent : T.line, color: "#fff", fontSize: 12.5, fontWeight: 800, fontFamily: "inherit", cursor: term.length >= 3 ? "pointer" : "default" }}>Search</button></form>
     <div style={{ flex: 1, minHeight: 0, overflowY: "auto" }}>
-      {term.length >= 3 && rows === null ? <div style={{ padding: 12, fontSize: 13, fontWeight: 700, color: T.inkFaint }}>Looking…</div> : null}
+      {asked.length >= 3 && rows === null ? <div style={{ padding: 12, fontSize: 13, fontWeight: 700, color: T.inkFaint }}>Looking…</div> : null}
       {rows && !rows.length ? <div data-testid="map-place-empty" style={{ padding: 12, fontSize: 13, fontWeight: 700, color: T.inkSoft }}>No place found. Try a pin code or the city's name.</div> : null}
       {(rows || []).map((p, i) => <button key={`${p.lat},${p.lng},${i}`} type="button" data-testid="map-place-row" onClick={() => onPick(p)} style={{ width: "100%", display: "block", border: "none", borderTop: i ? `1px solid ${T.line}` : "none", background: "transparent", padding: "11px 4px", textAlign: "left", cursor: "pointer", fontFamily: "inherit" }}><b style={{ display: "block", fontSize: 14, color: T.ink }}>{p.name}</b>{p.detail ? <span style={{ display: "block", fontSize: 12, fontWeight: 600, color: T.inkSoft, marginTop: 2 }}>{p.detail}</span> : null}</button>)}
+      {rows && rows.length ? <div style={{ fontSize: 10, color: T.inkFaint, padding: "6px 4px" }}>Places © OpenStreetMap</div> : null}
     </div>
   </div>;
 }

@@ -15,7 +15,7 @@
 //   Finance and Risk see only what was passed to them.
 
 const crypto = require('crypto');
-const { recentPayments, paymentFor, namesFor } = require('./staffTools');
+const { recentPayments, paymentFor, namesFor, currencyOfAccount } = require('./staffTools');
 
 const OPEN_LIMIT = 3;
 const TEXT_MAX = 1000;
@@ -229,6 +229,7 @@ function createSupport({ User, Transaction, Complaint, SupportConversation, Noti
         country: (u && u.countryIso) || '', since: u && u.createdAt,
         phone: seesMoney ? (u && u.mobileNumber) || '' : maskPhone(u && u.mobileNumber),
         balance: seesMoney && u ? round2(u.balance) : null,
+        currency: await currencyOfAccount(u),
         recentPayments: await recentPayments(User, Transaction, c.userId, 5),
         payment: payment ? { ...payment, complaint: complaint ? { ref: complaint.ref, status: complaint.status } : null } : null,
         hidden: seesMoney ? [] : ['balance', 'full phone number'],

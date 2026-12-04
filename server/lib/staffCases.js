@@ -30,6 +30,7 @@ const TransferCase = require('../models/TransferCase');
 const BankTransfer = require('../models/BankTransfer');
 const RefundRequest = require('../models/RefundRequest');
 const AccountHold = require('../models/AccountHold');
+const { currencyOfAccount } = require('./staffTools');
 const { formatMoneyPair } = require('./notificationText'); // 0224: user-facing send-back notice names the money and GEU
 
 const round2 = (n) => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
@@ -126,12 +127,12 @@ function createStaffCases(deps) {
     const got = t ? receiverGot(t) : null, paid = t ? payerPaid(t) : null;
     const sameMoney = Boolean(got && paid && got.currency === paid.currency);
     const seesMoney = viewerRole !== 'support';
-    const party = (u) => (u ? { symbolId: u.symbolId, name: nameOf(u), balance: seesMoney ? round2(u.balance) : null } : null);
+    const party = async (u) => (u ? { symbolId: u.symbolId, name: nameOf(u), balance: seesMoney ? round2(u.balance) : null, currency: await currencyOfAccount(u) } : null);
     return {
       id: String(c._id), ref: c.ref, status: c.status, reason: REASON_WORDS[c.reason] || c.reason, note: c.note || '',
       createdAt: c.createdAt, escalatedAt: c.escalatedAt,
       payment: t ? { referenceId: t.referenceId, at: t.createdAt, paid, got, status: t.status } : null,
-      reporter: party(reporter), receiver: party(receiver),
+      reporter: await party(reporter), receiver: await party(receiver),
       messages: (c.messages || []).map((m) => ({ who: !m.from ? 'system' : String(m.from) === String(c.reporterId) ? 'payer' : 'payee', text: m.text, at: m.at })),
       holds: holds.map((h) => ({ on: String(h.userId) === String(c.reporterId) ? 'payer' : 'payee', kind: h.kind, words: HOLD_WORDS[h.kind] })),
       refund: {
@@ -298,10 +299,10 @@ function createStaffCases(deps) {
 
     // ── GLOOBAL Bank transfer cases ──
     async function caseView(c, role) {
-      const [u, t] = await Promise.all([User.findById(c.userId, 'fullName symbolId creatorProfile.handle balance').lean(), BankTransfer.findById(c.bankTransferId).lean()]);
+      const [u, t] = await Promise.all([User.findById(c.userId, 'fullName symbolId creatorProfile.handle balance countryIso mobileNumber').lean(), BankTransfer.findById(c.bankTransferId).lean()]);
       return {
         ref: c.ref, status: c.status, reason: CASE_WORDS[c.reason] || c.reason, note: c.note || '', createdAt: c.createdAt,
-        person: u ? { symbolId: u.symbolId, name: nameOf(u), balance: role === 'support' ? null : round2(u.balance) } : null,
+        person: u ? { symbolId: u.symbolId, name: nameOf(u), balance: role === 'support' ? null : round2(u.balance), currency: await currencyOfAccount(u) } : null,
         transfer: t ? { referenceId: t.referenceId, direction: t.direction, method: t.method, amount: round2(t.amount), currency: String(t.currency).toUpperCase(), status: t.status, returnReason: t.returnReason || '', at: t.createdAt, steps: (t.steps || []).map((s) => ({ key: s.key, label: s.label, at: s.at })) } : null,
         messages: (c.messages || []).map((m) => ({ who: m.from === 'you' ? 'person' : 'gloobal', text: m.text, at: m.at })),
       };

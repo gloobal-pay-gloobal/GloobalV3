@@ -269,20 +269,21 @@ function RentFind({ q, type, filters, onCount, onToast }) {
 function RentWhereSearch({ onPick }) {
   const [q, setQ] = useState92("");
   const [rows, setRows] = useState92(null);
+  // Searched when Search (or Enter) is pressed, not as the person types:
+  // the place search's rules forbid searching on every letter.
+  const [asked, setAsked] = useState92("");
   const term = q.trim();
   useEffect89(() => {
-    if (term.length < 3) { setRows(null); return undefined; }
+    if (asked.length < 3) { setRows(null); return undefined; }
     let live = true;
     setRows(null);
-    const t = setTimeout(async () => {
-      const r = await GloobalApi.geoSearch(term);
-      if (live) setRows(r);
-    }, 600);
-    return () => { live = false; clearTimeout(t); };
-  }, [term]);
+    GloobalApi.geoSearch(asked).then((r) => { if (live) setRows(r); });
+    return () => { live = false; };
+  }, [asked]);
+  const go = () => { if (term.length >= 3) setAsked(term); };
   return <div data-testid="rent-where" style={{ marginTop: 8 }}>
-    <input data-testid="rent-where-input" autoFocus value={q} onChange={(e) => setQ(e.target.value.slice(0, 80))} placeholder="Pin code, city or nearby place" style={{ width: "100%", boxSizing: "border-box", border: `1px solid ${T.line}`, borderRadius: 14, padding: "11px 13px", fontSize: 14.5, fontWeight: 700, color: T.ink, background: T.surface, fontFamily: "inherit", outline: "none" }} />
-    {term.length >= 3 ? <div style={{ maxHeight: 176, overflowY: "auto", marginTop: 6 }}>
+    <form onSubmit={(e) => { e.preventDefault(); go(); }} style={{ display: "flex", gap: 6 }}><input data-testid="rent-where-input" autoFocus enterKeyHint="search" value={q} onChange={(e) => { setQ(e.target.value.slice(0, 80)); if (asked) setAsked(""); }} placeholder="Pin code, city or nearby place" style={{ flex: 1, minWidth: 0, boxSizing: "border-box", border: `1px solid ${T.line}`, borderRadius: 14, padding: "11px 13px", fontSize: 14.5, fontWeight: 700, color: T.ink, background: T.surface, fontFamily: "inherit", outline: "none" }} /><button type="submit" data-testid="rent-where-go" disabled={term.length < 3} style={{ flexShrink: 0, border: "none", borderRadius: 14, padding: "0 14px", background: term.length >= 3 ? T.accent : T.line, color: "#fff", fontSize: 13, fontWeight: 800, fontFamily: "inherit", cursor: term.length >= 3 ? "pointer" : "default" }}>Search</button></form>
+    {asked.length >= 3 ? <div style={{ maxHeight: 176, overflowY: "auto", marginTop: 6 }}>
       {rows === null ? <div style={{ padding: 10, fontSize: 12.5, fontWeight: 700, color: T.inkFaint }}>Looking…</div> : null}
       {rows && !rows.length ? <div data-testid="rent-where-empty" style={{ padding: 10, fontSize: 12.5, fontWeight: 700, color: T.inkSoft }}>No place found. Try a pin code or the city's name.</div> : null}
       {(rows || []).map((p, i) => <button key={`${p.lat},${p.lng},${i}`} type="button" data-testid="rent-where-row" onClick={() => onPick(p)} style={{ width: "100%", display: "block", border: "none", borderTop: i ? `1px solid ${T.line}` : "none", background: "transparent", padding: "9px 4px", textAlign: "left", cursor: "pointer", fontFamily: "inherit" }}><b style={{ display: "block", fontSize: 13.5, color: T.ink }}>{p.name}</b>{p.detail ? <span style={{ display: "block", fontSize: 11.5, fontWeight: 600, color: T.inkSoft, marginTop: 1 }}>{p.detail}</span> : null}</button>)}
@@ -354,7 +355,7 @@ var GLOOBAL_HELLOO_SITE = "https://gloobalhelloo.netlify.app";
 // The Helloo chat with a shop or a person, opened right inside GLOOBAL (a
 // shop page's Message, the Bazaar map, a rent listing, a used thing). The
 // very same chat as in Helloo: what is sent here is there, and back.
-function RentChatSheet({ withSymbolId, name, opening, onClose }) {
+function RentChatSheet({ withSymbolId, name, opening, face = "", onClose }) {
   const [chat, setChat] = useState92(null);
   const [msgs, setMsgs] = useState92([]);
   const [text, setText] = useState92(opening || "");
@@ -364,10 +365,21 @@ function RentChatSheet({ withSymbolId, name, opening, onClose }) {
   const [gate, setGate] = useState92(null);
   const [busy, setBusy] = useState92(false);
   const listRef = useRef51(null);
-  const refresh = async (c) => { try { setMsgs(await GloobalApi.hellooMessages(c.id)); } catch (e) { /* keep what is shown */ } };
+  // Each fetch that brings a message from them marks the chat read, so it
+  // stops counting as unread in Helloo and on the app's icon.
+  const lastSeen = useRef51("");
+  const refresh = async (c) => {
+    try {
+      const list = await GloobalApi.hellooMessages(c.id);
+      setMsgs(list);
+      const last = list && list.length ? list[list.length - 1] : null;
+      const lastKey = last ? String(last.id || last._id || last.at || list.length) : "";
+      if (lastKey && lastKey !== lastSeen.current) { lastSeen.current = lastKey; GloobalApi.hellooRead(c.id); }
+    } catch (e) { /* keep what is shown */ }
+  };
   useEffect89(() => {
     let live = true; let poll = null;
-    GloobalApi.hellooOpenChat(withSymbolId).then((c) => { if (!live) return; setChat(c); refresh(c); poll = setInterval(() => refresh(c), 4000); }).catch((e) => { if (live) setErr((e && e.message) || "Couldn't open the chat."); });
+    GloobalApi.hellooOpenChat(withSymbolId, { face }).then((c) => { if (!live) return; setChat(c); refresh(c); poll = setInterval(() => refresh(c), 4000); }).catch((e) => { if (live) setErr((e && e.message) || "Couldn't open the chat."); });
     return () => { live = false; if (poll) clearInterval(poll); };
   }, [withSymbolId]);
   useEffect89(() => { if (listRef.current) listRef.current.scrollTop = listRef.current.scrollHeight; }, [msgs]);

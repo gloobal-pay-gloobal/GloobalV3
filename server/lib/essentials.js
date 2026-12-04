@@ -218,7 +218,13 @@ function createEssentials({
     if (requireStaff) {
       app.get('/api/admin/essentials/pools', lookupLimit, requireStaff(['admin', 'finance'], 'view.essentials_pools'), async (req, res) => {
         try {
-          const rows = await Promise.all(Object.entries(ESSENTIALS_LOCAL_BY_ISO).map(async ([iso, row]) => Object.assign({ daily: row.daily, status: row.status }, await poolOf(iso))));
+          // `state` is the same open / low / empty the app tells people, so
+          // Admin's "low" cannot disagree with it (Admin used 30 days, the
+          // server 50 draws — audit, 3 Dec 2026).
+          const rows = await Promise.all(Object.entries(ESSENTIALS_LOCAL_BY_ISO).map(async ([iso, row]) => {
+            const pool = await poolOf(iso);
+            return Object.assign({ daily: row.daily, status: row.status }, pool, { state: poolState(pool, row.daily), lowBelowDraws: POOL_LOW_DRAWS });
+          }));
           return res.json({ success: true, tableVersion: ESSENTIALS_TABLE_VERSION, pools: rows });
         } catch (error) { console.error('Essentials pools error:', error); return res.status(500).json({ success: false, message: 'Could not load the pools.' }); }
       });

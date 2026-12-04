@@ -95,3 +95,38 @@ test("fingerprint / Face ID off: the row says so and offers nothing to remove", 
     await context.close();
   }
 });
+
+test("other phones and browsers: Sign out asks once, then signs them out and keeps this phone in", async () => {
+  const opened = await openPage({ account: A, deviceScaleFactor: SHOT ? 2 : 1 });
+  const { context, page } = opened;
+  const calls = [];
+  await context.route(`${API_ORIGIN}/api/sessions/**`, async (route) => {
+    calls.push({ path: new URL(route.request().url()).pathname, body: route.request().postDataJSON() });
+    return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ success: true, token: "fresh-token-for-this-phone", message: "Signed out of every other phone and browser." }) });
+  });
+  try {
+    await login(page, A);
+    await page.getByRole("button", { name: "Profile", exact: true }).click({ force: true });
+    await page.getByRole("button", { name: "Security", exact: true }).click({ force: true });
+    const row = page.getByTestId("security-signout-others");
+    await row.waitFor({ timeout: 15000 });
+    if (SHOT) await row.screenshot({ path: `${SHOT}/signout-row.png` });
+    await tap(page.getByTestId("security-signout-others-open"));
+    await page.getByTestId("security-signout-confirm").waitFor({ timeout: 5000 });
+    assert.match(await row.innerText(), /except this phone/);
+    if (SHOT) await row.screenshot({ path: `${SHOT}/signout-ask.png` });
+    assert.equal(calls.length, 0, "nothing happens until it is confirmed");
+    await tap(page.getByTestId("security-signout-confirm"));
+    await page.getByTestId("security-signout-note").waitFor({ timeout: 10000 });
+    assert.match(await page.getByTestId("security-signout-note").innerText(), /Helloo too/);
+    if (SHOT) await row.screenshot({ path: `${SHOT}/signout-done.png` });
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].path, "/api/sessions/sign-out-others");
+    assert.equal(calls[0].body.symbolId, A.symbolId);
+    // This phone keeps going on the fresh token.
+    const kept = await page.evaluate(() => { try { return localStorage.getItem("gloobal.session.v1") || ""; } catch (e) { return ""; } });
+    assert.match(kept, /fresh-token-for-this-phone/);
+  } finally {
+    await context.close();
+  }
+});

@@ -4223,7 +4223,7 @@ function DashboardScreen({ dialCountry, onLogout, onOpenSend, onPayCreator, onPa
         const found = await GloobalApi.resolveCreatorHandle(shop.handle || "");
         if (found) { setPayUses(recordPayUse(myGloobalId, found.symbolId)); setOpenCreatorPay(Boolean(intent && intent.pay)); setOpenCreator(found); } else showToast2("Could not open that shop just now.");
       }}
-    />{usedChat && typeof RentChatSheet === "function" ? <RentChatSheet withSymbolId={usedChat.id} name={usedChat.name} opening={usedChat.opening} onClose={() => setUsedChat(null)} /> : null}{
+    />{usedChat && typeof RentChatSheet === "function" ? <RentChatSheet withSymbolId={usedChat.id} name={usedChat.name} opening={usedChat.opening} face="self" onClose={() => setUsedChat(null)} /> : null}{
       /* ── ONLINE BRANDS ─────────────────────────────────────────────────
          The fixed list of big brands. Shown when a typed name matches one;
          otherwise folded into one line at the end, so it is reachable
@@ -5251,7 +5251,7 @@ function DashboardScreen({ dialCountry, onLogout, onOpenSend, onPayCreator, onPa
       onClick={() => choosePaymentCheck(key)}
       style={{ width: "100%", display: "flex", alignItems: "center", gap: 12, textAlign: "left", padding: "10px 12px", marginTop: 6, borderRadius: 14, border: `1.5px solid ${on ? T.accent : T.line}`, background: on ? T.accentSoft : T.surface, cursor: "pointer", fontFamily: "inherit" }}
     ><span style={{ width: 18, height: 18, borderRadius: "50%", border: `2px solid ${on ? T.accent : T.inkFaint}`, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>{on && <span style={{ width: 8, height: 8, borderRadius: "50%", background: T.accent }} />}</span><span><span style={{ display: "block", fontSize: 13, fontWeight: 800, color: T.ink }}>{title}</span><span style={{ display: "block", fontSize: 11.5, fontWeight: 600, color: T.inkSoft, marginTop: 1 }}>{sub}</span></span></button>;
-  })}<div style={{ fontSize: 11, fontWeight: 600, color: T.inkFaint, marginTop: 10, lineHeight: 1.45 }}>₹1 lakh or more always needs your PIN and a face check. Money to an outside bank always needs your PIN.</div></div><GloobalPasskeyRow symbolId={currentSymbolId || myGloobalId} onRemoved={(r) => { if (paymentCheckNow === "device" && onUpdateSecuritySettings) onUpdateSecuritySettings({ paymentCheck: "pin" }); showToast2("Fingerprint / Face ID removed"); }} /><button
+  })}<div style={{ fontSize: 11, fontWeight: 600, color: T.inkFaint, marginTop: 10, lineHeight: 1.45 }}>₹1 lakh or more always needs your PIN and a face check. Money to an outside bank always needs your PIN.</div></div><GloobalPasskeyRow symbolId={currentSymbolId || myGloobalId} onRemoved={(r) => { if (paymentCheckNow === "device" && onUpdateSecuritySettings) onUpdateSecuritySettings({ paymentCheck: "pin" }); showToast2("Fingerprint / Face ID removed"); }} /><GloobalSignOutOthersRow symbolId={currentSymbolId || myGloobalId} /><button
     onClick={() => setShowChangePin(true)}
     className="v2-row"
     style={{ width: "100%", display: "flex", alignItems: "center", justifyContent: "space-between", padding: "15px 18px", border: "none", borderTop: `1px solid ${T.line}`, background: "none", cursor: "pointer", textAlign: "left" }}

@@ -5442,6 +5442,35 @@ app.get('/api/geo/reverse', lookupLimit, requireAuth, async (req, res) => {
   return res.json({ success: true, parts });
 });
 
+// GET /api/geo/search?q=..&lang=hi — a pin code, city or place by name, as
+// up to five points: [{ name, detail, lat, lng }]. The app has called this
+// since the maps were built, and it did not exist, so every search found
+// nothing (audit C3, 3 Dec 2026). It asks OpenStreetMap's Nominatim, as
+// /api/geo/reverse does, through the same one-request-a-second queue and
+// cache. Nominatim's rules forbid searching as somebody types, so the app
+// asks only when the person presses Search.
+app.get('/api/geo/search', lookupLimit, requireAuth, async (req, res) => {
+  const q = String(req.query.q || '').replace(/\s+/g, ' ').trim().slice(0, 80);
+  if (q.length < 3) return res.status(400).json({ success: false, code: 'too_short', message: 'Type at least three letters or a pin code.' });
+  const lang = /^[a-z]{2}$/.test(String(req.query.lang || '')) ? String(req.query.lang) : 'en';
+  const key = `search:${q.toLowerCase()}:${lang}`;
+  let places = geoCacheGet(key);
+  if (!places) {
+    const data = await geoFetchJson(`https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1&limit=5&q=${encodeURIComponent(q)}&accept-language=${lang}`);
+    if (!Array.isArray(data)) {
+      return res.status(502).json({ success: false, code: 'geo_unavailable', message: 'Could not search places right now. Try again in a moment.' });
+    }
+    places = data.map((row) => {
+      const parts = geoPartsFromNominatim(row.address);
+      const name = String(row.name || parts.area || parts.city || (row.display_name || '').split(',')[0] || '').trim().slice(0, 80);
+      const detail = [parts.city, parts.state, parts.pin].filter((v, i, all) => v && v !== name && all.indexOf(v) === i).join(', ').slice(0, 120);
+      return { name, detail, lat: Number(row.lat), lng: Number(row.lon) };
+    }).filter((p) => p.name && Number.isFinite(p.lat) && Number.isFinite(p.lng));
+    geoCacheSet(key, places);
+  }
+  return res.json({ success: true, places });
+});
+
 // GET /api/geo/pin/301001 — an Indian PIN, as its city, state and areas.
 app.get('/api/geo/pin/:pin', lookupLimit, requireAuth, async (req, res) => {
   const pin = String(req.params.pin || '').trim();
@@ -7451,6 +7480,24 @@ app.post('/api/passkey/status', lookupLimit, requireAuth, requireSelf('symbolId'
     return res.status(500).json({
       message: 'Could not check device authentication status.'
     });
+  }
+});
+
+// POST /api/sessions/sign-out-others { symbolId } — every other phone or
+// browser signed in to this account is signed out; this one is handed a
+// fresh token and stays in (audit C6, 3 Dec 2026). Signing out used to only
+// clear the phone it was done on, and a session stayed good for up to seven
+// days anywhere else, Helloo included. Same stamp a PIN change uses.
+app.post('/api/sessions/sign-out-others', credentialLimit, requireAuth, requireSelf('symbolId'), async (req, res) => {
+  try {
+    const user = await User.findById(req.authUser._id);
+    if (!user) return res.status(404).json({ success: false, message: 'Secure ID not found.' });
+    await User.updateOne({ _id: user._id }, { $set: { credentialsInvalidatedAt: new Date() } });
+    recordAudit({ userId: user._id, action: 'sessions.sign_out_others', status: 'success', message: 'Signed out of other devices', req, metadata: { symbolId: user.symbolId } });
+    return res.status(200).json({ success: true, token: issueAuthToken(user), message: 'Signed out of every other phone and browser.' });
+  } catch (error) {
+    console.error('Sign out others error:', error);
+    return res.status(500).json({ success: false, message: 'Could not sign out other devices right now.' });
   }
 });
 

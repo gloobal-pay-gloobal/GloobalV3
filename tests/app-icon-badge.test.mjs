@@ -46,8 +46,11 @@ test('who counts what: Helloo its unread messages and unseen missed calls, GLOOB
   const server = read('server/server.js');
   assert.match(server, /pushService\.setBadgeCounter\(async \(userId, app\) => \{\n  if \(app === 'staff'\) return undefined;\n  if \(app === 'helloo'\) return \(await helloo\.badgeFor\(userId\)\)\.total;\n  return Notification\.countDocuments\(\{ userId, readAt: null \}\);/);
   const helloo = read('server/lib/helloo.js');
-  assert.match(helloo, /const open = all\.filter\(\(c\) => \{ const st = stateOf\(c, userId\); return !st\.private &&/, 'a private chat makes no sign');
-  assert.match(helloo, /HellooCall\.find\(\{ calleeId: userId, status: \{ \$in: \['missed', 'cancelled'\] \}, createdAt: \{ \$gt: since \} \}\)/, 'a call they declined themselves is one they saw');
+  // Since update 74 every side of the person counts (personal and each shop
+  // they run), so the same rules run per side (`id`).
+  assert.match(helloo, /const open = all\.filter\(\(c\) => \{ const st = stateOf\(c, id\); return !st\.private &&/, 'a private chat makes no sign');
+  assert.match(helloo, /HellooCall\.find\(\{ calleeId: \{ \$in: ids \}, status: \{ \$in: \['missed', 'cancelled'\] \}, createdAt: \{ \$gt: since \} \}\)/, 'a call they declined themselves is one they saw');
+  assert.match(helloo, /const shops = await User\.find\(\{ shopOwnerId: userId \}\)/, 'every shop the person runs counts too');
   assert.match(helloo, /app\.post\('\/api\/helloo\/calls\/seen', hellooWrite, requireAuth/);
   assert.ok(helloo.indexOf("app.post('/api/helloo/calls/seen'") < helloo.indexOf("app.post('/api/helloo/calls/:id/:action'"), '"seen" is matched before the call actions');
   assert.match(read('server/models/HellooPresence.js'), /callsSeenAt: \{ type: Date, default: null \}/);

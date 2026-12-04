@@ -485,6 +485,14 @@ var GloobalApi = {
     return gloobalApiClient.post("/api/passkey/status", { symbolId });
   },
 
+  // POST /api/sessions/sign-out-others → every other session of this account
+  // ends; this device keeps going on the fresh token handed back.
+  async signOutOthers(symbolId) {
+    const result = await gloobalApiClient.post("/api/sessions/sign-out-others", { symbolId });
+    if (result && result.token) gloobalAuthTokenSave(result.token);
+    return result;
+  },
+
   // POST /api/passkey/remove → { success, removed, hasPasskey, paymentCheck }
   // Takes fingerprint / Face ID off the account; needs the PIN typed now.
   async passkeyRemove(symbolId, pin) {
@@ -1870,7 +1878,15 @@ var GloobalApi = {
     return result && result.listing;
   },
   // A chat with the owner (Helloo), text only, read and sent from Rent.
-  async hellooOpenChat(withId) { const r = await gloobalApiClient.post("/api/helloo/chats", { with: withId }); return r && r.chat; },
+  // GLOOBAL is the person's own app, so the chat is on their personal side
+  // (as=self) even when they also run a shop. `face: "self"` opens the other
+  // person rather than their shop — for a used thing or a need, as Helloo
+  // does; without it a shop owner's shop is opened (a shop page, the map).
+  // Before this a shop owner using GLOOBAL spoke as their shop, and the same
+  // used thing opened two different chats in the two apps (audit C2).
+  async hellooOpenChat(withId, { face = "" } = {}) { const r = await gloobalApiClient.post("/api/helloo/chats?as=self", face === "self" ? { with: withId, face: "self" } : { with: withId }); return r && r.chat; },
+  // Read in GLOOBAL counts as read in Helloo and on the icon (audit C9).
+  async hellooRead(chatId) { try { await gloobalApiClient.post(`/api/helloo/chats/${encodeURIComponent(chatId)}/read?as=self`, {}); } catch (e) { /* a missed read mark costs nothing */ } },
   async hellooMessages(chatId) { const r = await gloobalApiClient.get(`/api/helloo/chats/${encodeURIComponent(chatId)}/messages?limit=50`); return (r && r.messages) || []; },
   // Someone who hasn't saved you: a message request instead (Helloo's Requests).
   async hellooAsk(toAccountId, text) { const r = await gloobalApiClient.post("/api/helloo/asks", { to: toAccountId, kind: "message", text }); return r && r.ask; },

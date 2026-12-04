@@ -92,6 +92,7 @@ function detailOf(body) {
 const NOT_WHILE_HELPING = [
   /^\/api\/pin\/(?!verify$)/,
   /^\/api\/passkey\/(register|remove)/,
+  /^\/api\/sessions\//,
   /^\/api\/payment-check\/device/,
   /^\/api\/face\/(enroll|payment-approval)/,
   /^\/api\/bank\/(draft|id|open|selfie)/,

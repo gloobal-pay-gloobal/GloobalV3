@@ -49,6 +49,17 @@ async function recentPayments(User, Transaction, userId, limit) {
   return pays.map((t) => paymentFor(t, userId, names));
 }
 
+// The currency an account's balance is kept in — its own country's, read
+// the way the rest of GLOOBAL reads it (the phone number wins over a stored
+// default). Admin used to label every balance as rupees, so a US account's
+// $50 showed as ₹50 (audit C5, 3 Dec 2026). null when it cannot be told.
+const { accountCountryIso: staffAccountCountryIso } = require('./accountCountry');
+const { localCurrencyFor: staffLocalCurrencyFor } = require('./countryCurrency');
+async function currencyOfAccount(u) {
+  if (!u) return null;
+  try { return (await staffLocalCurrencyFor(staffAccountCountryIso(u))) || null; } catch (e) { return null; }
+}
+
 function createStaffTools({ User, Transaction, BankTransfer, Complaint, SupportConversation, PushSubscription, pushService, staff, lookupLimit, writeLimit }) {
   function mount(app) {
     // ── 1. alerts on this device ──
@@ -129,6 +140,7 @@ function createStaffTools({ User, Transaction, BankTransfer, Complaint, SupportC
             country: u.countryIso || '', since: u.createdAt,
             phone: seesMoney ? u.mobileNumber || '' : maskPhone(u.mobileNumber),
             balance: seesMoney ? round2(u.balance) : null,
+            currency: await currencyOfAccount(u),
             hidden: seesMoney ? [] : ['balance', 'full phone number'],
             owner: owner ? { name: owner.fullName, symbolId: owner.symbolId } : null,
             referredBy: referrer ? { name: referrer.fullName, symbolId: referrer.symbolId } : null,
@@ -149,4 +161,4 @@ function createStaffTools({ User, Transaction, BankTransfer, Complaint, SupportC
   return { mount };
 }
 
-module.exports = { createStaffTools, recentPayments, paymentFor, namesFor };
+module.exports = { createStaffTools, recentPayments, paymentFor, namesFor, currencyOfAccount };

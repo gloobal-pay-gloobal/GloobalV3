@@ -156,7 +156,9 @@ describe("two generations of seed, told apart by what happened", () => {
   });
 
   test("performTransfer's own seed is marked held", () => {
-    const planting = slice(server, "plantedSeed = await AssetSeed.create({", "});");
+    // Built in one place (seedFieldsFor) since update 73, which plants it
+    // inside the payment's own transaction (audit F7).
+    const planting = slice(server, "const seedFieldsFor = (transactionId) => ({", "});");
     assert.match(planting, /principalHeld: true,/);
   });
 

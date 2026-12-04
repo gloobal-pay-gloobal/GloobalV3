@@ -30,6 +30,14 @@ const AssetSettlement = require('./models/AssetSettlement');
 // `settledAt: null` matches both an explicit null and a seed written before
 // the field existed.
 const OPEN_SEED = { settledAt: null };
+// Seeds that may be paid out in `currency`. A seed is held in custody in the
+// currency it was planted in, so it is released only in that currency: an
+// account whose country (and so currency) changed after planting could
+// otherwise take INR seeds out of USD custody — other people's money — or
+// sum two currencies as one number (audit F6, 3 Dec 2026). Seeds in another
+// currency stay open, untouched, and the answer says how many. A very old
+// seed with no currency recorded is read as the holder's own, as before.
+const seedsPayableIn = (currency) => ({ $or: [{ currency }, { currency: { $exists: false } }, { currency: null }] });
 // Where a Creator Share waits between being earned and being claimed, and
 // the account lib/disbursement.js pays Gloobal's own money out of. Two
 // purposes, one model — see its header for why holding a user's money and
@@ -9467,7 +9475,7 @@ app.post('/api/assets/claim-interest', writeLimit, requireAuth, requireSelf('sym
         // THAT payment's share: the request names the payment, and only the
         // seed planted for it — on this user's own payment — is taken. With
         // no payment named, every open seed is claimed, as before.
-        const seedFilter = { userId: user._id, ...OPEN_SEED };
+        const seedFilter = { userId: user._id, ...OPEN_SEED, ...seedsPayableIn(claimCurrency) };
         if (onlyPaymentId) seedFilter.transactionId = onlyPaymentId;
         const rawSeeds = await AssetSeed.find(seedFilter).session(session);
         // Kept apart all the way through, because they are funded by two
@@ -9589,6 +9597,10 @@ app.post('/api/assets/claim-interest', writeLimit, requireAuth, requireSelf('sym
       return res.status(409).json({ code: 'paylater_in_use', message: 'Repay what you are using in PayLater first, then claim.' });
     }
 
+    // Seeds planted in another currency are left as they are (seedsPayableIn);
+    // the answer counts them so the screen can say why they did not move.
+    const heldInOtherCurrencies = await AssetSeed.countDocuments({ userId: user._id, ...OPEN_SEED, currency: { $exists: true, $nin: [claimCurrency, null] } });
+
     if (payout.claimed <= 0) {
       return res.status(200).json({
         claimed: 0,
@@ -9597,6 +9609,7 @@ app.post('/api/assets/claim-interest', writeLimit, requireAuth, requireSelf('sym
         newBalance: toMinorUnit(Number(user.balance) || 0, claimCurrency),
         currency: claimCurrency,
         seedIds: [],
+        heldInOtherCurrencies,
       });
     }
 
@@ -9613,6 +9626,7 @@ app.post('/api/assets/claim-interest', writeLimit, requireAuth, requireSelf('sym
       newBalance: payout.balanceAfter,
       currency: claimCurrency,
       seedIds: payout.claimedSeedIds,
+      heldInOtherCurrencies,
     });
   } catch (error) {
     // A custody account short of what a seed says it is holding is not a
@@ -9941,7 +9955,7 @@ app.post('/api/assets/settle', writeLimit, requireAuth, requireSelf('symbolId'),
         // Checked again inside the write, so a use that lands between the
         // check above and here cannot have its seeds released from under it.
         if ((await paylater.inUseFor(user._id, null, session)) > 0) return { paylaterInUse: true };
-        const rawSeeds = await AssetSeed.find({ userId: user._id, ...OPEN_SEED }).session(session);
+        const rawSeeds = await AssetSeed.find({ userId: user._id, ...OPEN_SEED, ...seedsPayableIn(currency) }).session(session);
         if (rawSeeds.length === 0) return { empty: true };
 
         const now = new Date();
@@ -12242,7 +12256,19 @@ app.post('/api/transactions/send', writeLimit, requireAuth, requireSelf('senderS
 
         await LedgerEntry.create(ledgerRows, session ? { session, ordered: true } : {});
 
-        return { transaction, senderBalanceAfter, receiverBalanceAfter, settlement };
+        // The seed that claims the share just put in custody is planted in
+        // the SAME transaction (audit F7, 3 Dec 2026). It used to be planted
+        // after the commit, as a separate best-effort write: a crash or a
+        // failed insert in between left the share in custody with no seed
+        // to claim it, and nothing on the server ever looked for it. Now
+        // both land together or neither does. Without transactions (the
+        // non-atomic fallback) it is still planted after, as before.
+        let seed = null;
+        if (session && cashbackHeldInCustody > 0) {
+          [seed] = await AssetSeed.create([seedFieldsFor(transaction._id)], { session });
+        }
+
+        return { transaction, senderBalanceAfter, receiverBalanceAfter, settlement, seed };
       } catch (moveError) {
         // Inside a transaction the abort undoes all of the above, so
         // compensating by hand would double-refund. This branch is only for a
@@ -12304,6 +12330,41 @@ app.post('/api/transactions/send', writeLimit, requireAuth, requireSelf('senderS
         throw moveError;
       }
     };
+
+    // What the sender's My Assets seed for this payment says. Built in one
+    // place because it is planted in one of two places: inside
+    // performTransfer's transaction, or after it (see plantedSeed below).
+    // Defined here, after performTransfer and before it is run.
+    const seedFieldsFor = (transactionId) => ({
+      userId: sender._id,
+      symbolId: sender.symbolId,
+      business: String(req.body?.business || req.body?.payeeName || receiver.fullName || cleanNote || 'Payment').trim().slice(0, 80),
+      category: String(req.body?.category || 'General').trim().slice(0, 40),
+      // This seed belongs to the sender and its whole purpose is
+      // tracking bonus interest on real balance already sitting in
+      // their account (see computeSeed) — so it has to be denominated
+      // in the sender's own currency, the same one cashbackCredit was
+      // actually credited in, not the receiver-currency face values.
+      amountPaid: debitAmount,
+      cashbackRate: payeeCashbackRate,
+      cashback: cashbackCredit,
+      currency: senderCurrency,
+      // THE PRINCIPAL IS HELD, AND THIS SEED IS WHAT ENTITLES THEM TO
+      // IT. performTransfer put cashbackCredit into the custody account
+      // for this currency rather than into the sender's balance; this
+      // flag is the claim on it.
+      //
+      // Every seed planted before this existed has no such field, reads
+      // as false, and is correctly understood as "already credited to
+      // balance, nothing here to claim" — see the model's header on why
+      // there is no backfill and must not be one.
+      principalHeld: true,
+      // Audit fix: links this seed back to the payment that earned it
+      // (see AssetSeed.js's transactionId comment and the schema's
+      // unique partial index — this also guarantees performTransfer
+      // itself can never double-plant for the same completedTransaction).
+      transactionId,
+    });
 
     let transferred;
 
@@ -12575,40 +12636,11 @@ app.post('/api/transactions/send', writeLimit, requireAuth, requireSelf('senderS
     // simply a payee who never set a rate, so it stays at 0 and plants
     // nothing. Best-effort — a seed failure must never fail an
     // already-successful transaction.
-    let plantedSeed = null;
+    let plantedSeed = transferred.seed || null;
 
-    if (Number.isFinite(payeeCashbackRate) && payeeCashbackRate > 0) {
+    if (!plantedSeed && Number.isFinite(payeeCashbackRate) && payeeCashbackRate > 0) {
       try {
-        plantedSeed = await AssetSeed.create({
-          userId: sender._id,
-          symbolId: sender.symbolId,
-          business: String(req.body?.business || req.body?.payeeName || receiver.fullName || cleanNote || 'Payment').trim().slice(0, 80),
-          category: String(req.body?.category || 'General').trim().slice(0, 40),
-          // This seed belongs to the sender and its whole purpose is
-          // tracking bonus interest on real balance already sitting in
-          // their account (see computeSeed) — so it has to be denominated
-          // in the sender's own currency, the same one cashbackCredit was
-          // actually credited in, not the receiver-currency face values.
-          amountPaid: debitAmount,
-          cashbackRate: payeeCashbackRate,
-          cashback: cashbackCredit,
-          currency: senderCurrency,
-          // THE PRINCIPAL IS HELD, AND THIS SEED IS WHAT ENTITLES THEM TO
-          // IT. performTransfer put cashbackCredit into the custody account
-          // for this currency rather than into the sender's balance; this
-          // flag is the claim on it.
-          //
-          // Every seed planted before this existed has no such field, reads
-          // as false, and is correctly understood as "already credited to
-          // balance, nothing here to claim" — see the model's header on why
-          // there is no backfill and must not be one.
-          principalHeld: true,
-          // Audit fix: links this seed back to the payment that earned it
-          // (see AssetSeed.js's transactionId comment and the schema's
-          // unique partial index — this also guarantees performTransfer
-          // itself can never double-plant for the same completedTransaction).
-          transactionId: completedTransaction._id,
-        });
+        plantedSeed = await AssetSeed.create(seedFieldsFor(completedTransaction._id));
       } catch (seedError) {
         console.error('Seed planting error (non-fatal):', seedError);
       }

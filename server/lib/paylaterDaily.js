@@ -163,7 +163,17 @@ function createPaylaterDaily({
       const fresh = await User.findById(user._id).session(session);
       const factor = Math.min(math.MAX_FACTOR, Math.max(1, Number(fresh.paylaterFactor) || 1));
       const [principal, growth, inUse] = await Promise.all([heldPrincipal(fresh._id, currency, session), growthUnclaimed(fresh._id, currency, session), inUseFor(fresh._id, currency, session)]);
-      const available = math.availableFor(principal + growth.unclaimed, inUse, factor, dec(currency));
+      let available = math.availableFor(principal + growth.unclaimed, inUse, factor, dec(currency));
+      // Above the person's own seeds, only what custody can spare after every
+      // other holder's claim (math.availableWithinCustody, audit F5).
+      const ownFree = Math.max(0, principal + growth.unclaimed - inUse);
+      if (available > ownFree + 1e-9) {
+        const [custody, othersClaimable] = await Promise.all([
+          PlatformAccount.custodyFor(currency, session),
+          claimableByOthers(currency, fresh._id, session),
+        ]);
+        available = math.availableWithinCustody({ available, ownFree, custody: Number(custody && custody.balance) || 0, othersClaimable }, dec(currency));
+      }
       let taking = amount;
       if (amount > available + 1e-9) {
         if (!upTo) throw new PayLaterError('over_limit', `You can use up to ${available.toFixed(dec(currency))} right now.`);
@@ -332,6 +342,28 @@ function createPaylaterDaily({
     for (const [id, total] of by) { const u = using.get(id) || 0; inUse += u; const held = Math.max(0, total - u); if (held > 0) holders.push({ id, held }); }
     return { holders, inUse };
   }
+  // What everybody except `selfId` could claim right now in this currency:
+  // seeds and unclaimed growth of every person with nothing in use (a person
+  // with something in use cannot claim until it is paid back).
+  async function claimableByOthers(currency, selfId, session = null) {
+    const [seeds, growth, uses] = await Promise.all([
+      withSession(AssetSeed.aggregate([
+        { $match: { settledAt: null, principalHeld: true, currency } },
+        { $group: { _id: '$userId', t: { $sum: { $subtract: ['$cashback', { $ifNull: ['$principalClaimed', 0] }] } } } },
+      ]), session),
+      withSession(SeedGrowth.aggregate([{ $match: { currency } }, { $group: { _id: '$userId', t: { $sum: { $subtract: ['$amount', { $ifNull: ['$claimed', 0] }] } } } }]), session),
+      withSession(PayLaterUse.aggregate([{ $match: { currency, closedAt: null } }, { $group: { _id: '$userId' } }]), session),
+    ]);
+    const borrowing = new Set(uses.map((r) => String(r._id)));
+    let total = 0;
+    for (const r of [...seeds, ...growth]) {
+      const id = String(r._id);
+      if (id === String(selfId) || borrowing.has(id)) continue;
+      total += Math.max(0, Number(r.t) || 0);
+    }
+    return total;
+  }
+
   async function closeDays(currency, now = new Date()) {
     const today = math.dayKey(now);
     const open = await PayLaterDay.find({ currency, closedAt: null, day: { $lt: today } }).sort({ day: 1 }).limit(40).lean();
@@ -452,7 +484,7 @@ function createPaylaterDaily({
     });
   }
 
-  return { mount, summary, milestoneOf, refreshFactor, use, useForPayment, returnUse, linkUseToPayment, repay, claimGrowth, closeDays, pool, inUseFor, heldPrincipal, PayLaterError };
+  return { mount, summary, milestoneOf, refreshFactor, take, use, useForPayment, returnUse, linkUseToPayment, repay, claimGrowth, closeDays, pool, inUseFor, heldPrincipal, PayLaterError };
 }
 
 module.exports = { createPaylaterDaily, PayLaterError };

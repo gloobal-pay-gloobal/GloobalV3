@@ -177,7 +177,29 @@ function milestoneFactor({ timings = [], hoomanKept = false } = {}) {
   return { factor: 1, level: 0, next: MILESTONES[MILESTONES.length - 1], needsHooman: false };
 }
 
+// ── Above 100% only from what nobody else can claim (audit F5) ──────────
+// A limit above the person's own seeds (105%, 110%…) is drawn from the pool
+// in custody, which also holds every other person's seeds. Those people may
+// claim theirs at any moment, so the part above the person's own is allowed
+// only out of what custody can spare after paying all of them in full:
+//
+//   ownFree        the person's own seeds not already in use — always theirs
+//   custody        what the custody account holds now
+//   othersClaimed  what everybody else could claim right now (their seeds
+//                  and growth; people with something in use cannot claim)
+//
+//   most they may take = ownFree + max(0, custody − ownFree − othersClaimed)
+//
+// so after the draw custody still covers every other claim. Never more than
+// the limit the milestone gives (`available`).
+function availableWithinCustody({ available, ownFree, custody, othersClaimable }, decimals = 2) {
+  const own = Math.max(0, Number(ownFree) || 0);
+  const spare = Math.max(0, (Number(custody) || 0) - own - Math.max(0, Number(othersClaimable) || 0));
+  return toMinor(Math.max(0, Math.min(Number(available) || 0, own + spare)), decimals);
+}
+
 module.exports = {
+  availableWithinCustody,
   DAY_MS, USE_RATE_PER_DAY, TERM_DAYS, SPLIT, MAX_FACTOR,
   toMinor, decimalsOf, daysInUse, daysToCharge, paidThroughAfter, useFee, limitFor, availableFor, applyRepayment,
   splitCollected, shareAmongHolders, repaymentTiming, usedShare, dayKey,

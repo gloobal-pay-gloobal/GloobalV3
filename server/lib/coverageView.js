@@ -206,12 +206,28 @@ function paymentSize(cur) {
 //          + bank "add money" credited (test mode)
 //          − bank "send to bank" that left and was not returned
 //          + a gap set aside on a date, explained (BooksBaseline, 0214)
+//          − what GLOOBAL kept in its own account (gloobalKept, below)
 //   does   = Σ account balances + Σ pool balances + Creator Share custody
+//          + PayLater fees held for the partner bank (feesHeld)
+//
+// Three things the check used to miss, each of which showed money "missing"
+// or "extra" that was never lost (audit F4, 3 Dec 2026):
+//   - A PayLater repayment sends part of the fee to the partner bank's
+//     account and part to GLOOBAL's own. Neither was counted, so every fee
+//     paid looked like money gone. The bank's part is now counted as here
+//     (feesHeld); GLOOBAL's part is money that left people for GLOOBAL, so it
+//     comes off "should be here" (gloobalKept).
+//   - When GLOOBAL pays a cost, the payee's Creator Share goes from GLOOBAL's
+//     account into custody. Custody was counted, the other side was not, so
+//     it looked extra. gloobalKept is GLOOBAL's account's net — what it took
+//     in minus what it gave back — so both sides now meet.
+//   - An account a helper sets up for someone (care) opens at 0, not 10,000,
+//     but was expected at 10,000. It is now expected at what it opened with.
 //
 // All of it is test money until a bank partner is connected, and the check
 // says so; the arithmetic is the same either way.
 async function computeBooks({ now = new Date(), withBaseline = true } = {}) {
-  const users = await User.find({}, 'balance countryIso mobileNumber shopOwnerId').lean();
+  const users = await User.find({}, 'balance countryIso mobileNumber shopOwnerId care.managed').lean();
   const isoCurrency = new Map();
   const currencyOf = async (u) => {
     const iso = accountCountryIso(u);
@@ -221,8 +237,8 @@ async function computeBooks({ now = new Date(), withBaseline = true } = {}) {
   const rows = {};
   const row = (c) => rows[c] || (rows[c] = {
     currency: c,
-    should: { opening: 0, pools: 0, payouts: 0, poolFunding: 0, bankIn: 0, bankOut: 0, legacy: 0 },
-    does: { balances: 0, pools: 0, custody: 0 },
+    should: { opening: 0, pools: 0, payouts: 0, poolFunding: 0, bankIn: 0, bankOut: 0, legacy: 0, gloobalKept: 0 },
+    does: { balances: 0, pools: 0, custody: 0, feesHeld: 0 },
     accounts: 0,
   });
   const opening = User.schema.path('balance').defaultValue;
@@ -236,8 +252,11 @@ async function computeBooks({ now = new Date(), withBaseline = true } = {}) {
       continue;
     }
     r.accounts += 1;
-    r.should.opening += OPENING;
-    r.does.balances += Number.isFinite(Number(u.balance)) ? Number(u.balance) : OPENING;
+    // Someone a helper looks after (lib/care.js) is opened with 0, not the
+    // 10,000 every other account gets, so 0 is what should be there.
+    const opensWith = u.care && u.care.managed ? 0 : OPENING;
+    r.should.opening += opensWith;
+    r.does.balances += Number.isFinite(Number(u.balance)) ? Number(u.balance) : opensWith;
   }
   const seed = CountryCurrencyPool.DEFAULT_POOL_SEED_BALANCE || 5000000;
   // A pool's opening float counts only if the pool was actually OPENED.
@@ -266,7 +285,16 @@ async function computeBooks({ now = new Date(), withBaseline = true } = {}) {
     if (g._id.d === 'in' && g._id.s === 'credited') row(g._id.c).should.bankIn += g.t;
     if (g._id.d === 'out' && (g._id.s === 'processing' || g._id.s === 'credited')) row(g._id.c).should.bankOut += g.t;
   }
-  for (const a of await PlatformAccount.find({ purpose: 'custody' }, 'currency balance').lean()) row(String(a.currency || '').toUpperCase()).does.custody += Number(a.balance) || 0;
+  for (const a of await PlatformAccount.find({}, 'purpose currency balance disbursedTotal').lean()) {
+    const r = row(String(a.currency || '').toUpperCase());
+    if (a.purpose === 'custody') r.does.custody += Number(a.balance) || 0;
+    else if (a.purpose === 'paylater_bank') r.does.feesHeld += Number(a.balance) || 0;
+    // GLOOBAL's own account goes down by every payout (already counted as
+    // payouts above) and up by its part of PayLater fees, down again by
+    // shares it gives back. Its balance plus everything it ever paid out is
+    // what it kept, and that money left people's hands.
+    else if (a.purpose === 'disbursement') r.should.gloobalKept -= (Number(a.balance) || 0) + (Number(a.disbursedTotal) || 0);
+  }
   // A gap explained and set aside on a date (0214): only what goes wrong
   // after it shows red. Never applied to a currency nobody holds any more.
   const baselines = withBaseline ? await BooksBaseline.find({}).lean() : [];
@@ -275,8 +303,8 @@ async function computeBooks({ now = new Date(), withBaseline = true } = {}) {
 
   const currencies = Object.values(rows).map((r) => {
     const s = r.should;
-    const shouldExist = s.opening + s.pools + s.payouts + s.poolFunding + s.bankIn - s.bankOut + s.legacy;
-    const doesExist = r.does.balances + r.does.pools + r.does.custody;
+    const shouldExist = s.opening + s.pools + s.payouts + s.poolFunding + s.bankIn - s.bankOut + s.legacy + s.gloobalKept;
+    const doesExist = r.does.balances + r.does.pools + r.does.custody + r.does.feesHeld;
     const difference = round2(doesExist - shouldExist);
     for (const k of Object.keys(s)) s[k] = round2(s[k]);
     for (const k of Object.keys(r.does)) r.does[k] = round2(r.does[k]);
@@ -300,7 +328,7 @@ async function booksHistory(days = 7) {
 
 // Reduce the per-currency books to one picture in the target currency.
 async function booksIn(books, target, rateTo) {
-  let should = 0, does = 0, legacy = 0; const parts = { balances: 0, pools: 0, custody: 0 }; const missing = [];
+  let should = 0, does = 0, legacy = 0; const parts = { balances: 0, pools: 0, custody: 0, feesHeld: 0 }; const missing = [];
   for (const c of books.currencies || []) {
     const rate = c.currency === target ? 1 : await rateTo(c.currency);
     if (rate === null) { missing.push(c.currency); continue; }
@@ -763,6 +791,7 @@ module.exports = {
   startOfDayIn,
   cleanTz,
   computeBooks,
+  booksIn,
   booksToday,
   booksHistory,
   buildCoverageView,

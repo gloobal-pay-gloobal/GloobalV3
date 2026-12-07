@@ -18,7 +18,7 @@
 // The PIN step stays the one PIN screen (components/inputs/pinPanel.jsx),
 // and the name + live photo step stays ProfileSetupScreen.
 import { useState as useState114, useEffect as useEffect114, useRef as useRef113 } from "react";
-import { Smartphone as EntryPhoneIcon, ChevronDown as EntryChevronIcon, Delete as EntryDeleteIcon, Check as EntryCheckIcon } from "lucide-react";
+import { ChevronDown as EntryChevronIcon, Delete as EntryDeleteIcon, Check as EntryCheckIcon } from "lucide-react";
 
 // The fixed code the prototype server accepts (PROTOTYPE_OTP, server/.env).
 // Filled in for the person until real SMS codes arrive; the code step still
@@ -47,6 +47,17 @@ function gloobalMobileRange(country) {
 }
 
 // The round dial as an icon: eight keys around a centre, like the pad.
+// (7 Dec, the founder) The mobile-number side is a phone's number pad,
+// three by three and a 0 under the middle, drawn in dots like the ID's own
+// round pad beside it.
+function GloobalNumberPadIcon({ size = 24, color = "#fff" }) {
+  const k = size * 0.085, step = size * 0.24, x0 = size / 2 - step, y0 = size * 0.15;
+  const dots = [];
+  for (let row = 0; row < 3; row += 1) for (let col = 0; col < 3; col += 1) dots.push(<circle key={`${row}${col}`} cx={x0 + col * step} cy={y0 + row * step} r={k} fill={color} />);
+  dots.push(<circle key="0" cx={size / 2} cy={y0 + 3 * step} r={k} fill={color} />);
+  return <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} aria-hidden="true">{dots}</svg>;
+}
+
 function GloobalDialIcon({ size = 24, color = "#fff" }) {
   const r = size / 2, k = size * 0.11, ring = size * 0.33;
   const dots = Array.from({ length: 8 }, (_, i) => { const a = (i / 8) * Math.PI * 2 - Math.PI / 2; return <circle key={i} cx={r + Math.cos(a) * ring} cy={r + Math.sin(a) * ring} r={k} fill={color} />; });
@@ -54,8 +65,11 @@ function GloobalDialIcon({ size = 24, color = "#fff" }) {
 }
 
 // Mobile number or GLOOBAL ID: a round switch, two icons.
-function GloobalEntryModes({ mode, onMode, label = "Find by", testid = "gloobal-entry-mode", card = T.surface }) {
-  return <div role="tablist" aria-label={label} style={{ display: "flex", gap: 4, padding: 4, borderRadius: 999, background: T.surfaceAlt, flexShrink: 0, marginTop: 14 }}>{[["mobile", EntryPhoneIcon, "Mobile number"], ["id", GloobalDialIcon, "GLOOBAL ID"]].map(([k, Icon, name]) => <button key={k} type="button" role="tab" onClick={() => onMode && onMode(k)} aria-pressed={mode === k} aria-selected={mode === k} aria-label={name} title={name} data-testid={`${testid}-${k}`} className="v2-tap" style={{ width: 64, height: 44, borderRadius: 999, border: "none", background: mode === k ? card : "transparent", boxShadow: mode === k ? T.shadowCard : "none", display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", padding: 0, transition: "background 0.2s ease" }}><Icon size={22} color={mode === k ? T.accent : T.inkSoft} /></button>)}</div>;
+// (7 Dec, the founder) On the Log in screen the switch is small and sits
+// in the open space between the field and the keys, instead of a row under
+// the header.
+function GloobalEntryModes({ mode, onMode, label = "Find by", testid = "gloobal-entry-mode", card = T.surface, compact = false }) {
+  return <div role="tablist" aria-label={label} data-testid={`${testid}-switch`} style={{ display: "flex", gap: compact ? 2 : 4, padding: compact ? 3 : 4, borderRadius: 999, background: T.surfaceAlt, flexShrink: 0, marginTop: compact ? 0 : 14 }}>{[["mobile", GloobalNumberPadIcon, "Mobile number"], ["id", GloobalDialIcon, "GLOOBAL ID"]].map(([k, Icon, name]) => <button key={k} type="button" role="tab" onClick={() => onMode && onMode(k)} aria-pressed={mode === k} aria-selected={mode === k} aria-label={name} title={name} data-testid={`${testid}-${k}`} className="v2-tap" style={{ width: compact ? 46 : 64, height: compact ? 34 : 44, borderRadius: 999, border: "none", background: mode === k ? card : "transparent", boxShadow: mode === k ? T.shadowCard : "none", display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", padding: 0, transition: "background 0.2s ease" }}><Icon size={compact ? 17 : 22} color={mode === k ? T.accent : T.inkSoft} /></button>)}</div>;
 }
 
 // The country as a round flag (tap to change), then the number with a caret.
@@ -87,7 +101,7 @@ function GloobalSlotsBox({ value = "", length = 12, done = false, bad = false, t
   };
   const groups = [];
   for (let g = 0; g < length; g += group) groups.push(g);
-  return <div data-testid={testid} aria-label={label || `${chars.length} of ${length}`} style={{ width: "100%", display: "flex", justifyContent: "center", gap: length === 12 ? 10 : 18, padding: "12px 10px", borderRadius: 20, background: card, boxShadow: T.shadowCard, boxSizing: "border-box", flexShrink: 0 }}><style>{"@keyframes gloobalEntryCaret{0%{opacity:1}50%{opacity:0}}"}</style>{groups.map((g) => <span key={g} style={{ flex: length === 12 ? 1 : "0 1 auto", minWidth: 0, display: "flex", gap: length === 12 ? 3 : 8, width: length === 12 ? undefined : 156 }}>{Array.from({ length: Math.min(group, length - g) }, (_, k) => slot(g + k))}</span>)}</div>;
+  return <div data-testid={testid} aria-label={label || `${chars.length} of ${length}`} style={{ width: "100%", display: "flex", justifyContent: "center", gap: length === 12 ? 10 : 18, padding: "12px 2px", boxSizing: "border-box", flexShrink: 0 }}><style>{"@keyframes gloobalEntryCaret{0%{opacity:1}50%{opacity:0}}"}</style>{groups.map((g) => <span key={g} style={{ flex: length === 12 ? 1 : "0 1 auto", minWidth: 0, display: "flex", gap: length === 12 ? 3 : 8, width: length === 12 ? undefined : 156 }}>{Array.from({ length: Math.min(group, length - g) }, (_, k) => slot(g + k))}</span>)}</div>;
 }
 
 // A keyboard works too (a laptop, or a phone with one): digits, delete, Enter.
@@ -120,9 +134,11 @@ function GloobalEntryLink({ children, onClick, testid, label }) {
 // (29 Nov) The number sits in a card, the same box the code and the twelve
 // symbols sit in, so the three steps read as one set and the field is
 // plainly the thing to fill. A quiet ring says when it is right or wrong.
+// (7 Dec, the founder) No white box round the mobile number, like the
+// twelve places: the number itself turns green when it is complete and red
+// when something is wrong.
 function GloobalFieldCard({ children, card = T.surface, tone = "" }) {
-  const ring = tone === "bad" ? T.negative : tone === "ok" ? T.positive : null;
-  return <div data-testid="gloobal-field-card" style={{ width: "100%", padding: "8px 14px", borderRadius: 20, background: card, boxShadow: ring ? `${T.shadowCard}, inset 0 0 0 2px ${ring}` : T.shadowCard, boxSizing: "border-box", flexShrink: 0, transition: "box-shadow 0.18s ease" }}>{children}</div>;
+  return <div data-testid="gloobal-field-card" data-tone={tone || undefined} style={{ width: "100%", padding: "8px 14px", boxSizing: "border-box", flexShrink: 0 }}>{children}</div>;
 }
 
 // (29 Nov, the founder) Twelve dots under the header say "an ID is twelve
@@ -150,11 +166,23 @@ function GloobalEntryHint({ tone = "soft", children, testid = "gloobal-entry-hin
 // The page: mark, title and what it's for at the top; the switch; the
 // field a third of the way between the top and the keys; the keys; the
 // button. Back top-left, help top-right.
+// (7 Dec, the founder) While the keys are being tapped the switch above
+// them fades away; it comes back a moment after the last tap. Its place is
+// kept, so nothing moves.
+function useGloobalKeysInUse(ms = 1600) {
+  const [inUse, setInUse] = useState114(false);
+  const timer = useRef113(null);
+  useEffect114(() => () => clearTimeout(timer.current), []);
+  const tapped = () => { setInUse(true); clearTimeout(timer.current); timer.current = setTimeout(() => setInUse(false), ms); };
+  return [inUse, tapped];
+}
+
 function GloobalEntryScreen({ testid, mark = <span style={{ fontSize: 22, fontWeight: 800, letterSpacing: 0.5, color: T.ink, fontFamily: T.fontDisplay }}><GloobalWordmark suffix=" ID" withSymbols /></span>, title, subtitle, onBack, help = null, modes = null, field, hint = null, note = null, pad, button, footer = null, lowGap = 2.2, background = T.bg }) {
   // With the Mobile / ID switch (logging in), the line saying what to type
   // sits under the switch, as the name of the side that is chosen; the
   // header is just the title (26 Nov). Without a switch it stays under the
   // title.
+  const [keysInUse, keysTapped] = useGloobalKeysInUse();
   const sub = subtitle ? <div data-testid="gloobal-entry-subtitle" style={{ fontSize: 13, fontWeight: 700, color: T.inkSoft, marginTop: modes ? 2 : 5, lineHeight: 1.4, textAlign: "center", maxWidth: modes ? 300 : undefined, padding: modes ? "0 12px" : 0, flexShrink: 0 }}>{subtitle}</div> : null;
   return <div data-testid={testid} className="gentry" style={{ position: "absolute", inset: 0, zIndex: 30, display: "flex", flexDirection: "column", alignItems: "center", gap: 8, background, color: T.ink, fontFamily: T.fontBody, padding: "calc(12px + env(safe-area-inset-top, 0px)) 16px calc(14px + env(safe-area-inset-bottom, 0px))", boxSizing: "border-box", overflowX: "hidden", overflowY: "auto" }}>
     {/* A short phone (under ~720 px tall): the mark steps aside and the
@@ -165,16 +193,23 @@ function GloobalEntryScreen({ testid, mark = <span style={{ fontSize: 22, fontWe
     <div style={{ width: "100%", flexShrink: 0, padding: "8px 44px 0", boxSizing: "border-box", textAlign: "center", display: "flex", flexDirection: "column", alignItems: "center" }}>
       {mark ? <span data-testid="gloobal-entry-mark" className="gentry-mark" style={{ display: "inline-flex", marginBottom: 10 }}>{mark}</span> : null}
       <div data-testid="gloobal-entry-title" style={{ fontSize: 23, fontWeight: 900, fontFamily: T.fontDisplay, color: T.ink, letterSpacing: -0.4, lineHeight: 1.15 }}>{title}</div>
-      {modes ? null : sub}
+      {sub}
     </div>
-    {modes}
-    {modes ? sub : null}
     <div style={{ flex: 1, minHeight: 6 }} />
     {field}
     {hint}
     {note ? <div style={{ width: "100%", display: "flex", flexDirection: "column", alignItems: "center", gap: 6, flexShrink: 0 }}>{note}</div> : null}
-    <div style={{ flex: lowGap, minHeight: 6 }} />
-    {pad}
+    {/* The switch, when there is one, in the middle of the open space
+        between the field and the keys. */}
+    {modes ? <>
+      <div style={{ flex: lowGap / 2, minHeight: 6 }} />
+      <div data-testid="gloobal-entry-modes-gap" data-hidden={keysInUse ? "1" : undefined} aria-hidden={keysInUse ? true : undefined} style={{ opacity: keysInUse ? 0 : 1, pointerEvents: keysInUse ? "none" : "auto", transition: "opacity 0.25s ease", flexShrink: 0 }}>{modes}</div>
+      <div style={{ flex: lowGap / 2, minHeight: 6 }} />
+      <div onPointerDown={keysTapped} style={{ width: "100%", display: "flex", justifyContent: "center", flexShrink: 0 }}>{pad}</div>
+    </> : <>
+      <div style={{ flex: lowGap, minHeight: 6 }} />
+      {pad}
+    </>}
     <div style={{ width: "100%", maxWidth: 420, marginTop: 12, flexShrink: 0, boxSizing: "border-box", padding: "0 4px" }}>{button}{footer ? <div className="gentry-foot" style={{ textAlign: "center", fontSize: 12.5, color: T.inkSoft, marginTop: 10, lineHeight: 1.5 }}>{footer}</div> : null}</div>
   </div>;
 }

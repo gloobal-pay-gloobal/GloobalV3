@@ -125,7 +125,14 @@ describe("in a browser", () => {
       // switch and the field say it.
       const top = (id) => page.getByTestId(id).evaluate((n) => n.getBoundingClientRect().top);
       assert.ok(await top("gloobal-login-mode-id") > await top("gloobal-entry-title"));
-      assert.ok(await top("gloobal-symbol-dots") > await top("gloobal-login-mode-id"), "the twelve dots under the switch");
+      // (7 Dec, the founder) The switch sits, small, in the open space
+      // between the twelve places and the round pad: Mobile, then the ID.
+      const box = (id) => page.getByTestId(id).evaluate((n) => { const r = n.getBoundingClientRect(); return { top: r.top, left: r.left, right: r.right, bottom: r.bottom }; });
+      const sw = await box("gloobal-login-mode-switch"), slots = await box("gloobal-symbol-slots"), mob = await box("gloobal-login-mode-mobile"), idb = await box("gloobal-login-mode-id");
+      assert.ok(sw.top > slots.bottom, "the switch below the twelve places");
+      assert.ok(mob.right <= idb.left, "Mobile, then the ID: one row");
+      const keysTop = await page.getByLabel("Symbol −", { exact: true }).evaluate((n) => n.getBoundingClientRect().top);
+      assert.ok(sw.bottom < keysTop, "the switch above the pad");
       await page.getByTestId("gloobal-login-mode-mobile").click();
       await page.getByTestId("gloobal-phone-step").waitFor({ timeout: 5000 });
       assert.equal(await page.getByTestId("gloobal-entry-subtitle").count(), 0);

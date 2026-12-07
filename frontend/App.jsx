@@ -3976,7 +3976,7 @@ function GloobalId() {
   const loginModes = <GloobalEntryModes mode={loginEntryMode === "mobile" ? "mobile" : "id"} onMode={(m) => {
     setAuthError(null);
     setLoginEntryMode(m);
-  }} label="Log in with" testid="gloobal-login-mode" />;
+  }} label="Log in with" testid="gloobal-login-mode" compact />;
   const loginFooter = <>New here? <GloobalEntryLink onClick={goToRegistrationStart} testid="gloobal-open-register">Create your free <GloobalWordmark suffix=" ID" /></GloobalEntryLink></>;
   const handleSwitchToLogin = () => {
     setPhoneAlreadyRegistered(false);

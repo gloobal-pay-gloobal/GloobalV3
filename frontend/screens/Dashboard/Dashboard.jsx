@@ -3839,77 +3839,48 @@ function DashboardScreen({ dialCountry, onLogout, onOpenSend, onPayCreator, onPa
     }}
   ><LogoutIcon />
               Exit
-            </button></div>}</PullToRefresh><div
-    style={{
-      display: "flex",
-      background: T.surface,
-      borderTop: `1px solid ${T.line}`,
-      padding: "10px 0 calc(10px + env(safe-area-inset-bottom, 0px))",
-      flexShrink: 0
-    }}
-  ><button
-    onClick={() => setActiveTab("home")}
-    style={{
-      flex: 1,
-      display: "flex",
-      flexDirection: "column",
-      alignItems: "center",
-      gap: 3,
-      border: "none",
-      background: "none",
-      cursor: "pointer",
-      padding: "4px 0"
-    }}
-  ><HomeTabIcon active={activeTab === "home"} /><span style={{ fontSize: 10.5, fontWeight: 700, color: activeTab === "home" ? T.accent : T.inkFaint }}>
-            Home
-          </span></button><button
-    onClick={() => setActiveTab("accounts")}
-    style={{
-      flex: 1,
-      display: "flex",
-      flexDirection: "column",
-      alignItems: "center",
-      gap: 3,
-      border: "none",
-      background: "none",
-      cursor: "pointer",
-      padding: "4px 0"
-    }}
-  ><AccountsTabIcon active={activeTab === "accounts"} /><span style={{ fontSize: 10.5, fontWeight: 700, color: activeTab === "accounts" ? T.accent : T.inkFaint }}>
-            Accounts
-          </span></button><button
-    onClick={openChoices}
-    disabled={choicesChecking}
-    aria-busy={choicesChecking ? "true" : void 0}
-    style={{
-      flex: 1,
-      display: "flex",
-      flexDirection: "column",
-      alignItems: "center",
-      gap: 3,
-      border: "none",
-      background: "none",
-      cursor: "pointer",
-      padding: "4px 0"
-    }}
-  ><ChoicesTabIcon active={activeTab === "choices"} /><span style={{ fontSize: 10.5, fontWeight: 700, color: activeTab === "choices" ? T.accent : T.inkFaint }}>
-            Choices
-          </span></button><button
-    onClick={() => setActiveTab("profile")}
-    style={{
-      flex: 1,
-      display: "flex",
-      flexDirection: "column",
-      alignItems: "center",
-      gap: 3,
-      border: "none",
-      background: "none",
-      cursor: "pointer",
-      padding: "4px 0"
-    }}
-  ><ProfileTabIcon active={activeTab === "profile"} /><span style={{ fontSize: 10.5, fontWeight: 700, color: activeTab === "profile" ? T.accent : T.inkFaint }}>
-            Profile
-          </span></button></div>{toast && <div
+            </button></div>}</PullToRefresh>{
+    /* ── THE BOTTOM BAR, ONE SET (9 Dec, the founder) ──────────────────
+       Home, Accounts, Choices and Profile sit together in one floating
+       rounded bar instead of a strip ruled off the bottom of the screen.
+       The tab you are on opens into a soft pill with its icon and name
+       side by side; the others show the icon alone (each button still
+       carries its name for screen readers and tests). */
+  }<nav aria-label="Main" data-testid="dash-tabbar" style={{ flexShrink: 0, padding: "6px 14px calc(10px + env(safe-area-inset-bottom, 0px))", background: "transparent" }}><div style={{ display: "flex", alignItems: "center", gap: 4, padding: 6, borderRadius: 999, background: T.surface, border: `1px solid ${T.line}`, boxShadow: T.shadowCard }}>{[
+    ["home", "Home", HomeTabIcon, () => setActiveTab("home"), {}],
+    ["accounts", "Accounts", AccountsTabIcon, () => setActiveTab("accounts"), {}],
+    ["choices", "Choices", ChoicesTabIcon, openChoices, { disabled: choicesChecking, "aria-busy": choicesChecking ? "true" : void 0 }],
+    ["profile", "Profile", ProfileTabIcon, () => setActiveTab("profile"), {}]
+  ].map(([key, label, TabIcon, onTab, extra]) => {
+    const on = activeTab === key;
+    return <button
+      key={key}
+      type="button"
+      onClick={onTab}
+      aria-label={label}
+      aria-current={on ? "page" : void 0}
+      data-testid={`dash-tab-${key}`}
+      className="v2-tap"
+      {...extra}
+      style={{
+        // The open tab takes the width its name needs; the rest share what
+        // is left, so "Accounts" is never cut to "Accou…".
+        flex: on ? "0 0 auto" : "1 1 0",
+        minWidth: 0,
+        height: 46,
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        gap: 7,
+        border: "none",
+        borderRadius: 999,
+        background: on ? T.accentSoft : "transparent",
+        cursor: "pointer",
+        padding: on ? "0 16px" : "0 6px",
+        transition: "background 0.28s ease"
+      }}
+    ><TabIcon active={on} />{on ? <span style={{ fontSize: 13, fontWeight: 800, color: T.accent, whiteSpace: "nowrap" }}>{label}</span> : <span style={{ position: "absolute", width: 1, height: 1, overflow: "hidden", clip: "rect(0 0 0 0)", whiteSpace: "nowrap" }}>{label}</span>}</button>;
+  })}</div></nav>{toast && <div
     style={{
       position: "absolute",
       bottom: 90,

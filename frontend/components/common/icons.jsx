@@ -63,25 +63,31 @@ function ReceiveIcon({ size = 20 }) {
 function SendIcon({ size = 20 }) {
   return <svg viewBox="0 0 24 24" width={size} height={size} fill="none" stroke={T.accent} strokeWidth="2"><path d="M22 2L11 13" strokeLinecap="round" strokeLinejoin="round" /><path d="M22 2l-7 20-4-9-9-4 20-7z" strokeLinecap="round" strokeLinejoin="round" /></svg>;
 }
-function HomeTabIcon({ active }) {
+// ── THE BOTTOM BAR'S FOUR (9 Dec, the founder) ─────────────────────────
+// One set, drawn alike: 24-unit box, 1.9 strokes, round joins. The tab you
+// are on fills softly with the accent behind its outline and keeps a solid
+// detail (the door, the card's stripe, the tag's hole, the head); the
+// others are plain outlines in the faint ink.
+var GLOOBAL_TAB_FILL = 0.2;
+function HomeTabIcon({ active, size = 22 }) {
   const c = active ? T.accent : T.inkFaint;
-  return <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke={c} strokeWidth="2"><path d="M4 11.5L12 4l8 7.5" strokeLinecap="round" strokeLinejoin="round" /><path d="M6 10v9a1 1 0 001 1h4v-6h2v6h4a1 1 0 001-1v-9" strokeLinecap="round" strokeLinejoin="round" /></svg>;
+  return <svg viewBox="0 0 24 24" width={size} height={size} fill="none" aria-hidden="true" focusable="false"><path d="M4.2 10.6L11.2 4.4a1.2 1.2 0 011.6 0l7 6.2v8.2a1.8 1.8 0 01-1.8 1.8H6a1.8 1.8 0 01-1.8-1.8z" fill={c} fillOpacity={active ? GLOOBAL_TAB_FILL : 0} stroke={c} strokeWidth="1.9" strokeLinejoin="round" /><path d="M9.8 20.6v-4.4a2.2 2.2 0 014.4 0v4.4" fill={active ? c : "none"} stroke={c} strokeWidth="1.9" strokeLinejoin="round" /></svg>;
 }
-function ProfileTabIcon({ active }) {
+function AccountsTabIcon({ active, size = 22 }) {
   const c = active ? T.accent : T.inkFaint;
-  return <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke={c} strokeWidth="2"><circle cx="12" cy="8" r="4" /><path d="M4 20c1.6-3.8 5-5.5 8-5.5s6.4 1.7 8 5.5" strokeLinecap="round" strokeLinejoin="round" /></svg>;
+  return <svg viewBox="0 0 24 24" width={size} height={size} fill="none" aria-hidden="true" focusable="false"><rect x="3" y="5.6" width="18" height="13.6" rx="2.8" fill={c} fillOpacity={active ? GLOOBAL_TAB_FILL : 0} stroke={c} strokeWidth="1.9" /><path d="M3 10.2h18" stroke={c} strokeWidth={active ? 2.6 : 1.9} /><path d="M7 15h3.6" stroke={c} strokeWidth="1.9" strokeLinecap="round" /></svg>;
 }
-function AccountsTabIcon({ active }) {
+function ProfileTabIcon({ active, size = 22 }) {
   const c = active ? T.accent : T.inkFaint;
-  return <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke={c} strokeWidth="2"><rect x="3" y="6" width="18" height="13" rx="2.5" /><path d="M3 10.5h18" strokeLinecap="round" /><path d="M7 15h4" strokeLinecap="round" /></svg>;
+  return <svg viewBox="0 0 24 24" width={size} height={size} fill="none" aria-hidden="true" focusable="false"><circle cx="12" cy="8.2" r="3.9" fill={active ? c : "none"} stroke={c} strokeWidth="1.9" /><path d="M4.4 20.2c1.5-3.7 4.6-5.5 7.6-5.5s6.1 1.8 7.6 5.5z" fill={c} fillOpacity={active ? GLOOBAL_TAB_FILL : 0} stroke={c} strokeWidth="1.9" strokeLinejoin="round" /></svg>;
 }
 // My Choices. A luggage tag rather than a folder or a pie slice: the
 // feature labels payments, it does not file them away and it does not
 // divide a total up. Drawn in the same 24-box, 2-weight, two-colour idiom
 // as the three tabs beside it so the row reads as one set.
-function ChoicesTabIcon({ active }) {
+function ChoicesTabIcon({ active, size = 22 }) {
   const c = active ? T.accent : T.inkFaint;
-  return <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke={c} strokeWidth="2"><path d="M12.6 3.5H19a1.5 1.5 0 011.5 1.5v6.4a2 2 0 01-.6 1.4l-7 7a2 2 0 01-2.8 0l-5.9-5.9a2 2 0 010-2.8l7-7a2 2 0 011.4-.6z" strokeLinecap="round" strokeLinejoin="round" /><circle cx="16" cy="8" r="1.6" /></svg>;
+  return <svg viewBox="0 0 24 24" width={size} height={size} fill="none" aria-hidden="true" focusable="false"><path d="M12.6 3.5H19a1.5 1.5 0 011.5 1.5v6.4a2 2 0 01-.6 1.4l-7 7a2 2 0 01-2.8 0l-5.9-5.9a2 2 0 010-2.8l7-7a2 2 0 011.4-.6z" fill={c} fillOpacity={active ? GLOOBAL_TAB_FILL : 0} stroke={c} strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" /><circle cx="16" cy="8" r="1.7" fill={active ? c : "none"} stroke={c} strokeWidth="1.9" /></svg>;
 }
 function LogoutIcon() {
   return <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke={T.negative} strokeWidth="2"><path d="M9 21H5a1 1 0 01-1-1V4a1 1 0 011-1h4" strokeLinecap="round" strokeLinejoin="round" /><path d="M16 17l5-5-5-5M21 12H9" strokeLinecap="round" strokeLinejoin="round" /></svg>;

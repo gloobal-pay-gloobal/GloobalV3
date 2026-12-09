@@ -155,7 +155,8 @@ describe("My Choices is behind the same check as everything else", () => {
   test("the tab asks before it opens", () => {
     assert.match(dash, /const ok = await requireBiometric\(\{\s*\n\s*pinReason: "Confirm it's you to open My Choices\."/,
       "the Choices tab opens without a check");
-    assert.match(dash, /onClick=\{openChoices\}/, "the tab bar still switches straight to it");
+    // (9 Dec) The bar is one list of four; Choices' tap is openChoices.
+    assert.match(dash, /\["choices", "Choices", ChoicesTabIcon, openChoices, /, "the tab bar still switches straight to it");
   });
 
   test("it is the shared gate, not a private one", () => {

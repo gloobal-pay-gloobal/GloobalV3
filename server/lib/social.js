@@ -89,7 +89,10 @@ function sniff(buf) {
   return null;
 }
 
-function createSocial({ User, rateLimit, windowMs, publicBase = '', people = null, viewPass = null, personCheckedUntil = null, verifiedHost = (req, res, next) => next(), setPhoto = null }) {
+function createSocial({ User, rateLimit, windowMs, publicBase = '', people = null, viewPass = null, personCheckedUntil = null, verifiedHost = (req, res, next) => next(), setPhoto = null, currencyOf = async () => 'INR', checkPin = null, balanceOf = undefined }) {
+  // Paying to watch a long video (lib/socialPay.js).
+  const socialPayLib = require('./socialPay');
+  const socialPay = socialPayLib.createSocialPay({ User, SocialPost, currencyOf, checkPin: checkPin || (async () => ({ ok: false, message: 'Paying is not set up here.' })), balanceOf });
   // No open links (lib/viewPass.js): post and ad media opens only with a
   // signed-in account's pass.
   const sealed = viewPass ? require('./viewPass').requireViewPass(viewPass, User) : (req, res, next) => next();
@@ -231,6 +234,9 @@ function createSocial({ User, rateLimit, windowMs, publicBase = '', people = nul
       story: Boolean(p.story),
       format: p.format || ((p.media || [])[0] && p.media[0].kind === 'video' ? 'video' : 'post'),
       fullVideo: p.fullVideo && fullLive.has(String(p.fullVideo)) ? String(p.fullVideo) : null,
+      // Its price (free, per second, or once) and how long it runs.
+      pay: socialPayLib.payOut(p),
+      duration: Math.round(p.duration || 0),
       expiresAt: p.expiresAt || null,
       tags: (p.tags || []).map((t) => ({ itemId: String(t.itemId || ''), shop: t.shopSymbolId, title: t.title, price: t.price, currency: t.currency, live: onSale.has(String(t.itemId || '')) })),
       // Selling through this post now: the pay button shows only then.
@@ -599,6 +605,16 @@ function createSocial({ User, rateLimit, windowMs, publicBase = '', people = nul
         if (post && post.story && post.expiresAt && new Date(post.expiresAt).getTime() < Date.now() && !(await SocialHighlight.exists({ stories: post._id }))) return res.status(404).json({ success: false, message: 'Not here any more.' });
         // Served while it belongs to a live post, or to an ad.
         if (!m || !((post && !post.removedAt && !post.takenBackAt) || m.ad || m.cover)) return res.status(post && post.takenBackAt ? 410 : 404).json({ success: false, code: post && post.takenBackAt ? 'taken_back' : 'gone', message: post && post.takenBackAt ? 'Taken back by its owner.' : 'Not here any more.' });
+        // A priced video plays only for someone who may watch it now: its
+        // maker, a buyer within their time, or a per-second session still
+        // running (lib/socialPay.js). Its link alone is not enough.
+        if (post && m.kind === 'video') {
+          const full = await SocialPost.findById(post._id).select('author pay').lean();
+          if (socialPayLib.isPriced(full)) {
+            const access = await socialPay.accessFor(full, req.viewerId || null);
+            if (!access.ok) return res.status(402).json({ success: false, code: 'video_needs_payment', message: 'This video has a price. Open it in GLOOBAL to watch.' });
+          }
+        }
         const buf = Buffer.from(m.data.buffer || m.data);
         // Written down: this verified person opened it (My data counts them).
         if (req.viewerId && m0id) ContentView.updateOne({ media: m0id, viewer: req.viewerId }, { $inc: { count: 1 }, $set: { lastAt: new Date(), owner: m && m.owner }, $setOnInsert: { kind: 'social' } }, { upsert: true }).catch(() => {});
@@ -682,8 +698,19 @@ function createSocial({ User, rateLimit, windowMs, publicBase = '', people = nul
         const items = tagIds.length ? await CreatorItem.find({ _id: { $in: tagIds }, ownerSymbolId: { $in: mine } }).select('_id ownerSymbolId title price currency').lean() : [];
         const side = req.socialSide === 'shop' ? 'shop' : 'self';
         const fullVideo = format === 'reel' ? await ownVideo(me._id, side, body.fullVideo) : null;
+        // A long video may carry a price (lib/socialPay.js); everything else
+        // is free.
+        let pay = { mode: 'free' };
+        if (format === 'video' && body.pay && body.pay.mode && body.pay.mode !== 'free') {
+          const cleaned = socialPayLib.cleanPay(body.pay, { currency: await currencyOf(me) });
+          if (cleaned.error) return res.status(400).json({ success: false, code: 'bad_price', message: cleaned.error });
+          pay = cleaned.pay;
+        }
+        const duration = videos ? Math.max(0, Math.min(socialPayLib.WATCH_MAX_SECONDS, Math.round(Number(body.duration) || 0))) : 0;
         const post = await SocialPost.create({
           fullVideo,
+          pay,
+          duration,
           author: me._id,
           side,
           media: media.map((m) => ({ id: m._id, kind: m.kind })),
@@ -958,6 +985,7 @@ function createSocial({ User, rateLimit, windowMs, publicBase = '', people = nul
       if (!post || ((post.hiddenAt || post.takenBackAt) && !sameId(post.author, req.authUser._id))) { res.status(404).json({ success: false, message: 'That post is gone.' }); return null; }
       return post;
     };
+    socialPay.mount(app, { requireAuth, read: socialRead, write: socialWrite, oid, fail, livePost });
     app.post('/api/social/posts/:id/like', socialWrite, requireAuth, requireOn, async (req, res) => {
       try {
         const post = await livePost(req, res);

@@ -36,6 +36,23 @@ const socialPostSchema = new mongoose.Schema(
     format: { type: String, enum: ['post', 'reel', 'video'], default: 'post' },
     // A reel cut from a longer video of the same profile: swipe across to it.
     fullVideo: { type: mongoose.Schema.Types.ObjectId, ref: 'SocialPost', default: null },
+    // (10 Dec 2026) A long video's price, set by its maker (lib/socialPay.js):
+    //   free    anyone may watch
+    //   second  billed by the second played, `perMinute` shown, never more
+    //           than `cap` in all for one viewer
+    //   once    `price` once; watchable for `accessHours` (0 = for good)
+    // In the maker's own money. Reels and posts are always free.
+    pay: {
+      _id: false,
+      mode: { type: String, enum: ['free', 'second', 'once'], default: 'free' },
+      perMinute: { type: Number, default: 0 },
+      cap: { type: Number, default: 0 },
+      price: { type: Number, default: 0 },
+      accessHours: { type: Number, default: 0 },
+      currency: { type: String, maxlength: 3, default: '' },
+    },
+    // How long the video runs, as the maker's phone read it (seconds).
+    duration: { type: Number, default: 0 },
     // People mentioned as "@Name" in the text: who each one is, so the name
     // opens their profile and they are told.
     mentions: { type: [{ _id: false, account: { type: mongoose.Schema.Types.ObjectId, ref: 'User' }, side: { type: String, enum: ['self', 'shop'], default: 'self' }, label: { type: String, maxlength: 40 } }], default: [] },

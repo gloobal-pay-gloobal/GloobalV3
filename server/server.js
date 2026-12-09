@@ -1591,7 +1591,12 @@ helloo.mount(app, requireAuth);
 const viewPass = createViewPass({ secret: AUTH_TOKEN_SECRET });
 // Set below, once the passkey helpers exist (lib/viewCheck.js).
 let viewCheckUntil = async () => null;
-createSocial({ User, rateLimit, windowMs: WINDOW_MS, viewPass, setPhoto: socialSetPhoto, verifiedHost: verifiedId.requireVerifiedHost, personCheckedUntil: (id) => viewCheckUntil(id), people: { cardsFor: helloo.cardsFor, faced: helloo.faces.faced } }).mount(app, requireAuth);
+createSocial({ User, rateLimit, windowMs: WINDOW_MS, viewPass, setPhoto: socialSetPhoto, verifiedHost: verifiedId.requireVerifiedHost, personCheckedUntil: (id) => viewCheckUntil(id), people: { cardsFor: helloo.cardsFor, faced: helloo.faces.faced },
+  // Paying to watch a long video (lib/socialPay.js): the same money helpers
+  // a Helloo paid call uses.
+  currencyOf: async (user) => (await localCurrencyFor(accountCountryIso(user))) || 'INR',
+  checkPin: (user, pin) => livePhotoCheckPin(user, pin),
+  balanceOf: (user) => Math.max(0, accountBalanceOf(user)) }).mount(app, requireAuth);
 // Social · Work (lib/work.js): Work cards, openings near you, applying by
 // chat. GLOOBAL only connects people and keeps 0%.
 createWork({ User, rateLimit, windowMs: WINDOW_MS, currencyOf: async (user) => (await localCurrencyFor(accountCountryIso(user))) || 'INR', people: { cardsFor: helloo.cardsFor, faced: helloo.faces.faced } }).mount(app, requireAuth);
@@ -11237,7 +11242,16 @@ app.post('/api/transactions/send', writeLimit, requireAuth, requireSelf('senderS
     } catch (mandateError) {
       return res.status(403).json({ success: false, message: `The call could not pay: ${mandateError.message}.` });
     }
-    const standing = rentMandate || adMandate || callMandate;
+    // The fourth: a priced video paying for what was watched (or its one
+    // price), approved by the viewer with their PIN when they started
+    // (lib/socialPay.js).
+    let watchMandate = null;
+    try {
+      watchMandate = rentMandate || adMandate || callMandate ? null : await require('./lib/socialPay').readWatchMandate(req);
+    } catch (mandateError) {
+      return res.status(403).json({ success: false, message: `The video could not pay: ${mandateError.message}.` });
+    }
+    const standing = rentMandate || adMandate || callMandate || watchMandate;
 
     const senderIdentifier = String(senderSymbolId || fromSymbolId || symbolId || '').trim();
     const receiverIdentifier = String(receiverSymbolId || toSymbolId || to || '').trim();
@@ -11410,6 +11424,12 @@ app.post('/api/transactions/send', writeLimit, requireAuth, requireSelf('senderS
       const [fromCur, toCur] = await Promise.all([localCurrencyFor(accountCountryIso(sender)), localCurrencyFor(accountCountryIso(receiver))]);
       if (!hellooLib.callMandateCovers(callMandate, { senderId: sender._id, receiverId: receiver._id, amount: amountForMandate, senderCurrency: fromCur, receiverCurrency: toCur })) {
         return res.status(403).json({ success: false, message: 'The call could not pay: the instruction does not match this payment.' });
+      }
+    } else if (watchMandate) {
+      const amountForMandate = Number(hasSourceAmount ? sourceAmount : amount);
+      const [fromCur, toCur] = await Promise.all([localCurrencyFor(accountCountryIso(sender)), localCurrencyFor(accountCountryIso(receiver))]);
+      if (!require('./lib/socialPay').watchMandateCovers(watchMandate, { senderId: sender._id, receiverId: receiver._id, amount: amountForMandate, senderCurrency: fromCur, receiverCurrency: toCur })) {
+        return res.status(403).json({ success: false, message: 'The video could not pay: the instruction does not match this payment.' });
       }
     } else if (cleanPin) {
       const pinRecord = await Pin.findOne({ userId: sender._id });
@@ -11795,7 +11815,7 @@ app.post('/api/transactions/send', writeLimit, requireAuth, requireSelf('senderS
       if (!paylaterPart || !paylaterPart.useId || paylaterPart.replay) return;
       try { await paylater.returnUse(paylaterPart.useId); } catch (returnError) { console.error('PayLater return (non-fatal):', returnError); }
     };
-    if (/paylater/i.test(cleanPayMethod) && !rentMandate && !adMandate && !callMandate) {
+    if (/paylater/i.test(cleanPayMethod) && !rentMandate && !adMandate && !callMandate && !watchMandate) {
       try {
         paylaterPart = await paylater.useForPayment(sender, debitAmount, cleanIdempotencyKey || `ref-${crypto.randomBytes(9).toString('hex')}`);
         if (paylaterPart.used > 0 && !paylaterPart.replay) {
@@ -11935,6 +11955,8 @@ app.post('/api/transactions/send', writeLimit, requireAuth, requireSelf('senderS
         adAuto: Boolean(adMandate),
         adCampaignId: adMandate ? String(adMandate.campaign._id) : null,
         hellooCallId: callMandate ? String(callMandate.call._id) : null,
+        socialWatchId: watchMandate ? String(watchMandate.watch._id) : null,
+        socialPostId: watchMandate ? String(watchMandate.watch.post) : null,
         senderMatchedBy: senderResolved.matchedBy,
         receiverMatchedBy: receiverResolved.matchedBy,
         senderInput: senderIdentifier,
@@ -16076,6 +16098,7 @@ const httpServer = app.listen(PORT, () => {
 rent.configureRent({ AUTH_TOKEN_SECRET, PORT, issueAuthToken });
 adsLib.configureAds({ AUTH_TOKEN_SECRET, PORT, issueAuthToken });
 hellooLib.configureHellooMoney({ AUTH_TOKEN_SECRET, PORT, issueAuthToken });
+require('./lib/socialPay').configureSocialMoney({ AUTH_TOKEN_SECRET, PORT, issueAuthToken });
 rent.startRentAutoSettle();
 // Helloo's live channel shares this port: Render exposes one, and a
 // WebSocket upgrade is just another request on it.

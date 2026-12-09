@@ -64,15 +64,21 @@ function cleanTz(raw) {
   }
 }
 
-// The date parts of `d` as seen in `tz`.
+// The date parts of `d` as seen in `tz`, minutes included.
 function partsIn(d, tz) {
   const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', {
-    timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hourCycle: 'h23',
+    timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
   }).formatToParts(d).map((x) => [x.type, x.value]));
-  return { y: +p.year, m: +p.month, d: +p.day, h: +p.hour };
+  return { y: +p.year, m: +p.month, d: +p.day, h: +p.hour, min: +p.minute };
 }
 
 // Midnight of the day containing `d`, in `tz`, as a real instant.
+//
+// (9 Dec) The minutes count. This used to read the zone's offset in whole
+// hours, so in India (+5:30) and Nepal (+5:45) "today" began at 00:30 and
+// 00:45: a payment made just after midnight was in neither today nor
+// yesterday, and Payment size, the Today switch and the hourly chart were
+// all short by it.
 function startOfDayIn(d, tz) {
   const p = partsIn(d, tz);
   // Start from UTC midnight of that calendar date and correct by the zone's
@@ -80,7 +86,7 @@ function startOfDayIn(d, tz) {
   let guess = Date.UTC(p.y, p.m - 1, p.d);
   for (let i = 0; i < 2; i++) {
     const q = partsIn(new Date(guess), tz);
-    const shown = Date.UTC(q.y, q.m - 1, q.d, q.h);
+    const shown = Date.UTC(q.y, q.m - 1, q.d, q.h, q.min);
     guess -= shown - Date.UTC(p.y, p.m - 1, p.d);
   }
   return new Date(guess);
@@ -185,13 +191,18 @@ async function foldWindow(groups, { accountCountries, rateTo, target }) {
 }
 
 const pct = (cur, prev) => (prev > 0 ? round2(((cur - prev) / prev) * 100) : null);
-function paymentSize(cur) {
-  const enough = cur.payments >= OPEN_DATA_MIN_GROUP;
+// minGroup: how many payments before the lowest and highest are given.
+// The period view keeps the open-data rule (five). Today's Payment size
+// gives them from the first payment (9 Dec, the founder: "lowest of the
+// day, average of the day, highest, properly") — figures only, nobody
+// and no place is named.
+function paymentSize(cur, minGroup = OPEN_DATA_MIN_GROUP) {
+  const enough = cur.payments >= minGroup;
   return {
     average: cur.payments > 0 ? round2(cur.money / cur.payments) : null,
     lowest: enough && cur.lowest !== null ? round2(cur.lowest) : null,
     highest: enough && cur.highest !== null ? round2(cur.highest) : null,
-    minPayments: OPEN_DATA_MIN_GROUP,
+    minPayments: minGroup,
   };
 }
 
@@ -361,10 +372,12 @@ async function liveNow({ now = new Date() } = {}) {
 
 // ── Payment size, today, up to this moment (30 Nov) ───────────────────────
 // The lowest, average and highest payment since midnight in the reader's
-// own time zone, in the reader's currency, counted again every thirty
-// seconds. The same rule as everywhere: lowest and highest only from five
-// payments. Figures only — nobody and no place is named.
-const SIZE_KEEP_MS = 30000;
+// own time zone, in the reader's currency, counted again every five
+// seconds so it moves as payments happen (9 Dec; it was thirty). Lowest
+// and highest from the first payment (see paymentSize). Figures only —
+// nobody and no place is named.
+const SIZE_KEEP_MS = 5000;
+const SIZE_MIN_PAYMENTS = 1;
 const sizeKept = new Map();
 async function sizeToday({ currency, tz, now = new Date() } = {}) {
   const target = /^[A-Z]{3}$/.test(String(currency || '').toUpperCase()) ? String(currency).toUpperCase() : REFERENCE_CURRENCY;
@@ -375,7 +388,7 @@ async function sizeToday({ currency, tz, now = new Date() } = {}) {
   const w = periodWindow('today', now, zone);
   const groups = await windowGroups({ from: w.from, to: null, bucket: w.bucket, tz: zone });
   const cur = await foldWindow(groups, { accountCountries: await resolveAccountCountries(), rateTo: makeRateResolver(target), target });
-  const value = { success: true, currency: target, timezone: zone, from: w.from.toISOString(), asOf: now.toISOString(), payments: cur.payments, everySeconds: SIZE_KEEP_MS / 1000, ...paymentSize(cur) };
+  const value = { success: true, currency: target, timezone: zone, from: w.from.toISOString(), asOf: now.toISOString(), payments: cur.payments, everySeconds: SIZE_KEEP_MS / 1000, ...paymentSize(cur, SIZE_MIN_PAYMENTS) };
   if (sizeKept.size > 500) sizeKept.clear();
   sizeKept.set(key, { at: now, value });
   return value;

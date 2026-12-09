@@ -17,7 +17,7 @@
 // "Books balance", "Money paid" rather than "Money moved", "Counted" rather
 // than "Data complete", no "issued", "legs", "custody" or "split". If a
 // figure needs a word of finance to explain it, the explanation is wrong.
-import { useState as useState76, useEffect as useEffect71, useMemo as useMemo18 } from "react";
+import { useState as useState76, useEffect as useEffect71, useMemo as useMemo18, useRef as useRef114 } from "react";
 import {
   Scale as CovScale, Database as CovData, RefreshCw as CovRates, FlaskConical as CovTest, ChevronRight as CovChevron,
   Download as CovDownload, FileSpreadsheet as CovSheet, ShieldCheck as CovShield, Info as CovInfo, CalendarDays as CovCal,
@@ -283,22 +283,47 @@ function CoverageChartReader({ view, metric, money, axisMoney }) {
 
 // PAYMENT SIZE, TODAY, UP TO NOW (30 Nov): lowest, average and highest
 // since midnight where the reader is, asked for on opening the screen and
-// every thirty seconds after, so it is the figure for the moment they are
-// looking — not for the 7 or 30 days the switch above is on. Closed until
-// tapped: one row with a side arrow; open, three rows one under another.
+// every five seconds after (9 Dec; it was thirty), so it is the figure for
+// the moment they are looking — not for the 7 or 30 days the switch above
+// is on. Lowest and highest from the first payment of the day. When a
+// figure changes it says which way, ▲ or ▼, for a few seconds: the card
+// moves as the day's payments come in. Closed until tapped: one row with a
+// side arrow; open, three rows one under another.
+function coverageSizeMoves(prev, next) {
+  const out = {};
+  if (!prev || !next) return out;
+  for (const k of ["lowest", "average", "highest"]) {
+    const a = prev[k], b = next[k];
+    if (a == null || b == null || a === b) continue;
+    out[k] = b > a ? "up" : "down";
+  }
+  return out;
+}
+
 function CoverageSizeToday({ currency, tz, fullFig }) {
   const [size, setSize] = useState76(null);
   const [down, setDown] = useState76(false);
   const [open, setOpen] = useState76(false);
+  const [moves, setMoves] = useState76({});
+  const last = useRef114(null);
+  const fade = useRef114(0);
+  useEffect71(() => () => clearTimeout(fade.current), []);
   useEffect71(() => {
     let alive = true;
     let timer = 0;
     const ask = () => {
-      if (typeof document !== "undefined" && document.hidden) { timer = setTimeout(ask, 30000); return; }
+      if (typeof document !== "undefined" && document.hidden) { timer = setTimeout(ask, 5000); return; }
       GloobalApi.getCoverageSize(currency, tz).then((r) => {
         if (!alive) return;
-        if (r) { setSize(r); setDown(false); } else setDown(true);
-        timer = setTimeout(ask, Math.max(15, Number(r && r.everySeconds) || 30) * 1000);
+        if (r) {
+          // A new day (or another currency) starts fresh, not as a move.
+          const same = last.current && last.current.from === r.from && last.current.currency === r.currency;
+          const m = same ? coverageSizeMoves(last.current, r) : {};
+          last.current = r;
+          setSize(r); setDown(false);
+          if (Object.keys(m).length) { setMoves(m); clearTimeout(fade.current); fade.current = setTimeout(() => setMoves({}), 6000); }
+        } else setDown(true);
+        timer = setTimeout(ask, Math.max(5, Number(r && r.everySeconds) || 5) * 1000);
       });
     };
     ask();
@@ -311,8 +336,8 @@ function CoverageSizeToday({ currency, tz, fullFig }) {
       <CovChevron size={16} color={T.inkFaint} style={{ flexShrink: 0, transform: open ? "rotate(90deg)" : "none", transition: "transform 0.18s ease" }} />
     </button>
     {open ? <div data-testid="coverage-size-rows" style={{ padding: "0 14px 12px" }}>
-      {[["Lowest", size && size.lowest], ["Average", size && size.average], ["Highest", size && size.highest]].map(([label, value]) => <div key={label} style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 10, padding: "8px 0", borderTop: `1px solid ${T.line}` }}><span style={{ fontSize: 12.5, fontWeight: 700, color: T.inkSoft, flexShrink: 0 }}>{label}</span><b style={{ fontFamily: T.fontDisplay, fontSize: 14, color: T.ink, minWidth: 0, textAlign: "right", overflowWrap: "anywhere" }}>{value == null ? "–" : fullFig(value)}</b></div>)}
-      {!size ? null : size.average == null ? <div style={{ fontSize: 11, fontWeight: 600, color: T.inkFaint, marginTop: 4 }}>No payments today yet</div> : size.lowest == null ? <div style={{ fontSize: 11, fontWeight: 600, color: T.inkFaint, marginTop: 4, lineHeight: 1.4 }}>{`${coverageCount(size.payments)} today so far. Lowest and highest show from ${size.minPayments} payments, so no single payment is pointed at`}</div> : <div style={{ fontSize: 11, fontWeight: 600, color: T.inkFaint, marginTop: 4 }}>{`${coverageCount(size.payments)} payments today so far`}</div>}
+      {[["Lowest", "lowest"], ["Average", "average"], ["Highest", "highest"]].map(([label, k]) => { const value = size && size[k]; const mv = moves[k]; return <div key={label} data-testid={`coverage-size-${k}`} style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 10, padding: "8px 0", borderTop: `1px solid ${T.line}` }}><span style={{ fontSize: 12.5, fontWeight: 700, color: T.inkSoft, flexShrink: 0 }}>{label}</span><span style={{ display: "flex", alignItems: "baseline", gap: 6, minWidth: 0 }}>{mv ? <span data-testid={`coverage-size-${k}-move`} aria-label={mv === "up" ? "went up" : "went down"} style={{ fontSize: 10, fontWeight: 800, color: T.accent }}>{mv === "up" ? "▲" : "▼"}</span> : null}<b style={{ fontFamily: T.fontDisplay, fontSize: 14, color: mv ? T.accent : T.ink, minWidth: 0, textAlign: "right", overflowWrap: "anywhere", transition: "color 0.6s ease" }}>{value == null ? "–" : fullFig(value)}</b></span></div>; })}
+      {!size ? null : size.average == null ? <div style={{ fontSize: 11, fontWeight: 600, color: T.inkFaint, marginTop: 4 }}>No payments today yet · shows here as soon as one is made</div> : <div style={{ fontSize: 11, fontWeight: 600, color: T.inkFaint, marginTop: 4 }}>{`${coverageCount(size.payments)} ${size.payments === 1 ? "payment" : "payments"} today so far · updates every few seconds`}</div>}
     </div> : null}
   </div></CoverageCard>;
 }

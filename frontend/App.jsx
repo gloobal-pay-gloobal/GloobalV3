@@ -787,10 +787,24 @@ function readReferralCodeFromUrl() {
   if (typeof window === "undefined") return "";
   try {
     const raw = new URLSearchParams(window.location.search).get("ref");
-    return raw ? decodeURIComponent(raw).trim() : "";
+    if (raw) return decodeURIComponent(raw).trim();
   } catch (e) {
     return "";
   }
+  return readReferralFromPayLink();
+}
+
+// (9 Dec, the founder) A shop's QR is also its invite. Someone without
+// GLOOBAL scans the QR on the wall with the phone's own camera, the app
+// opens on the pay link, and they make an account first: the account the
+// QR names is already in the referral step, so the shop that brought them
+// is counted. It stays a suggestion — the referral step shows the name
+// behind it, it can be changed or skipped like any invite link, and an
+// invite link's ?ref= wins over the QR. Nothing printed changes: the QR
+// already carries the account's GLOOBAL ID.
+function readReferralFromPayLink() {
+  const link = readPayLinkFromUrl();
+  return link && link.gloobalId ? link.gloobalId : "";
 }
 // The permissions gate (PermissionsGateScreen) is a once-ever onboarding
 // screen, not something a returning visitor should see again on every

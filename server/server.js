@@ -13,6 +13,7 @@ const LedgerEntry = require('./models/LedgerEntry');
 const Referral = require('./models/Referral');
 const ReferralEarning = require('./models/ReferralEarning');
 const { resolveReferrer } = require('./lib/defaultReferrer');
+const { payMethodFor } = require('./lib/payVia');
 const { recordShopVisit, shopVisitors } = require('./lib/shopVisits');
 // Three levels deep: 1% of a Creator Share to whoever invited the payer,
 // 0.5% to whoever invited them, 0.25% one further up. Paid by Gloobal; the
@@ -11180,6 +11181,10 @@ app.post('/api/transactions/send', writeLimit, requireAuth, requireSelf('senderS
       pin,
       idempotencyKey,
       payMethod,
+      // (9 Dec) Where the payment was made from when it was not GLOOBAL
+      // itself: "helloo". The method stays the method (GLOOBAL Bank,
+      // PayLater, My Essentials) and the label says " · via Helloo".
+      via,
       // 0242: the key of the Essentials draw made for THIS payment (see
       // POST /api/essentials/draw). The server reads the draw itself; the
       // client never says how much came from Essentials.
@@ -11261,7 +11266,9 @@ app.post('/api/transactions/send', writeLimit, requireAuth, requireSelf('senderS
     const cleanIdempotencyKey = String(idempotencyKey || '').trim().slice(0, 120);
     // How it was paid ("Gloobal Bank", "Gloobal PayLater", ...). Recorded so
     // the PayLater screen can list its own charges instead of inventing them.
-    const cleanPayMethod = String(payMethod || '').trim().slice(0, 40);
+    // (9 Dec) The method as recorded, and " · via Helloo" when Helloo made
+    // the payment (lib/payVia.js).
+    const { method: cleanPayMethod, via: viaClean, withVia } = payMethodFor({ payMethod, via });
     // Denominated in the SENDER's own currency (see the check further down).
     // Raised from 5,000 because that ceiling, expressed in the recipient's
     // currency, made the usable limit swing wildly by corridor — about $53
@@ -11933,7 +11940,8 @@ app.post('/api/transactions/send', writeLimit, requireAuth, requireSelf('senderS
         senderInput: senderIdentifier,
         receiverInput: receiverIdentifier,
         maxPrototypeAmount,
-        payMethod: paySplit ? paySplit.label : (cleanPayMethod || null),
+        payMethod: withVia(paySplit ? paySplit.label : (cleanPayMethod || null)) || null,
+        via: viaClean || null,
         // 0245: which side of each account this payment belongs to. Paid
         // FROM the Creator side, or paid TO the receiver's creator name /
         // creator QR — everything else (GLOOBAL ID, mobile number, personal
@@ -12615,9 +12623,9 @@ app.post('/api/transactions/send', writeLimit, requireAuth, requireSelf('senderS
         );
         if (!linked.modifiedCount) {
           await Transaction.updateOne({ _id: completedTransaction._id }, {
-            $set: { 'metadata.payMethod': 'GLOOBAL Bank', 'metadata.essentialsPart': 0, 'metadata.bankPart': debitAmount, 'metadata.essentialsDrawId': null },
+            $set: { 'metadata.payMethod': withVia('GLOOBAL Bank'), 'metadata.essentialsPart': 0, 'metadata.bankPart': debitAmount, 'metadata.essentialsDrawId': null },
           });
-          completedTransaction.metadata = Object.assign({}, completedTransaction.metadata, { payMethod: 'GLOOBAL Bank', essentialsPart: 0, bankPart: debitAmount, essentialsDrawId: null });
+          completedTransaction.metadata = Object.assign({}, completedTransaction.metadata, { payMethod: withVia('GLOOBAL Bank'), essentialsPart: 0, bankPart: debitAmount, essentialsDrawId: null });
         }
       } catch (linkError) {
         console.error('Essentials draw link (non-fatal):', linkError);
@@ -15514,6 +15522,9 @@ app.get('/api/transactions/history/:symbolId', lookupLimit, requireAuth, require
         // The shop this payment was made to, when it was paid at a creator
         // name (see the send route's parties.receiver.creatorHandle).
         creatorHandle: transaction.metadata?.parties?.receiver?.creatorHandle || null,
+        // (9 Dec) Paid from the payer's Creator side (their shop), for the
+        // receipt's one-line "Personal → Shop".
+        fromCreator: Boolean(transaction.metadata?.fromCreator),
         // The Creator Share this payment carried. Written into metadata by
         // the send route; null on rows that predate it, which the client
         // treats as "no share" rather than inventing one.
@@ -15825,6 +15836,8 @@ app.get('/api/transactions/:symbolId', lookupLimit, requireAuth, requireSelf('sy
         // The shop this payment was made to, when it was paid at a creator
         // name (see the send route's parties.receiver.creatorHandle).
         creatorHandle: transaction.metadata?.parties?.receiver?.creatorHandle || null,
+        // (9 Dec) Paid from the payer's Creator side, for the receipt.
+        fromCreator: Boolean(transaction.metadata?.fromCreator),
         // The share leg's OWN reference, so a receipt rebuilt from this row
         // can name the share by its own id instead of the payment's. Null on
         // a payment whose payee shares nothing — there is no second leg, and

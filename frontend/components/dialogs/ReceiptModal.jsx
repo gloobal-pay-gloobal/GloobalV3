@@ -1219,7 +1219,7 @@ function ReceiptModal({ receipt, onClose, onDone, onRevealShare, shareTabRequest
     label={<GloobalWordmark suffix=" ID" />}
     value={<ColoredGloobalId id={receipt.id} />}
     mono
-  />}{
+  />}{receipt.sides && <ReceiptRow label="Side" value={receipt.sides} testId="receipt-sides" />}{
     /* The holder, and the other leg of a coin exchange.
 
        Only on a coin receipt, and it carries the three facts a coin buy

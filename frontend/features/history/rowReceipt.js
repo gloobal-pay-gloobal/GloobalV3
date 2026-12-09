@@ -94,11 +94,24 @@ function receiptForRow(t, direction, ctx) {
   // leg, which was not "for" anything.
   const receipt = built && Array.isArray(t.items) && t.items.length && t.kind !== "share"
     ? Object.assign({}, built, { items: t.items }) : built;
+  // (9 Dec, the founder) Which side each end was, in one plain line:
+  // "Personal → Shop". The payer's end is the shop when it was paid from
+  // their Creator side; the payee's end is the shop when it was paid at a
+  // creator name. Not on a Creator Share leg or a coin receipt.
+  const sides = receipt && t.kind !== "share" ? receiptSides(t, direction) : "";
+  const withSides = sides ? Object.assign({}, receipt, { sides }) : receipt;
   // Paid at a shop: the receipt offers the way into its store (0138).
-  if (receipt && t.creatorHandle && direction !== "received" && t.kind !== "share") {
-    return Object.assign({}, receipt, { creatorHandle: t.creatorHandle });
+  if (withSides && t.creatorHandle && direction !== "received" && t.kind !== "share") {
+    return Object.assign({}, withSides, { creatorHandle: t.creatorHandle });
   }
-  return receipt;
+  return withSides;
+}
+
+function receiptSides(t, direction) {
+  const mineIsShop = t.role === "merchant";
+  const from = direction === "received" ? (t.fromCreator ? "Shop" : "Personal") : (mineIsShop ? "Shop" : "Personal");
+  const to = direction === "received" ? (mineIsShop ? "Shop" : "Personal") : (t.creatorHandle ? "Shop" : "Personal");
+  return `${from} → ${to}`;
 }
 
 // The account holder, as the four fields a coin receipt needs.

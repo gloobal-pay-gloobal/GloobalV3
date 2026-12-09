@@ -663,7 +663,10 @@ function mapServerTransaction(row, viewerSymbolId) {
     shareMovedToBalance: Boolean(row.shareMovedToBalance),
     shareMovedAt: row.shareMovedAt || null,
     // 0242: how it was paid, as recorded, with the Essentials / bank parts.
-    payMethodLabel: row.payMethod || "",
+    // (9 Dec) Helloo used to record "helloo" — where it was paid, not
+    // what paid it — and those payments were always from the GLOOBAL Bank
+    // balance. Newer ones carry the real method with " · via Helloo".
+    payMethodLabel: String(row.payMethod || "").trim().toLowerCase() === "helloo" ? "GLOOBAL Bank · via Helloo" : row.payMethod || "",
     essentialsPart: row.essentialsPart ?? null,
     bankPart: row.bankPart ?? null,
     // The reference of the payment this row is attached to.
@@ -686,6 +689,7 @@ function mapServerTransaction(row, viewerSymbolId) {
     // The shop's creator name when this payment was made TO a shop — the
     // name a paid row is listed under, and the store its receipt opens.
     creatorHandle: row.creatorHandle || null,
+    fromCreator: Boolean(row.fromCreator),
     memo: row.note || "",
     ledgerRecordId: null,
     // 0245: the side this row belongs to, as the server worked it out for

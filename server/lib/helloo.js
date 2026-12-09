@@ -349,6 +349,10 @@ function createHelloo(deps) {
     if (!rawCard) return rawCard;
     const out = Object.assign({}, rawCard);
     delete out.shopOnly;
+    // (9 Dec) Which side of them this chat is with, said outright: the
+    // handle alone cannot tell, since a person with a shop keeps their
+    // handle on their personal side too. Helloo pays to this side.
+    out.side = rawCard.handle && (rawCard.shopOnly || side !== 'self') ? 'shop' : 'self';
     if (rawCard.handle && (rawCard.shopOnly || side !== 'self')) {
       out.name = rawCard.shopName || rawCard.handle;
       // A shop wears its logo — never the owner's photo or emoji.

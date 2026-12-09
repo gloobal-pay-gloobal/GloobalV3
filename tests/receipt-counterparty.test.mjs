@@ -284,6 +284,9 @@ describe("a receipt names the other party, on both sides and after a reload", ()
     // identity appearing where the sender's belongs.
     assert.notEqual(received.gloobalId, B.symbolId, "the payee's own ID must never appear as the sender");
     assert.notEqual(shownIso(received), B.countryIso, "nor the payee's own flag");
+    // (9 Dec) And which side each end was, in one line.
+    assert.equal(await page.getByTestId("receipt-sides").innerText().then((t) => t.replace(/\s+/g, " ").trim()), "Side Personal → Personal");
+    if (process.env.SHOT) await page.getByRole("dialog", { name: "Transaction receipt" }).screenshot({ path: `${process.env.SHOT}/receipt-sides.png` });
 
     await context.close();
   });

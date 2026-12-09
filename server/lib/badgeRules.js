@@ -93,10 +93,16 @@ function createBadgeRules({ User, Transaction, SocialPost, WorkCard, badges, get
     const people = others.length ? await User.find({ _id: { $in: others } }).select('countryIso symbolId mobileNumber shopOwnerId').lean() : [];
     const byId = new Map(people.map((u) => [String(u._id), u]));
     const skip = new Set(['helloo-reach', 'helloo-giveback', 'ads', 'ad-view', 'essentials']);
+    // (9 Dec) A payment made with My Essentials money is written as
+    // "My Essentials" or "My Essentials + GLOOBAL Bank" (server.js, the
+    // send route), never as "essentials", so the skip above never caught
+    // it and Essentials payments counted towards the badge although the
+    // rule says they do not. Any part paid from Essentials leaves it out.
+    const fromEssentials = (m) => /essentials/i.test(String(m.payMethod || '')) || Number(m.essentialsPart) > 0;
     const counted = [];
     for (const r of rows) {
       const m = r.metadata || {};
-      if (r.authMethod === 'mandate' || skip.has(m.payMethod) || m.purpose === 'ads') continue;
+      if (r.authMethod === 'mandate' || skip.has(m.payMethod) || fromEssentials(m) || m.purpose === 'ads') continue;
       const other = byId.get(String(r.fromUserId) === String(me._id) ? String(r.toUserId) : String(r.fromUserId));
       if (!other) continue;
       // Your own shops, or the account that runs yours, are you.

@@ -87,3 +87,17 @@ test('names elsewhere: tiers by GLOOBAL ID — no pay badge before a first payme
   assert.deepEqual(t.N1, { social: 1, pay: 0, share: 0 });
   assert.equal(t.NOPE, undefined);
 });
+
+test('payments made with My Essentials money do not count, as the rule says (9 Dec)', async () => {
+  const users = [{ _id: 'shop1', countryIso: 'IN' }, { _id: 'p1', countryIso: 'IN' }];
+  const txs = [
+    { type: 'send', status: 'success', fromUserId: 'me', toUserId: 'shop1', amount: 500, currency: 'INR', metadata: { payMethod: 'My Essentials', essentialsPart: 500 }, createdAt: daysAgo(2) },
+    { type: 'send', status: 'success', fromUserId: 'me', toUserId: 'shop1', amount: 800, currency: 'INR', metadata: { payMethod: 'My Essentials + GLOOBAL Bank', essentialsPart: 300, bankPart: 500 }, createdAt: daysAgo(3) },
+    { type: 'send', status: 'success', fromUserId: 'me', toUserId: 'p1', amount: 400, currency: 'INR', metadata: { payMethod: 'GLOOBAL Bank' }, createdAt: daysAgo(4) },
+    { type: 'send', status: 'success', fromUserId: 'me', toUserId: 'p1', amount: 400, currency: 'INR', metadata: { payMethod: 'GLOOBAL PayLater' }, createdAt: daysAgo(5) },
+  ];
+  const out = await world({ txs, users }).mine('me');
+  assert.equal(out.pay.have.payments, 2, 'the bank and PayLater payments only');
+  assert.equal(out.pay.have.people, 1);
+  assert.equal(out.pay.tier, 1);
+});

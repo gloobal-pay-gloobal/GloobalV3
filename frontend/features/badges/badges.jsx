@@ -136,7 +136,7 @@ function BadgeFamily({ id, f }) {
         {f.pending && next.tier >= 2
           ? <div style={{ fontSize: 13.5, color: T.inkSoft, lineHeight: 1.5, padding: "8px 0 2px" }}>Coming soon: payments for work will be counted here. Your Work card is ready for it.</div>
           : nextNeeds.map((n) => <BadgeNeed key={n.key} need={n} have={f.have} colour={nextColour} />)}
-      </> : <div style={{ display: "flex", alignItems: "center", gap: 10, fontSize: 14, fontWeight: 700, color: colour }}><BdCheck size={18} strokeWidth={3} />Top level reached. The rules are checked again every month to keep it.</div>}
+      </> : <div style={{ display: "flex", alignItems: "center", gap: 10, fontSize: 14, fontWeight: 700, color: colour }}><BdCheck size={18} strokeWidth={3} />Top level reached. It is checked again each time your badges are counted, so keep to the rules to keep it.</div>}
     </div>
 
     <div style={card}>

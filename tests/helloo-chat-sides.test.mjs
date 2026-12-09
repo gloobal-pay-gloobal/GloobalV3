@@ -13,7 +13,7 @@ const match = (row, q) => Object.entries(q).every(([k, v]) => {
   if (k === '_id') return String(row._id) === String(v);
   return row[k] === v;
 });
-const query = (val) => ({ lean: () => query(val), select: () => query(val), sort: () => query(val), then: (a, b) => Promise.resolve(val).then(a, b) });
+const query = (val) => ({ lean: () => query(val), select: () => query(val), sort: () => query(val), limit: () => query(val), then: (a, b) => Promise.resolve(val).then(a, b) });
 const fake = {
   findOne: (q) => query(rows.find((r) => match(r, q)) || null),
   find: (q) => query(rows.filter((r) => match(r, q))),
@@ -86,4 +86,27 @@ test('an answered request with no sides uses the newest chat between the two', a
   const first = await chats.openChat('c3', 'd4', { mine: '', theirs: 'self' });
   const again = await chats.openChat('d4', 'c3');
   assert.equal(String(again._id), String(first._id));
+});
+
+// A private chat has its own place (9 Dec 2026): dialling, contacts, calls
+// and a request said yes to all open the everyday chat, new and empty.
+test('dialling someone you keep a private chat with opens a new, empty chat', async () => {
+  rows.length = 0;
+  const first = await chats.openChat('c3', 'd4', { mine: '', theirs: 'self' });
+  first.reads.find((r) => r.userId === 'c3').private = true;
+  first.reads.find((r) => r.userId === 'c3').savedName = 'Flat talk';
+  const again = await chats.openChat('c3', 'd4', { mine: '', theirs: 'self' });
+  assert.notEqual(String(again._id), String(first._id));
+  assert.match(first.pairKey, /~private~/);
+  // and the everyday chat is the one found from then on
+  assert.equal(String((await chats.openChat('c3', 'd4', { mine: '', theirs: 'self' }))._id), String(again._id));
+});
+
+test('a request said yes to never opens the private chat, even when it is the newest', async () => {
+  rows.length = 0;
+  const priv = await chats.openChat('c3', 'd4', { mine: '', theirs: 'self' });
+  priv.reads.find((r) => r.userId === 'd4').private = true;
+  priv.lastMessageAt = new Date();
+  const answered = await chats.openChat('d4', 'c3');
+  assert.notEqual(String(answered._id), String(priv._id));
 });

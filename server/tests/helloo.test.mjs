@@ -554,6 +554,36 @@ async function run() {
   const togNone = await call("GET", `/api/helloo/people/${userIds.A}/together`, { token: tokens.B });
   check("B–A together: zeros, not an error", togNone.status === 200 && togNone.body.calls.connected === 0 && togNone.body.messages.fromMe === 0, j(togNone.body));
 
+  console.log("\n21. a private chat has its own place");
+  const abOld = (await call("POST", "/api/helloo/chats", { token: tokens.A, body: { with: userIds.B } })).body?.chat?.id;
+  await call("POST", `/api/helloo/chats/${abOld}/messages`, { token: tokens.A, body: { clientId: "ab-secret", kind: "text", text: "Only between us" } });
+  const goPrivate = await call("POST", `/api/helloo/chats/${abOld}/prefs`, { token: tokens.A, body: { savedName: "Flat talk", private: true } });
+  check("A makes the A–B chat private under a name", goPrivate.status === 200, j(goPrivate.body));
+  const abNew = (await call("POST", "/api/helloo/chats", { token: tokens.A, body: { with: userIds.B } })).body?.chat?.id;
+  check("dialling B again opens a different chat", Boolean(abNew) && abNew !== abOld, `${abOld} ${abNew}`);
+  const newMsgs = await call("GET", `/api/helloo/chats/${abNew}/messages`, { token: tokens.A });
+  check("and it is empty", newMsgs.status === 200 && (newMsgs.body?.messages || []).length === 0, j(newMsgs.body));
+  const oldMsgs = await call("GET", `/api/helloo/chats/${abOld}/messages`, { token: tokens.A });
+  check("the private chat keeps its past", (oldMsgs.body?.messages || []).some((m) => m.text === "Only between us"));
+  const togPriv = await call("GET", `/api/helloo/people/${userIds.B}/together`, { token: tokens.A });
+  check("A–B together counts nothing from the private chat", togPriv.status === 200 && togPriv.body.messages.fromMe === 0 && togPriv.body.messages.fromThem === 0, j(togPriv.body?.messages));
+  const contactsAfter = await call("GET", "/api/helloo/contacts", { token: tokens.A });
+  check("B is still in A's contacts", JSON.stringify(contactsAfter.body || {}).includes(String(userIds.B)), j(contactsAfter.body));
+  check("under B's own name, not the private chat's", !JSON.stringify(contactsAfter.body || {}).includes("Flat talk"));
+  // A request answered opens the everyday chat, never the private one.
+  await call("POST", "/api/helloo/reach/allow", { token: tokens.B, body: { accountId: userIds.A, allowed: false } });
+  const ask2 = await call("POST", "/api/helloo/asks", { token: tokens.A, body: { to: userIds.B, text: "Asha, new topic" } });
+  const inbox3 = await call("GET", "/api/helloo/asks", { token: tokens.B });
+  const mine3 = (inbox3.body?.asks || []).find((a) => a.person?.accountId === userIds.A);
+  if (ask2.status === 201 && mine3) {
+    const yes = await call("POST", `/api/helloo/asks/${mine3.id}`, { token: tokens.B, body: { action: "allow" } });
+    check("B says yes: it lands in the everyday chat", yes.status === 200 && yes.body.chatId !== abOld, j(yes.body));
+    const seenByB = await call("GET", `/api/helloo/chats/${yes.body.chatId}/messages`, { token: tokens.B });
+    check("with only the request line, none of the private past", !(seenByB.body?.messages || []).some((m) => m.text === "Only between us") && (seenByB.body?.messages || []).some((m) => m.text === "Asha, new topic"), j(seenByB.body));
+  } else {
+    check("A could ask B again (or A already reaches B free)", ask2.status === 201 || ask2.body?.code === "not_needed", j(ask2.body));
+  }
+
 }
 
 run()

@@ -76,6 +76,7 @@ const HellooMessage = require('../models/HellooMessage');
 const HellooVoice = require('../models/HellooVoice');
 const HellooBlock = require('../models/HellooBlock');
 const HellooSavedContact = require('../models/HellooSavedContact');
+const { hellooPrivateKey, hellooIsPrivateKey } = require('./hellooPrivate');
 const SocialPost = require('../models/SocialPost');
 const HellooPresence = require('../models/HellooPresence');
 const CreatorLogo = require('../models/CreatorLogo');
@@ -574,11 +575,14 @@ function createHelloo(deps) {
     const shops = await User.find({ shopOwnerId: userId }).select('_id').lean();
     const ids = [userId, ...shops.map((x) => x._id)];
     let messages = 0;
+    // (9 Dec) Quiet goes by the CHAT a call was on, not by the person: a
+    // call on the everyday chat with someone you also keep a private chat
+    // with counts like anyone's. Calls on the private chat stay quiet.
     const quiet = new Set();
     for (const id of ids) {
       const all = await HellooConversation.find({ members: id, lastMessageAt: { $ne: null } }).sort({ lastMessageAt: -1 }).limit(200).lean();
       const open = all.filter((c) => { const st = stateOf(c, id); return !st.private && (!st.clearedAt || c.lastMessageAt > st.clearedAt); });
-      for (const c of all) if (stateOf(c, id).private && !c.group) for (const m of c.members) quiet.add(String(m));
+      for (const c of all) if (stateOf(c, id).private && !c.group) quiet.add(String(c._id));
       const counts = await Promise.all(open.map((c) => unreadFor(c, id)));
       messages += counts.reduce((n, v) => n + v, 0);
     }
@@ -586,8 +590,8 @@ function createHelloo(deps) {
     const since = new Date(Math.max(seen && seen.callsSeenAt ? new Date(seen.callsSeenAt).getTime() : 0, now - BADGE_CALL_DAYS * 864e5));
     // Nobody answered, or the caller gave up first. A call the person
     // declined themselves is one they saw.
-    const missed = await HellooCall.find({ calleeId: { $in: ids }, status: { $in: ['missed', 'cancelled'] }, createdAt: { $gt: since } }).select('callerId').limit(200).lean();
-    const calls = missed.filter((c) => !quiet.has(String(c.callerId))).length;
+    const missed = await HellooCall.find({ calleeId: { $in: ids }, status: { $in: ['missed', 'cancelled'] }, createdAt: { $gt: since } }).select('callerId conversationId').limit(200).lean();
+    const calls = missed.filter((c) => !(c.conversationId && quiet.has(String(c.conversationId)))).length;
     return { messages, calls, total: messages + calls, callsSeenAt: seen && seen.callsSeenAt ? seen.callsSeenAt : null };
   }
 
@@ -601,12 +605,15 @@ function createHelloo(deps) {
     };
   }
 
-  // Does `userId` keep their chat with `otherId` private? Used to keep a
-  // call's notification from naming the caller.
-  async function hellooIsPrivateFor(userId, otherId) {
+  // Does `userId` keep THIS chat private? Used to keep a call's
+  // notification from naming the caller. (9 Dec) It goes by the chat the
+  // call is on: a call on the everyday chat names the caller, even when
+  // you also keep a private chat with them — saying nothing would itself
+  // hint that a private chat exists.
+  async function hellooIsPrivateFor(userId, conversationOrId) {
     try {
-      const chats = await HellooConversation.find({ members: { $all: [userId, otherId], $size: 2 } }).select('reads').lean();
-      return chats.some((c) => Boolean(stateOf(c, userId).private));
+      const c = conversationOrId && conversationOrId.reads ? conversationOrId : await HellooConversation.findById(conversationOrId).select('reads').lean();
+      return Boolean(c && stateOf(c, userId).private);
     } catch (error) {
       return false;
     }
@@ -724,25 +731,45 @@ function createHelloo(deps) {
   // 'self' when it was their personal side you opened. With no sides at
   // all (an answered request), their newest chat is used, or a new one on
   // both people's usual sides.
+  // ── A PRIVATE CHAT HAS ITS OWN PLACE (9 Dec 2026, the founder) ──────────
+  //
+  // A chat either of the two keeps private is never the one opened by
+  // dialling their ID, tapping them in contacts, calling them, or saying
+  // yes to their request. It used to be: the app hid its past only on the
+  // screen of the one who opened it, and only until something reloaded —
+  // saying yes to a request then opened the whole private chat, past and
+  // all. Now the private chat is moved out of the pair's place
+  // (hellooPrivateKey) the first time anything would open it that way,
+  // and a new, empty chat takes the place: the everyday chat. The private
+  // one is still found only by typing its whole name; both are with the
+  // same person, under the one contact.
+  const isPrivateChat = (c) => Boolean(c && !c.group && (c.members || []).some((m) => stateOf(c, m).private));
+  const movePrivateOut = (c) => HellooConversation.updateOne({ _id: c._id, pairKey: c.pairKey }, { $set: { pairKey: hellooPrivateKey(c.pairKey, c._id) } }).catch(() => {});
+
   async function openChat(meId, otherId, sides) {
     const base = pairKeyOf(meId, otherId);
     const users = await User.find({ _id: { $in: [meId, otherId] } }).select('creatorProfile.handle shopOwnerId').lean();
     const meU = users.find((u) => sameId(u._id, meId));
     const otherU = users.find((u) => sameId(u._id, otherId));
     if (!sides) {
-      const newest = await HellooConversation.findOne({ members: { $all: [meId, otherId], $size: 2 } }).sort({ lastMessageAt: -1 }).lean();
+      const recent = await HellooConversation.find({ members: { $all: [meId, otherId], $size: 2 } }).sort({ lastMessageAt: -1 }).limit(20).lean();
+      const newest = recent.find((c) => !isPrivateChat(c) && !hellooIsPrivateKey(c.pairKey));
       if (newest) return newest;
     }
     const mineSide = sideKeyOf(meU, sides && sides.mine);
     const theirSide = sideKeyOf(otherU, sides && sides.theirs === 'self' ? 'self' : '');
     const key = pairSideKeyOf(meId, mineSide, otherId, theirSide);
     const found = await HellooConversation.findOne({ pairKey: key }).lean();
-    if (found) return found;
+    if (found && !isPrivateChat(found)) return found;
+    if (found) await movePrivateOut(found);
     // A chat from before chats had sides: it is this one if its sides match.
     const legacy = await HellooConversation.findOne({ pairKey: base }).lean();
     if (legacy && sideKeyOf(meU, stateOf(legacy, meId).side) === mineSide && sideKeyOf(otherU, stateOf(legacy, otherId).side) === theirSide) {
-      await HellooConversation.updateOne({ _id: legacy._id, pairKey: base }, { $set: { pairKey: key } }).catch(() => {});
-      return Object.assign({}, legacy, { pairKey: key });
+      if (isPrivateChat(legacy)) await movePrivateOut(legacy);
+      else {
+        await HellooConversation.updateOne({ _id: legacy._id, pairKey: base }, { $set: { pairKey: key } }).catch(() => {});
+        return Object.assign({}, legacy, { pairKey: key });
+      }
     }
     try {
       return await HellooConversation.findOneAndUpdate(
@@ -1101,7 +1128,7 @@ function createHelloo(deps) {
     }
     emit(done.callerId, { type: 'call-update', call: callOut(done, done.callerId, people, chat) });
     emit(done.calleeId, { type: 'call-update', call: callOut(done, done.calleeId, people, chat) });
-    if (status === 'missed' && pushService.isPushEnabled() && !sockets.has(String(done.calleeId)) && !(await hellooIsPrivateFor(done.calleeId, done.callerId))) {
+    if (status === 'missed' && pushService.isPushEnabled() && !sockets.has(String(done.calleeId)) && !(await hellooIsPrivateFor(done.calleeId, chat || done.conversationId))) {
       const caller = personIn(chat, done.callerId, people);
       pushTo(done.calleeId, {
         v: 1, app: 'helloo', category: 'transactional', type: 'helloo_missed_call', callId: String(done._id),
@@ -2512,8 +2539,14 @@ function createHelloo(deps) {
           const otherId = conversation.members.find((m) => !sameId(m, req.authUser._id));
           const otherU = await User.findById(otherId).select('creatorProfile.handle shopOwnerId').lean();
           const key = pairSideKeyOf(req.authUser._id, sideKeyOf(req.authUser, req.body.side), otherId, sideKeyOf(otherU, stateOf(conversation, otherId).side));
-          if (key !== conversation.pairKey) {
-            const there = await HellooConversation.findOne({ pairKey: key }).select('_id').lean();
+          // A private chat keeps its own place on whichever side it moves to.
+          if (hellooIsPrivateKey(conversation.pairKey) || isPrivateChat(conversation)) {
+            set.pairKey = hellooPrivateKey(key, conversation._id);
+          } else if (key !== conversation.pairKey) {
+            let there = await HellooConversation.findOne({ pairKey: key }).select('_id pairKey reads members group').lean();
+            // (9 Dec) A private chat sitting there moves to its own place
+            // instead: "you already have a chat with them" would give it away.
+            if (there && !sameId(there._id, conversation._id) && isPrivateChat(there)) { await movePrivateOut(there); there = null; }
             if (there && !sameId(there._id, conversation._id)) {
               return res.status(409).json({ success: false, code: 'chat_exists_there', message: req.body.side === 'self' ? 'You already have a personal chat with them.' : 'Your shop already has a chat with them.' });
             }
@@ -2548,6 +2581,23 @@ function createHelloo(deps) {
           const other = conversation.members.find((m) => !sameId(m, req.authUser._id));
           const owner = req.hellooOwner._id;
           if (other && !sameId(other, owner)) await HellooSavedContact.updateOne({ owner, contact: other }, { $set: { name: savedName }, $setOnInsert: { owner, contact: other } }, { upsert: true }).catch(() => {});
+        }
+        // (9 Dec) Making a chat private keeps the person in your contacts —
+        // under their own name and number, never the private chat's name —
+        // and moves the private chat out of your everyday place with them:
+        // dialling them or tapping them in contacts opens a new, empty chat,
+        // and the private one opens only by its name.
+        if (isPrivate && !mine.private && !conversation.group && (conversation.members || []).length === 2) {
+          const other = conversation.members.find((m) => !sameId(m, req.authUser._id));
+          const owner = req.hellooOwner._id;
+          if (other && !sameId(other, owner)) {
+            // A name you saved them under stays — unless it is the private
+            // chat's own name, which must not show anywhere else.
+            const had = await HellooSavedContact.findOne({ owner, contact: other }).select('name').lean().catch(() => null);
+            const wipe = !had || hellooNameKey(had.name) === hellooNameKey(savedName) || hellooNameKey(had.name) === hellooNameKey(mine.savedName);
+            await HellooSavedContact.updateOne({ owner, contact: other }, { $set: wipe ? { name: '' } : {}, $setOnInsert: { owner, contact: other } }, { upsert: true }).catch(() => {});
+          }
+          if (!hellooIsPrivateKey(conversation.pairKey)) await movePrivateOut(conversation);
         }
         return res.json({
           success: true,
@@ -3065,7 +3115,7 @@ function createHelloo(deps) {
         if (pushService.isPushEnabled()) {
           // A call from a chat the callee keeps private still rings — a
           // call cannot wait to be looked for — but never says who it is.
-          const hush = await hellooIsPrivateFor(other._id, me);
+          const hush = await hellooIsPrivateFor(other._id, conversation);
           pushTo(other._id, {
             v: 1, app: 'helloo', category: 'transactional', type: 'helloo_call', callId: String(call._id),
             title: hush ? 'Helloo' : (forCallee.person.name || 'Helloo'),
@@ -3088,7 +3138,9 @@ function createHelloo(deps) {
         const rows = await HellooCall.find({ $or: [{ callerId: me }, { calleeId: me }] }).sort({ createdAt: -1 }).limit(100).lean();
         const people = await cardsFor(rows.flatMap((r) => [r.callerId, r.calleeId]));
         const chatOf = await chatsOfCalls(rows);
-        const mine = rows.filter((r) => { const c = chatOf.get(String(r.conversationId)); return !c || onMySide(req, c); });
+        // (9 Dec) A call on a chat you keep private is not in your call
+        // history: the list is on the screen for anyone to see.
+        const mine = rows.filter((r) => { const c = chatOf.get(String(r.conversationId)); return !c || (onMySide(req, c) && !stateOf(c, me).private); });
         return res.json({ success: true, calls: mine.map((r) => callOut(r, me, people, chatOf.get(String(r.conversationId)))) });
       } catch (error) {
         console.error('Helloo call log error:', error);
@@ -3194,10 +3246,15 @@ function createHelloo(deps) {
         const me = req.authUser._id;
         const other = oid(req.params.id);
         if (!other) return res.status(404).json({ success: false, message: 'Not here.' });
-        const chatIds = (await HellooConversation.find({ members: { $all: [me, other], $size: 2 } }).select('_id').lean()).map((c) => c._id);
+        // (9 Dec) "Together" counts only what is not private to you: a
+        // count of messages or a "since" from a private chat would show on
+        // their card what the chat list hides.
+        const pairChats = await HellooConversation.find({ members: { $all: [me, other], $size: 2 } }).select('_id reads').lean();
+        const chatIds = pairChats.filter((c) => !stateOf(c, me).private).map((c) => c._id);
+        const privateIds = pairChats.filter((c) => stateOf(c, me).private).map((c) => c._id);
         const [calls, msgs, money] = await Promise.all([
           HellooCall.aggregate([
-            { $match: { $or: [{ callerId: me, calleeId: other }, { callerId: other, calleeId: me }] } },
+            { $match: { $or: [{ callerId: me, calleeId: other }, { callerId: other, calleeId: me }], conversationId: { $nin: privateIds } } },
             { $group: { _id: '$status', n: { $sum: 1 }, seconds: { $sum: '$seconds' }, video: { $sum: { $cond: ['$video', 1, 0] } }, first: { $min: '$createdAt' }, last: { $max: '$createdAt' } } },
           ]),
           chatIds.length

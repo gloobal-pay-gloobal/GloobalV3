@@ -164,12 +164,12 @@ async function setUp() {
   await Promise.all([IN_PAYER, US_PAYER, US_MERCHANT, IN_MERCHANT, JP_MERCHANT, ZERO_MERCHANT].map(setPin));
 
   await Promise.all([
-    User.updateOne({ symbolId: IN_PAYER }, { $set: { countryIso: "IN", balance: 500000, cashbackRate: 0 } }),
-    User.updateOne({ symbolId: US_PAYER }, { $set: { countryIso: "US", balance: 500000, cashbackRate: 0 } }),
-    User.updateOne({ symbolId: US_MERCHANT }, { $set: { countryIso: "US", balance: 0, cashbackRate: 0.05 } }),
-    User.updateOne({ symbolId: IN_MERCHANT }, { $set: { countryIso: "IN", balance: 0, cashbackRate: 0.02 } }),
-    User.updateOne({ symbolId: JP_MERCHANT }, { $set: { countryIso: "JP", balance: 0, cashbackRate: 0.03 } }),
-    User.updateOne({ symbolId: ZERO_MERCHANT }, { $set: { countryIso: "IN", balance: 0, cashbackRate: 0 } }),
+    User.updateOne({ symbolId: IN_PAYER }, { $set: { countryIso: "IN", balance: 500000, cashbackRate: 0, hoomanShareRate: null } }),
+    User.updateOne({ symbolId: US_PAYER }, { $set: { countryIso: "US", balance: 500000, cashbackRate: 0, hoomanShareRate: null } }),
+    User.updateOne({ symbolId: US_MERCHANT }, { $set: { countryIso: "US", balance: 0, cashbackRate: 0.05, hoomanShareRate: null } }),
+    User.updateOne({ symbolId: IN_MERCHANT }, { $set: { countryIso: "IN", balance: 0, cashbackRate: 0.02, hoomanShareRate: null } }),
+    User.updateOne({ symbolId: JP_MERCHANT }, { $set: { countryIso: "JP", balance: 0, cashbackRate: 0.03, hoomanShareRate: null } }),
+    User.updateOne({ symbolId: ZERO_MERCHANT }, { $set: { countryIso: "IN", balance: 0, cashbackRate: 0, hoomanShareRate: null } }),
   ]);
 
   await Country.create([

@@ -907,6 +907,15 @@ const publicUserPayload = async (user) => {
     // back to the long link" rather than as an error.
     referralCode: await ensureReferralCode(user),
     cashbackRate: Number(user.cashbackRate) || 0,
+    // Update 84: the owner sees both sides. creatorShareRate = cashbackRate;
+    // hoomanShareRate is the personal side's rate (null-set reads as the
+    // creator side's). hoomanShareRateSet says whether it was ever chosen,
+    // and hoomanShareNotice whether the one-time note should still show.
+    creatorShareRate: require('./lib/creatorShare').creatorRateOf(user),
+    hoomanShareRate: require('./lib/creatorShare').hoomanRateOf(user),
+    hoomanShareRateSet: user.hoomanShareRate !== null && user.hoomanShareRate !== undefined,
+    hoomanShareNotice: !user.hoomanShareNoticeAt
+      && require('./lib/creatorShare').hoomanRateOf(user) > 0,
     // Accounts created before the balance field existed have no value stored,
     // and `undefined` would render as a blank balance card rather than a
     // number. They open at the same float a new account does.
@@ -2634,6 +2643,10 @@ app.post('/api/register-symbol', registerLimit, async (req, res) => {
       countryIso: resolvedCountryIso,
       referredBy: validReferrerId,
       referralChain,
+      // Update 84: a new account's personal side shares nothing until they
+      // choose otherwise. (null is kept for older accounts only.)
+      hoomanShareRate: 0,
+      hoomanShareNoticeAt: createdAt,
       symbolIdHistory: [
         { symbolId: cleanSymbolId, action: 'created', createdAt, changedAt: createdAt, replacedBy: null }
       ]
@@ -5232,6 +5245,10 @@ function publicCreator(user, logoDataUrl) {
     // them needs and the price list already implies.
     countryIso: user.countryIso || '',
     handle: profile.handle || null,
+    // Update 84: the shop's Creator Share — the creator side's rate, which
+    // is what a payer at this page pays under. Left out when the caller did
+    // not load cashbackRate, so a missing field never reads as 0%.
+    cashbackRate: user.cashbackRate === undefined ? undefined : require('./lib/creatorShare').creatorRateOf(user),
     handleFirst: profile.handleFirst || '',
     handleLast: profile.handleLast || '',
     logo: logoDataUrl || null,
@@ -7973,7 +7990,15 @@ function cleanResolvedTransactionUserPayload(resolved) {
     // before they pay, and this route is the only lookup they perform, so
     // withholding it here is what made every recipient card read "0.00%"
     // regardless of what the account had actually set.
-    cashbackRate: Number(resolved.user.cashbackRate) || 0,
+    //
+    // Update 84: the rate of the SIDE being paid. A lookup pays the person
+    // (hooman side) unless the account is itself a shop, so cashbackRate
+    // here is that side's rate; both are given too, for a screen that lets
+    // the payer pick the shop.
+    cashbackRate: require('./lib/creatorShare').lookupRateOf(resolved.user),
+    shareSide: require('./lib/creatorShare').isShopAccount(resolved.user) ? 'creator' : 'hooman',
+    hoomanShareRate: require('./lib/creatorShare').hoomanRateOf(resolved.user),
+    creatorShareRate: require('./lib/creatorShare').creatorRateOf(resolved.user),
     // The country this account is registered in — the receiving side of a
     // payment, and the only authority on it.
     //
@@ -8906,13 +8931,41 @@ function computeSeed(seed) {
 // zero — sharing nothing is a valid choice, and simply plants no seed.
 const MAX_CREATOR_CASHBACK_RATE = 0.07;
 
+// POST /api/creator/share-notice — Update 84. The one-time note "Your
+// personal side now has its own share" was seen. Answering it (either way)
+// stores the time so it never shows again; choosing 0% goes through the
+// rate route with side 'hooman', which stamps the same time.
+app.post('/api/creator/share-notice', writeLimit, requireAuth, requireSelf('symbolId'), async (req, res) => {
+  try {
+    const cleanSymbolId = String(req.body?.symbolId || '').trim();
+    if (!cleanSymbolId) return res.status(400).json({ message: 'Gloobal ID is required.' });
+    const user = await User.findOne({ symbolId: cleanSymbolId });
+    if (!user) return res.status(404).json({ message: 'No account found for this Gloobal ID.' });
+    if (!user.hoomanShareNoticeAt) {
+      user.hoomanShareNoticeAt = new Date();
+      await user.save();
+    }
+    return res.status(200).json({ ok: true, hoomanShareNoticeAt: user.hoomanShareNoticeAt });
+  } catch (error) {
+    console.error('Share notice error:', error);
+    return res.status(500).json({ message: 'Server error while saving that.' });
+  }
+});
+
 // PATCH /api/creator/cashback-rate — a Creator sets the share of every payment
 // they hand back to whoever paid them. Each Creator picks their own rate;
 // Gloobal does not set one centrally. Stored as a decimal (1% = 0.01).
 app.patch('/api/creator/cashback-rate', writeLimit, requireAuth, requireSelf('symbolId'), async (req, res) => {
   try {
     const cleanSymbolId = String(req.body?.symbolId || '').trim();
-    const rate = Number(req.body?.cashbackRate);
+    const rate = Number(req.body?.cashbackRate ?? req.body?.rate);
+    // Update 84: which side's share — 'creator' (default, so older clients
+    // keep setting what they always set) or 'hooman'.
+    const rawSide = req.body?.side;
+    const side = rawSide === undefined || rawSide === null || rawSide === '' ? 'creator' : String(rawSide);
+    if (side !== 'creator' && side !== 'hooman') {
+      return res.status(400).json({ message: "side must be 'hooman' or 'creator'." });
+    }
 
     if (!cleanSymbolId) {
       return res.status(400).json({ message: 'Gloobal ID is required.' });
@@ -8928,10 +8981,27 @@ app.patch('/api/creator/cashback-rate', writeLimit, requireAuth, requireSelf('sy
       return res.status(404).json({ message: 'No account found for this Gloobal ID.' });
     }
 
-    user.cashbackRate = rate;
+    const share = require('./lib/creatorShare');
+    if (side === 'hooman') {
+      user.hoomanShareRate = rate;
+      user.hoomanShareNoticeAt = user.hoomanShareNoticeAt || new Date();
+    } else {
+      // Fixing the creator side on an account whose hooman side was never
+      // set would silently move the personal share too (null reads as
+      // cashbackRate). Pin the hooman side to what it read as before.
+      if (user.hoomanShareRate === null || user.hoomanShareRate === undefined) {
+        user.hoomanShareRate = share.hoomanRateOf(user);
+      }
+      user.cashbackRate = rate;
+    }
     await user.save();
 
-    return res.status(200).json({ cashbackRate: user.cashbackRate });
+    return res.status(200).json({
+      side,
+      cashbackRate: share.creatorRateOf(user),
+      creatorShareRate: share.creatorRateOf(user),
+      hoomanShareRate: share.hoomanRateOf(user),
+    });
   } catch (error) {
     console.error('Creator cashback rate error:', error);
     return res.status(500).json({ message: 'Server error while saving your cashback rate.' });
@@ -11680,7 +11750,11 @@ app.post('/api/transactions/send', writeLimit, requireAuth, requireSelf('senderS
     // into the sender's own currency) back. A seed is also planted purely
     // to track a bonus interest rate on that 10 for as long as it goes
     // unclaimed (see computeSeed / POST /api/assets/claim-interest).
-    const payeeCashbackRate = Number(receiver.cashbackRate) || 0;
+    // Update 84: each side has its own Creator Share. A payment to the
+    // creator name/QR (or to a shop's own account) uses cashbackRate; every
+    // other payment lands on the person and uses their hooman-side rate.
+    const payeeShare = require('./lib/creatorShare').payeeShareFor(receiver, { toCreator, hasCreatorName: hasCreatorName(receiver) });
+    const payeeCashbackRate = payeeShare.rate;
     // Rounded to each leg's own currency precision (audit fix — see
     // toMinorUnit's header comment): cashback/payeeReceives are the
     // receiver-currency face split, debitAmount/cashbackCredit are the
@@ -11970,6 +12044,8 @@ app.post('/api/transactions/send', writeLimit, requireAuth, requireSelf('senderS
         // QR) is the Personal side. History splits on these, never mixes.
         fromCreator: fromCreator === true,
         toCreator: toCreator === true && Boolean(receiver.creatorProfile && receiver.creatorProfile.handle),
+        // Update 84: whose Creator Share applied — 'hooman' or 'creator'.
+        shareSide: payeeShare.side,
         // What it was for: the basket's lines, when it was paid at a shop
         // and they add up to the amount (paymentItemsClean). Null otherwise.
         items: toCreator === true && receiver.creatorProfile && receiver.creatorProfile.handle
@@ -12843,6 +12919,8 @@ app.post('/api/transactions/send', writeLimit, requireAuth, requireSelf('senderS
       bankPart: completedTransaction.metadata?.bankPart ?? null,
       cashbackCurrency: senderCurrency,
       cashbackRate: payeeCashbackRate,
+      // Update 84: which side's share that rate is — 'hooman' or 'creator'.
+      shareSide: payeeShare.side,
       payeeReceives,
       // What actually left the sender's balance, in their own currency —
       // for a same-currency payment this equals the typed amount exactly.

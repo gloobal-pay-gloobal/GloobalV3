@@ -460,13 +460,23 @@ var GloobalApi = {
   // The backend caps it at 0.07 and answers 400 above that, 404 for an
   // unknown ID. Neither is swallowed: My Share is a promise to every future
   // payer, so "saved" must mean the server agreed.
-  async setCreatorCashbackRate(symbolId, cashbackRate) {
-    const result = await gloobalApiClient.patch("/api/creator/cashback-rate", {
-      symbolId,
-      cashbackRate
-    });
-    const saved = Number(result && result.cashbackRate);
+  //
+  // Update 84: each side has its own share. `side` is "hooman" (the person,
+  // paid by ID / number / personal QR) or "creator" (the shop, paid at the
+  // creator name). Left out, the server treats it as "creator" — what this
+  // call always set. The answer is the saved rate of THAT side.
+  async setCreatorCashbackRate(symbolId, cashbackRate, side) {
+    const body = { symbolId, cashbackRate };
+    if (side === "hooman" || side === "creator") body.side = side;
+    const result = await gloobalApiClient.patch("/api/creator/cashback-rate", body);
+    const saved = Number(result && (side === "hooman" ? result.hoomanShareRate : result.cashbackRate));
     return Number.isFinite(saved) ? saved : cashbackRate;
+  },
+
+  // POST /api/creator/share-notice — the one-time note about the personal
+  // side's own share was answered; it is not shown again.
+  async dismissHoomanShareNotice(symbolId) {
+    return gloobalApiClient.post("/api/creator/share-notice", { symbolId });
   },
 
   // --- Device authentication (WebAuthn passkeys) ------------------------

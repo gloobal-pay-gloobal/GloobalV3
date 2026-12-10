@@ -113,8 +113,8 @@ async function setUp() {
   attackerToken = await registerAccount(ATTACKER, "+919000000044", "Seed Integrity Attacker");
 
   await User.updateOne({ symbolId: SENDER }, { $set: { balance: 10000 } });
-  await User.updateOne({ symbolId: CREATOR }, { $set: { balance: 0, cashbackRate: 0.05 } });
-  await User.updateOne({ symbolId: PLAIN_RECEIVER }, { $set: { balance: 0, cashbackRate: 0 } });
+  await User.updateOne({ symbolId: CREATOR }, { $set: { balance: 0, cashbackRate: 0.05, hoomanShareRate: null } });
+  await User.updateOne({ symbolId: PLAIN_RECEIVER }, { $set: { balance: 0, cashbackRate: 0, hoomanShareRate: null } });
   await User.updateOne({ symbolId: ATTACKER }, { $set: { balance: 10000 } });
 }
 

@@ -103,7 +103,7 @@ async function setUp() {
   for (const account of ACCOUNTS) {
     await User.updateOne(
       { symbolId: account.id },
-      { $set: { countryIso: account.iso, balance: account.opening, cashbackRate: account.share } }
+      { $set: { countryIso: account.iso, balance: account.opening, cashbackRate: account.share, hoomanShareRate: null } }
     );
   }
   await Country.create([

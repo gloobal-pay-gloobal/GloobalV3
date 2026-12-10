@@ -680,7 +680,7 @@ async function run() {
 
   const rcPayer = await seedAccount({ seed: 80, mobileNumber: "+919000000180", countryIso: "IN", balance: 50000, fullName: "Payer Person" });
   const rcPayee = await seedAccount({ seed: 81, mobileNumber: "+449000000181", countryIso: "GB", balance: 0, fullName: "Payee Person" });
-  await User.updateOne({ _id: rcPayee.user._id }, { $set: { cashbackRate: 0.01 } });
+  await User.updateOne({ _id: rcPayee.user._id }, { $set: { cashbackRate: 0.01, hoomanShareRate: null } });
   await ExchangeRate.deleteMany({});
   await ExchangeRate.create([
     { fromCurrency: "GBP", toCurrency: "INR", rate: 105, source: "test-seed", fetchedAt: new Date() },

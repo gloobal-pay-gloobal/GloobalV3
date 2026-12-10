@@ -138,7 +138,7 @@ async function setUp() {
   // Math.round(34.5) = 35 (rounds up, same "round half away from zero"
   // behaviour toMinorUnit always used, just now applied at the CORRECT
   // number of decimal places for this currency instead of always 2).
-  await User.updateOne({ symbolId: JAPAN_RECEIVER }, { $set: { balance: 0, cashbackRate: 0.0345 } });
+  await User.updateOne({ symbolId: JAPAN_RECEIVER }, { $set: { balance: 0, cashbackRate: 0.0345, hoomanShareRate: null } });
 }
 
 const send = (amount, note) =>

@@ -162,10 +162,10 @@ async function run() {
   await registerAccount(PLAIN, "+919000000603", "Plain Payee");
 
   await Promise.all([
-    User.updateOne({ symbolId: PAYER }, { $set: { countryIso: "IN", balance: 500000, cashbackRate: 0 } }),
+    User.updateOne({ symbolId: PAYER }, { $set: { countryIso: "IN", balance: 500000, cashbackRate: 0, hoomanShareRate: null } }),
     // A payee who shares 2% — this is what mints the Creator Share leg.
-    User.updateOne({ symbolId: CREATOR }, { $set: { countryIso: "IN", balance: 0, cashbackRate: 0.02 } }),
-    User.updateOne({ symbolId: PLAIN }, { $set: { countryIso: "IN", balance: 0, cashbackRate: 0 } }),
+    User.updateOne({ symbolId: CREATOR }, { $set: { countryIso: "IN", balance: 0, cashbackRate: 0.02, hoomanShareRate: null } }),
+    User.updateOne({ symbolId: PLAIN }, { $set: { countryIso: "IN", balance: 0, cashbackRate: 0, hoomanShareRate: null } }),
   ]);
 
   // ── 1 ──────────────────────────────────────────────────────────────────

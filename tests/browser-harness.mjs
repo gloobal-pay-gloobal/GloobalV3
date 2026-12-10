@@ -484,6 +484,15 @@ export async function installApi(context, options = {}) {
     return null;
   };
 
+  // Update 84 — the hooman side's rate (null/undefined reads as cashbackRate).
+  // Saved rates live in state, not on the account objects, because ACCOUNTS
+  // is shared between tests.
+  const savedRates = (account) => (state.shareRates || {})[account.symbolId] || {};
+  const creatorRateOfAccount = (account) => savedRates(account).cashbackRate ?? account.cashbackRate ?? 0.01;
+  const hoomanRateOfAccount = (account) => {
+    const own = "hoomanShareRate" in savedRates(account) ? savedRates(account).hoomanShareRate : account.hoomanShareRate;
+    return own === undefined || own === null ? creatorRateOfAccount(account) : own;
+  };
   const publicUser = (account) => ({
     // 0253: how this account confirms payments. options.paymentCheck seeds
     // it; PATCH /api/profile/security changes it.
@@ -499,7 +508,14 @@ export async function installApi(context, options = {}) {
     // hardcoded, so no test could describe a payee who shares nothing back —
     // and "shares nothing" is half of what the receipt's Reveal my share
     // button has to get right.
-    cashbackRate: account.cashbackRate ?? 0.01,
+    cashbackRate: creatorRateOfAccount(account),
+    // Update 84: each side's own Creator Share, as the real profile route
+    // returns them. An account with no hoomanShareRate reads as its
+    // cashbackRate on both sides — the real server's null rule.
+    creatorShareRate: creatorRateOfAccount(account),
+    hoomanShareRate: hoomanRateOfAccount(account),
+    hoomanShareRateSet: account.hoomanShareRate != null || savedRates(account).hoomanShareRate != null,
+    hoomanShareNotice: Boolean(account.hoomanShareNotice) && !(state.shareNoticeSeen || {})[account.symbolId],
     // The short handle the invite link uses instead of the Gloobal ID. The
     // real publicUserPayload mints one per account (ensureReferralCode in
     // server.js) and carries it on every response that carries a user, so a
@@ -779,7 +795,8 @@ export async function installApi(context, options = {}) {
     if (pathname === "/api/users/resolve") {
       const account = byIdentifier(url.searchParams.get("identifier"));
       if (!account) return json(404, { message: "No user found." });
-      return json(200, { user: publicUser(account) });
+      // Update 84: a lookup pays the person, so the rate is the hooman side's.
+      return json(200, { user: Object.assign(publicUser(account), { cashbackRate: hoomanRateOfAccount(account), shareSide: "hooman" }) });
     }
     // An ID that belongs to somebody is by definition NOT available. Getting
     // this backwards makes the login screen answer "No account found for this
@@ -909,7 +926,9 @@ export async function installApi(context, options = {}) {
       // Recorded before the response is built, so the very next call to a
       // history route sees it — the same ordering the real server has, where
       // the row is committed inside the payment's own transaction.
-      const cashbackRate = receiver.cashbackRate ?? 0.01;
+      // Update 84: the side being paid picks the rate, as server.js does.
+      const shareSide = body.toCreator === true ? "creator" : "hooman";
+      const cashbackRate = shareSide === "creator" ? creatorRateOfAccount(receiver) : hoomanRateOfAccount(receiver);
       const cashback = Number((destinationAmount * cashbackRate).toFixed(2));
       const cashbackCredit = Number(convert(cashback, receiver.currency, sender.currency).toFixed(2));
       state.ledger.push({
@@ -1046,6 +1065,7 @@ export async function installApi(context, options = {}) {
         cashback: cashbackCredit,
         cashbackCurrency: sender.currency,
         cashbackRate,
+        shareSide,
         payeeReceives: ZERO_DECIMAL.has(receiver.currency)
           ? Math.round(destinationAmount - cashback)
           : Number((destinationAmount - cashback).toFixed(2)),
@@ -1249,6 +1269,34 @@ export async function installApi(context, options = {}) {
       const id = decodeURIComponent(pathname.split("/")[3]);
       const who = byId(id);
       return json(200, { success: true, creator: { symbolId: id, handle: "test.creator", first: "test", last: "creator", displayName: (who && who.name) || "Test Creator", cashbackRate: 0.01 } });
+    }
+    // Update 84: the rate route takes a side; the one-time note can be put away.
+    if (pathname === "/api/creator/cashback-rate" && request.method() === "PATCH") {
+      const body = JSON.parse(request.postData() || "{}");
+      const who = byId(body.symbolId);
+      const side = body.side == null || body.side === "" ? "creator" : body.side;
+      const rate = Number(body.cashbackRate);
+      if (side !== "creator" && side !== "hooman") return json(400, { message: "side must be 'hooman' or 'creator'." });
+      if (!Number.isFinite(rate) || rate < 0 || rate > 0.07) return json(400, { message: "cashbackRate must be between 0 and 0.07 (0%–7%)." });
+      if (!who) return json(404, { message: "No account found for this Gloobal ID." });
+      state.shareRateCalls = state.shareRateCalls || [];
+      state.shareRateCalls.push({ symbolId: body.symbolId, side, rate });
+      state.shareRates = state.shareRates || {};
+      const saved = Object.assign({}, savedRates(who));
+      if (side === "hooman") {
+        saved.hoomanShareRate = rate;
+        state.shareNoticeSeen = Object.assign(state.shareNoticeSeen || {}, { [who.symbolId]: true });
+      } else {
+        if (!("hoomanShareRate" in saved) && (who.hoomanShareRate === undefined || who.hoomanShareRate === null)) saved.hoomanShareRate = hoomanRateOfAccount(who);
+        saved.cashbackRate = rate;
+      }
+      state.shareRates[who.symbolId] = saved;
+      return json(200, { side, cashbackRate: creatorRateOfAccount(who), creatorShareRate: creatorRateOfAccount(who), hoomanShareRate: hoomanRateOfAccount(who) });
+    }
+    if (pathname === "/api/creator/share-notice") {
+      const body = JSON.parse(request.postData() || "{}");
+      state.shareNoticeSeen = Object.assign(state.shareNoticeSeen || {}, { [body.symbolId]: true });
+      return json(200, { ok: true });
     }
     if (pathname.startsWith("/api/creator/")) return json(200, { cashbackRate: 0.01 });
 
@@ -1476,7 +1524,9 @@ export async function openPage(options = {}) {
     viewport: { width: 390, height: 844 },
     permissions: options.permissions || [],
     geolocation: options.geolocation,
-    locale: "en-GB"
+    locale: "en-GB",
+    // A screenshot a person will look at is taken at 2x; checks stay at 1.
+    ...(options.deviceScaleFactor ? { deviceScaleFactor: options.deviceScaleFactor } : {})
   });
   const api = await installApi(context, options);
   if (options.account) await seedSession(context, options.account, options);

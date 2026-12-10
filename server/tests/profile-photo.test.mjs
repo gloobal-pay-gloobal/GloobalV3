@@ -206,8 +206,8 @@ async function run() {
     resolved.body?.user && !Object.keys(resolved.body.user).some((k) => /photo|avatar|image/i.test(k)) && !resolved.text.includes("data:image"),
     Object.keys(resolved.body?.user || {}).join(","));
 
-  await User.updateOne({ symbolId: alice.id }, { $set: { balance: 1000, cashbackRate: 0 } });
-  await User.updateOne({ symbolId: bob.id }, { $set: { balance: 1000, cashbackRate: 0 } });
+  await User.updateOne({ symbolId: alice.id }, { $set: { balance: 1000, cashbackRate: 0, hoomanShareRate: null } });
+  await User.updateOne({ symbolId: bob.id }, { $set: { balance: 1000, cashbackRate: 0, hoomanShareRate: null } });
   const sent = await call("POST", "/api/transactions/send", {
     token: alice.token,
     body: { senderSymbolId: alice.id, receiverSymbolId: bob.id, sourceAmount: 100, amountBasis: "source", pin: PIN },

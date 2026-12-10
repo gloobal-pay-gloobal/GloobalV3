@@ -120,7 +120,7 @@ async function run() {
   const a = await register(7001, "+919000007001", "Asha Payer");
   const b = await register(7002, "+919000007002", "Bala Shop");
   const c = await register(7003, "+919000007003", "Chai Stall");
-  await User.updateOne({ symbolId: b.id }, { $set: { cashbackRate: 0.05 } });
+  await User.updateOne({ symbolId: b.id }, { $set: { cashbackRate: 0.05, hoomanShareRate: null } });
 
   const first = await pay(a, b, 200);
   const second = await pay(a, b, 100);

@@ -90,8 +90,8 @@ try {
   const priya = await register(7404, "+919000074040", "Priya Support");
   const asha = await register(7405, "+919000074050", "Asha India");
   const john = await register(7406, "+919000074060", "John USA");
-  await User.updateOne({ symbolId: asha.id }, { $set: { countryIso: "IN", balance: 50000, cashbackRate: 0 } });
-  await User.updateOne({ symbolId: john.id }, { $set: { countryIso: "US", balance: 500, cashbackRate: 0 } });
+  await User.updateOne({ symbolId: asha.id }, { $set: { countryIso: "IN", balance: 50000, cashbackRate: 0, hoomanShareRate: null } });
+  await User.updateOne({ symbolId: john.id }, { $set: { countryIso: "US", balance: 500, cashbackRate: 0, hoomanShareRate: null } });
   const U = async (id) => User.findOne({ symbolId: id }).lean();
   const S = { origin: ADMIN_SITE };
   const adm = adminToken((await U(founder.id))._id, founder.id);

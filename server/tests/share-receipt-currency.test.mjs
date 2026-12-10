@@ -124,8 +124,8 @@ async function setUp() {
   await registerAccount(IN_USER, "+919000000041", "India Payer");
   await registerAccount(US_MERCHANT, "+919000000042", "US Merchant");
 
-  await User.updateOne({ symbolId: IN_USER }, { $set: { countryIso: "IN", balance: IN_OPENING, cashbackRate: 0 } });
-  await User.updateOne({ symbolId: US_MERCHANT }, { $set: { countryIso: "US", balance: 0, cashbackRate: SHARE_RATE } });
+  await User.updateOne({ symbolId: IN_USER }, { $set: { countryIso: "IN", balance: IN_OPENING, cashbackRate: 0, hoomanShareRate: null } });
+  await User.updateOne({ symbolId: US_MERCHANT }, { $set: { countryIso: "US", balance: 0, cashbackRate: SHARE_RATE, hoomanShareRate: null } });
 
   await Country.create([
     { iso: "IN", name: "India", dialCode: "+91", localCurrency: "INR" },

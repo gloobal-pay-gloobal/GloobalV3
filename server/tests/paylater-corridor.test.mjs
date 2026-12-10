@@ -91,9 +91,9 @@ async function main() {
     { fromCurrency: "INR", toCurrency: "USD", rate: 1 / RATE, source: "test-seed", fetchedAt: new Date() },
   ]);
   await register(P, "P"); await register(A1, "A1"); await register(A2, "A2");
-  await User.updateOne({ symbolId: P.id }, { $set: { countryIso: "IN", balance: 5000000, cashbackRate: 0 } });
-  await User.updateOne({ symbolId: A1.id }, { $set: { countryIso: "US", balance: 1000, cashbackRate: 0 } });
-  await User.updateOne({ symbolId: A2.id }, { $set: { countryIso: "US", balance: 1000, cashbackRate: 0 } });
+  await User.updateOne({ symbolId: P.id }, { $set: { countryIso: "IN", balance: 5000000, cashbackRate: 0, hoomanShareRate: null } });
+  await User.updateOne({ symbolId: A1.id }, { $set: { countryIso: "US", balance: 1000, cashbackRate: 0, hoomanShareRate: null } });
+  await User.updateOne({ symbolId: A2.id }, { $set: { countryIso: "US", balance: 1000, cashbackRate: 0, hoomanShareRate: null } });
 
   // The USA's PayLater pool: $1,000 of My Assets held by US users.
   const a2 = await User.findOne({ symbolId: A2.id }).lean();

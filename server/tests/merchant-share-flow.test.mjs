@@ -58,6 +58,9 @@ const symbolId = (seed) => Array.from({ length: 12 }, (_, i) => SYMBOLS[(seed + 
 const SENDER = symbolId(3);
 const MERCHANT = symbolId(7);
 const PLAIN_RECEIVER = symbolId(4);
+// Update 84: a friend who also has a shop — two sides, two shares.
+const FRIEND = symbolId(5);
+let friendToken = null;
 const PIN = "246813";
 
 const untilConnected = () =>
@@ -103,16 +106,25 @@ async function setUp() {
   await registerAccount(PLAIN_RECEIVER, "+919000000023", "Share Flow Plain Receiver");
 
   await User.updateOne({ symbolId: SENDER }, { $set: { balance: 10000 } });
-  await User.updateOne({ symbolId: MERCHANT }, { $set: { balance: 0, cashbackRate: 0.05 } });
-  await User.updateOne({ symbolId: PLAIN_RECEIVER }, { $set: { balance: 0, cashbackRate: 0 } });
+  await User.updateOne({ symbolId: MERCHANT }, { $set: { balance: 0, cashbackRate: 0.05, hoomanShareRate: null } });
+  friendToken = await registerAccount(FRIEND, "+919000000024", "Share Flow Friend With Shop");
+  await User.updateOne({ symbolId: FRIEND }, { $set: { balance: 0, cashbackRate: 0.04, "creatorProfile.handle": "friendshop" } });
+  await User.updateOne({ symbolId: PLAIN_RECEIVER }, { $set: { balance: 0, cashbackRate: 0, hoomanShareRate: null } });
 }
 
-const send = (receiverSymbol, amount, note) =>
+const send = (receiverSymbol, amount, note, extra = {}) =>
   post(
     "/api/transactions/send",
-    { senderSymbolId: SENDER, receiverSymbolId: receiverSymbol, amount, currency: "INR", note, pin: PIN },
+    Object.assign({ senderSymbolId: SENDER, receiverSymbolId: receiverSymbol, amount, currency: "INR", note, pin: PIN }, extra),
     senderToken
   );
+
+const patch = (path, body, token) =>
+  fetch(`${BASE}${path}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+    body: JSON.stringify(body),
+  }).then(async (response) => ({ status: response.status, body: await response.json().catch(() => null) }));
 
 const balances = async () => {
   const [sender, merchant] = await Promise.all([
@@ -172,6 +184,12 @@ async function run() {
   check("and carries no stale noBalanceMovement flag",
     shareTxn?.metadata?.noBalanceMovement === undefined,
     JSON.stringify(shareTxn?.metadata?.noBalanceMovement));
+  // Update 84: MERCHANT never chose a personal-side rate (hoomanShareRate
+  // null, as every account from before the change), so its personal side
+  // reads as its 5% cashbackRate.
+  check("null hooman rate falls back to cashbackRate (5%)", paymentTxn?.metadata?.cashbackRate === 0.05,
+    `rate=${paymentTxn?.metadata?.cashbackRate}`);
+  check("recorded as the hooman side", paymentTxn?.metadata?.shareSide === "hooman", paymentTxn?.metadata?.shareSide);
   check("exactly 2 success Transactions total", (await Transaction.countDocuments({ status: "success" })) === 2,
     `count=${await Transaction.countDocuments({ status: "success" })}`);
 
@@ -224,6 +242,39 @@ async function run() {
   check("exactly 1 receipt", (plain.body?.receipts || []).length === 1, `count=${(plain.body?.receipts || []).length}`);
   check("that receipt is role shared / leg payment",
     plain.body?.receipts?.[0]?.role === "shared" && plain.body?.receipts?.[0]?.leg === "payment");
+
+  console.log("\n7. Update 84 — each side has its own Creator Share");
+  const friendDoc = await User.findOne({ symbolId: FRIEND }).lean();
+  check("a new registration stores hooman share 0", friendDoc?.hoomanShareRate === 0, `hooman=${friendDoc?.hoomanShareRate}`);
+  const personal = await send(FRIEND, 100, "dinner split");
+  check("personal payment accepted", personal.status === 201, `status=${personal.status}`);
+  check("personal payment with hooman rate 0 gives no share", personal.body?.cashback === 0, `cashback=${personal.body?.cashback}`);
+  check("response says hooman side", personal.body?.shareSide === "hooman", personal.body?.shareSide);
+  check("no share leg on the personal payment", personal.body?.shareTransaction === null);
+  const shop = await send(FRIEND, 100, "shop buy", { toCreator: true });
+  check("creator payment accepted", shop.status === 201, `status=${shop.status}`);
+  check("creator payment uses the creator rate (4% of 100)", shop.body?.cashback === 4, `cashback=${shop.body?.cashback}`);
+  check("response says creator side", shop.body?.shareSide === "creator", shop.body?.shareSide);
+  const shopTxn = await Transaction.findOne({ referenceId: shop.body?.transaction?.referenceId }).lean();
+  check("metadata records creator side and 0.04", shopTxn?.metadata?.shareSide === "creator" && shopTxn?.metadata?.cashbackRate === 0.04,
+    `${shopTxn?.metadata?.shareSide} ${shopTxn?.metadata?.cashbackRate}`);
+
+  const setHooman = await patch("/api/creator/cashback-rate", { symbolId: FRIEND, side: "hooman", cashbackRate: 0.02 }, friendToken);
+  check("setting the hooman side accepted", setHooman.status === 200, `status=${setHooman.status}`);
+  check("hooman side now 2%, creator side still 4%",
+    setHooman.body?.hoomanShareRate === 0.02 && setHooman.body?.creatorShareRate === 0.04, JSON.stringify(setHooman.body));
+  const personal2 = await send(FRIEND, 100, "coffee");
+  check("personal payment now shares 2", personal2.body?.cashback === 2, `cashback=${personal2.body?.cashback}`);
+  const badSide = await patch("/api/creator/cashback-rate", { symbolId: FRIEND, side: "both", cashbackRate: 0.02 }, friendToken);
+  check("an unknown side is refused", badSide.status === 400, `status=${badSide.status}`);
+  const tooHigh = await patch("/api/creator/cashback-rate", { symbolId: FRIEND, side: "hooman", cashbackRate: 0.08 }, friendToken);
+  check("hooman side keeps the 0–7% range", tooHigh.status === 400, `status=${tooHigh.status}`);
+
+  // An old client (no side) still sets the creator side, and leaves the
+  // hooman side where it was.
+  const friendCreator = await patch("/api/creator/cashback-rate", { symbolId: FRIEND, cashbackRate: 0.06 }, friendToken);
+  check("no side = creator side (old clients)", friendCreator.body?.side === "creator" && friendCreator.body?.creatorShareRate === 0.06
+    && friendCreator.body?.hoomanShareRate === 0.02, JSON.stringify(friendCreator.body));
 
   console.log(`\n${failures === 0 ? "ALL CHECKS PASSED" : `${failures} CHECK(S) FAILED`}`);
   return failures;

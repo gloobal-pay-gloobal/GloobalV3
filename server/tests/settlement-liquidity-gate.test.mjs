@@ -164,9 +164,9 @@ async function run() {
   await registerAccount(EUR_PAYER, "+31600000801", "NL Payer");
 
   await Promise.all([
-    User.updateOne({ symbolId: PAYER }, { $set: { countryIso: "US", balance: 10000000, cashbackRate: 0.01 } }),
-    User.updateOne({ symbolId: PAYEE }, { $set: { countryIso: "IN", balance: 0, cashbackRate: 0.07 } }),
-    User.updateOne({ symbolId: EUR_PAYER }, { $set: { countryIso: "NL", balance: 10000000, cashbackRate: 0.01 } }),
+    User.updateOne({ symbolId: PAYER }, { $set: { countryIso: "US", balance: 10000000, cashbackRate: 0.01, hoomanShareRate: null } }),
+    User.updateOne({ symbolId: PAYEE }, { $set: { countryIso: "IN", balance: 0, cashbackRate: 0.07, hoomanShareRate: null } }),
+    User.updateOne({ symbolId: EUR_PAYER }, { $set: { countryIso: "NL", balance: 10000000, cashbackRate: 0.01, hoomanShareRate: null } }),
   ]);
 
   await Country.create([

@@ -131,7 +131,7 @@ async function run() {
   const senderAToken = await registerAccount(senderA, "+919100000001", "Scale Sender A");
   await registerAccount(receiverA, "+919100000002", "Scale Receiver A");
   await User.updateOne({ symbolId: senderA }, { $set: { balance: 5000 } });
-  await User.updateOne({ symbolId: receiverA }, { $set: { balance: 0, cashbackRate: 0 } });
+  await User.updateOne({ symbolId: receiverA }, { $set: { balance: 0, cashbackRate: 0, hoomanShareRate: null } });
 
   const sendA = (i) =>
     post("/api/transactions/send",
@@ -190,7 +190,7 @@ async function run() {
 
   const receiverB = symbolId(3);
   await registerAccount(receiverB, "+919100000003", "Scale Receiver US", "US");
-  await User.updateOne({ symbolId: receiverB }, { $set: { balance: 0, cashbackRate: 0, countryIso: "US" } });
+  await User.updateOne({ symbolId: receiverB }, { $set: { balance: 0, cashbackRate: 0, hoomanShareRate: null, countryIso: "US" } });
 
   const poolSenderA = symbolId(4);
   const poolSenderB = symbolId(5);

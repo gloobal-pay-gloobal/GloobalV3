@@ -97,8 +97,8 @@ try {
   const asha = await register(7606, "+919000076060", "Asha India");
   const john = await register(7607, "+919000076070", "John USA");
   const mule = await register(7608, "+919000076080", "Quick Mover");
-  await User.updateOne({ symbolId: asha.id }, { $set: { countryIso: "IN", balance: 50000, cashbackRate: 0 } });
-  await User.updateOne({ symbolId: john.id }, { $set: { countryIso: "US", balance: 500, cashbackRate: 0 } });
+  await User.updateOne({ symbolId: asha.id }, { $set: { countryIso: "IN", balance: 50000, cashbackRate: 0, hoomanShareRate: null } });
+  await User.updateOne({ symbolId: john.id }, { $set: { countryIso: "US", balance: 500, cashbackRate: 0, hoomanShareRate: null } });
   const U = async (id) => User.findOne({ symbolId: id }).lean();
   const S = { origin: ADMIN_SITE };
   const adm = adminToken((await U(founder.id))._id, founder.id);
@@ -149,7 +149,7 @@ try {
   check("shops: takings in the shop's own money, payers, payments", diner && diner.currency === "USD" && diner.payments === 2 && diner.payers === 1 && diner.takings > 0, JSON.stringify(diner));
 
   console.log("\n4. Risk signals");
-  await User.updateOne({ symbolId: mule.id }, { $set: { balance: 0, cashbackRate: 0 } });
+  await User.updateOne({ symbolId: mule.id }, { $set: { balance: 0, cashbackRate: 0, hoomanShareRate: null } });
   await call("POST", "/api/transactions/send", { token: asha.token, body: { senderSymbolId: asha.id, receiverSymbolId: mule.id, pin: PIN, amount: 1000, idempotencyKey: "op-m1" } });
   for (const [i, a] of [[1, 450], [2, 460]]) await call("POST", "/api/transactions/send", { token: mule.token, body: { senderSymbolId: mule.id, receiverSymbolId: john.id, pin: PIN, amountBasis: "source", sourceAmount: a, idempotencyKey: `op-mo${i}` } });
   for (let i = 0; i < 3; i += 1) await Complaint.create({ ref: `GC-T${i}`, transactionId: new mongoose.Types.ObjectId(), referenceId: `R${i}`, reporterId: (await U(asha.id))._id, receiverId: (await U(john.id))._id, reason: "not_received" });

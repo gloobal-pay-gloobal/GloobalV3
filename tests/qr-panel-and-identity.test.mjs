@@ -51,7 +51,8 @@ describe("one identity, both roles", () => {
   });
 
   test("Creator Share still works, because it lives on the payee's account", () => {
-    assert.match(server, /const payeeCashbackRate = Number\(receiver\.cashbackRate\) \|\| 0;/);
+    // Update 84: still the payee's account — now the side of it being paid.
+    assert.match(server, /payeeShareFor\(receiver, \{ toCreator, hasCreatorName: hasCreatorName\(receiver\) \}\);\s*const payeeCashbackRate = payeeShare\.rate;/);
   });
 
   test("both roles share and display the same id", () => {
@@ -201,7 +202,8 @@ describe("My Share's disc cannot be squashed or burst", () => {
   });
 
   test("the badge draws the formatted rate, not the raw number", () => {
-    assert.match(dash, /\$\{myShareRateText\(myShareRate\)\}%/,
+    // Update 84: the Receive disc shows the hooman side's saved rate.
+    assert.match(dash, /\$\{myShareRateText\(myShareRates\.hooman\)\}%/,
       "the raw float reaches the disc again");
     assert.doesNotMatch(dash, />\{`\$\{myShareRate\}%`\}</,
       "the raw float is still being drawn somewhere");
@@ -210,7 +212,7 @@ describe("My Share's disc cannot be squashed or burst", () => {
   test("the size comes from the string, not from a constant", () => {
     // A fixed size in a fixed circle works until somebody picks a longer
     // rate, which is how this broke the first time.
-    assert.match(dash, /fontSize: myShareBadgeFontSize\(`\$\{myShareRateText\(myShareRate\)\}%`\)/);
+    assert.match(dash, /fontSize: myShareBadgeFontSize\(`\$\{myShareRateText\(myShareRates\.hooman\)\}%`\)/);
   });
 });
 

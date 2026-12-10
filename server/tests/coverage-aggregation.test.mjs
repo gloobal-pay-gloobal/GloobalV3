@@ -155,10 +155,10 @@ async function setUp() {
   // still resolves it for the accounts already written that way.
   await User.updateOne({ symbolId: US_LEGACY }, { $set: { countryIso: "IN" } });
 
-  await User.updateOne({ symbolId: IN_PAYER }, { $set: { balance: 500000, cashbackRate: 0 } });
-  await User.updateOne({ symbolId: IN_PAYEE }, { $set: { balance: 0, cashbackRate: 0 } });
-  await User.updateOne({ symbolId: US_LEGACY }, { $set: { balance: 5000, cashbackRate: 0 } });
-  await User.updateOne({ symbolId: GB_MERCHANT }, { $set: { balance: 0, cashbackRate: 0.05 } });
+  await User.updateOne({ symbolId: IN_PAYER }, { $set: { balance: 500000, cashbackRate: 0, hoomanShareRate: null } });
+  await User.updateOne({ symbolId: IN_PAYEE }, { $set: { balance: 0, cashbackRate: 0, hoomanShareRate: null } });
+  await User.updateOne({ symbolId: US_LEGACY }, { $set: { balance: 5000, cashbackRate: 0, hoomanShareRate: null } });
+  await User.updateOne({ symbolId: GB_MERCHANT }, { $set: { balance: 0, cashbackRate: 0.05, hoomanShareRate: null } });
 }
 
 const sendFrom = (senderSymbol, token, receiverSymbol, amount, currency, note) =>

@@ -152,7 +152,7 @@ async function setUp() {
   for (const account of [PAYER, PAYEE, THIRD]) {
     await User.updateOne(
       { symbolId: account.id },
-      { $set: { countryIso: account.iso, balance: account.opening, cashbackRate: 0 } }
+      { $set: { countryIso: account.iso, balance: account.opening, cashbackRate: 0, hoomanShareRate: null } }
     );
   }
 }

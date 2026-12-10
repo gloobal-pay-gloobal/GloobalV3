@@ -114,7 +114,7 @@ async function setUp() {
   for (const account of ACCOUNTS) {
     const user = await User.findOneAndUpdate(
       { symbolId: account.id },
-      { $set: { countryIso: "IN", balance: account.opening, cashbackRate: 0 } },
+      { $set: { countryIso: "IN", balance: account.opening, cashbackRate: 0, hoomanShareRate: null } },
       { returnDocument: "after" }
     ).lean();
     userIds[account.key] = String(user._id);

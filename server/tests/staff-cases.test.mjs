@@ -99,7 +99,7 @@ try {
   for (const [who, role] of [[priya, "support"], [farid, "finance"], [aisha, "risk"]]) await call("POST", "/api/admin/team", { ...S, token: adm, body: { symbolId: who.id, role } });
   const sup = adminToken((await U(priya.id))._id, priya.id), fin = adminToken((await U(farid.id))._id, farid.id), risk = adminToken((await U(aisha.id))._id, aisha.id);
   ip = "198.51.200.9";
-  await User.updateOne({ symbolId: meena.id }, { $set: { cashbackRate: 0 } });
+  await User.updateOne({ symbolId: meena.id }, { $set: { cashbackRate: 0, hoomanShareRate: null } });
   await call("PUT", `/api/creator/${encodeURIComponent(meena.id)}/profile`, { token: meena.token, body: { handleFirst: "Meena", handleLast: "Sweets", category: "food" } });
   const pay = async (key, amount) => (await call("POST", "/api/transactions/send", { token: asha.token, body: { senderSymbolId: asha.id, receiverSymbolId: meena.id, pin: PIN, amount, idempotencyKey: key } }));
   const p1 = await pay("sc-1", 500);

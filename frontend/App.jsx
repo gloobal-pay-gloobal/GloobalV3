@@ -1363,7 +1363,10 @@ function GloobalId() {
         // of an earlier lookup of the same person; the card says so.
         savedAt: user.savedAt || 0,
         // As a percent, the unit the rest of the app carries it in.
-        shareRate: (Number(user.cashbackRate) || 0) * 100
+        // Update 84: this is the HOOMAN side's rate (the lookup pays the
+        // person); the shop's own rate rides alongside for a shop QR.
+        shareRate: (Number(user.cashbackRate) || 0) * 100,
+        creatorShareRate: (Number(user.creatorShareRate ?? user.cashbackRate) || 0) * 100
       }
     };
   };
@@ -1392,7 +1395,11 @@ function GloobalId() {
       creatorHandle: (payee.creator && payee.creator.handle) || null,
       mobileNumber: payee.mobileNumber,
       currency: COUNTRY_CURRENCY[payeeCountry.iso] || "USD",
-      shareRate: payee.shareRate,
+      // Update 84: the rate of the side being paid — the shop's when this is
+      // a shop, the person's otherwise.
+      shareRate: payee.creator && payee.creator.handle
+        ? (Number.isFinite(Number(payee.creator.cashbackRate)) ? Number(payee.creator.cashbackRate) * 100 : (Number(payee.creatorShareRate ?? payee.shareRate) || 0))
+        : payee.shareRate,
       registered: true,
       // A complaint's "Send back": the amount is already decided, and the
       // case it closes rides along to the server.
@@ -1927,6 +1934,11 @@ function GloobalId() {
       creatorHandle: creator.handle || null,
       mobileNumber: "",
       currency: COUNTRY_CURRENCY[creatorCountry.iso] || "USD",
+      // Update 84: paid at the shop, so the creator side's Creator Share
+      // (the server's cashbackRate on a creator page; a Bazaar row's sharePct).
+      shareRate: Number.isFinite(Number(creator.cashbackRate)) && creator.cashbackRate !== null
+        ? Number(creator.cashbackRate) * 100
+        : (Number(creator.sharePct) || 0),
       registered: true,
       prefillAmount: Number(amount) > 0 ? String(Number(amount).toFixed(2)) : "",
       basketLines: Array.isArray(lines) && lines.length && Number(amount) > 0

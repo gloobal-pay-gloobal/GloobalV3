@@ -372,6 +372,7 @@ const FRONTEND_MODULES = [
   "features/creator/ShopInsights.jsx",
   "features/creator/CreatorPage.jsx",
   "features/creator/CreatorShareOverview.jsx",
+  "features/creator/shareSides.jsx",
   "features/rent/rentLink.jsx",
   "features/rent/rentProfile.jsx",
   "features/rent/RentScreen.jsx",

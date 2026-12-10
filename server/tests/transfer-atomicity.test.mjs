@@ -105,7 +105,7 @@ async function createAccounts() {
 async function seed(openingBalance) {
   await Promise.all([Transaction.deleteMany({}), LedgerEntry.deleteMany({})]);
   await User.updateOne({ symbolId: SENDER }, { $set: { balance: openingBalance } });
-  await User.updateOne({ symbolId: RECEIVER }, { $set: { balance: 0, cashbackRate: 0 } });
+  await User.updateOne({ symbolId: RECEIVER }, { $set: { balance: 0, cashbackRate: 0, hoomanShareRate: null } });
   // Custody back to zero with everything else. A share held by one
   // section's payment would otherwise still be sitting there when the next
   // section checks conservation, and the failure would name the wrong
@@ -190,7 +190,7 @@ async function run() {
 
   console.log("\n4. a payee's cashback rate splits the credit, and still conserves");
   await seed(1000);
-  await User.updateOne({ symbolId: RECEIVER }, { $set: { cashbackRate: 0.05 } });
+  await User.updateOne({ symbolId: RECEIVER }, { $set: { cashbackRate: 0.05, hoomanShareRate: null } });
   const split = await send(200, "cashback");
   const afterSplit = await balances();
   check("send accepted", split.status === 201, `status=${split.status}`);

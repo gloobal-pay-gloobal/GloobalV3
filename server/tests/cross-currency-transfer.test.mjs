@@ -118,8 +118,8 @@ async function setUp() {
 
   // 0% cashback on both sides keeps the settlement arithmetic to two figures
   // rather than four. merchant-share-flow.test.mjs covers the cashback legs.
-  await User.updateOne({ symbolId: IN_USER }, { $set: { countryIso: "IN", balance: IN_OPENING, cashbackRate: 0 } });
-  await User.updateOne({ symbolId: US_USER }, { $set: { countryIso: "US", balance: US_OPENING, cashbackRate: 0 } });
+  await User.updateOne({ symbolId: IN_USER }, { $set: { countryIso: "IN", balance: IN_OPENING, cashbackRate: 0, hoomanShareRate: null } });
+  await User.updateOne({ symbolId: US_USER }, { $set: { countryIso: "US", balance: US_OPENING, cashbackRate: 0, hoomanShareRate: null } });
 
   await Country.create([
     { iso: "IN", name: "India", dialCode: "+91", localCurrency: "INR" },

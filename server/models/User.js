@@ -118,6 +118,22 @@ const userSchema = new mongoose.Schema({
     min: 0,
     max: 0.07
   },
+  // Update 84: the HOOMAN (personal) side's own Creator Share, 0%–7%.
+  // cashbackRate above is now the CREATOR side. null = never set, which reads
+  // as cashbackRate (lib/creatorShare.js) so older accounts keep the share
+  // they had on both sides. New registrations store 0 here.
+  hoomanShareRate: {
+    type: Number,
+    default: null,
+    min: 0,
+    max: 0.07
+  },
+  // When the one-time note "Your personal side now has its own share" was
+  // answered or dismissed. null = not yet shown/answered.
+  hoomanShareNoticeAt: {
+    type: Date,
+    default: null
+  },
   // The account's Gloobal bank balance. Prototype money: every account opens
   // with the same test float so payment flows can actually be driven end to
   // end, instead of the dashboard showing one hardcoded string that no

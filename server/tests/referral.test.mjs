@@ -115,7 +115,7 @@ async function main() {
 
   console.log("\n3. Three levels of reward");
   await User.updateMany({}, { $set: { balance: 100000 } });
-  await User.updateOne({ symbolId: byKey.S.id }, { $set: { cashbackRate: 0.05 } });
+  await User.updateOne({ symbolId: byKey.S.id }, { $set: { cashbackRate: 0.05, hoomanShareRate: null } });
   r = await call("POST", "/api/transactions/send", { token: tokens.P, body: { senderSymbolId: byKey.P.id, receiverSymbolId: byKey.S.id, pin: PIN, amount: 1000, idempotencyKey: "ref-1" } });
   check("the payer pays a shop with a 5% share", r.status === 201, j(r.body?.message));
   const rows = await ReferralEarning.find({}).sort({ level: 1 }).lean();

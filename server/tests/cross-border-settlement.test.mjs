@@ -130,10 +130,10 @@ async function setUp() {
   await registerAccount(US_RECEIVER, "+919000000012", "Settlement Receiver US");
   await registerAccount(DOMESTIC_RECEIVER, "+919000000013", "Settlement Receiver Domestic");
 
-  await User.updateOne({ symbolId: INDIA_SENDER }, { $set: { countryIso: "IN", balance: 10000, cashbackRate: 0 } });
-  await User.updateOne({ symbolId: US_RECEIVER }, { $set: { countryIso: "US", balance: 0, cashbackRate: 0 } });
+  await User.updateOne({ symbolId: INDIA_SENDER }, { $set: { countryIso: "IN", balance: 10000, cashbackRate: 0, hoomanShareRate: null } });
+  await User.updateOne({ symbolId: US_RECEIVER }, { $set: { countryIso: "US", balance: 0, cashbackRate: 0, hoomanShareRate: null } });
   // Left at the default 'IN' deliberately — this is the same-currency case.
-  await User.updateOne({ symbolId: DOMESTIC_RECEIVER }, { $set: { balance: 0, cashbackRate: 0 } });
+  await User.updateOne({ symbolId: DOMESTIC_RECEIVER }, { $set: { balance: 0, cashbackRate: 0, hoomanShareRate: null } });
 
   await Country.create([
     { iso: "IN", name: "India", dialCode: "+91", localCurrency: "INR" },

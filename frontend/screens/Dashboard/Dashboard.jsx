@@ -869,6 +869,49 @@ function DashboardScreen({ dialCountry, onLogout, onOpenSend, onPayCreator, onPa
   const requestCloseEarn = useBackClose(showEarn, () => setShowEarn(false));
   const requestCloseReceive = useBackClose(showReceive, () => setShowReceive(false));
   const [myShareRate, setMyShareRate] = useState14(1);
+  // Update 84: Creator Share for each side. myShareRate above is the value
+  // being edited on the sheet; myShareRates holds what each side has saved
+  // (percent), and myShareSide which one the sheet is editing.
+  const [myShareRates, setMyShareRates] = useState14({ hooman: 1, creator: 1 });
+  const [myShareSide, setMyShareSide] = useState14("hooman");
+  // The one-time note: "Your personal side now has its own share".
+  const [hoomanShareNotice, setHoomanShareNotice] = useState14(false);
+  const [hoomanNoticeBusy, setHoomanNoticeBusy] = useState14(false);
+  const openMyShare = (side, ratePct) => {
+    const s2 = side === "creator" ? "creator" : "hooman";
+    setMyShareSide(s2);
+    setMyShareRate(Number.isFinite(Number(ratePct)) ? Number(ratePct) : myShareRates[s2]);
+    setShowMyShare(true);
+  };
+  const pickMyShareSide = (side) => {
+    if (side === myShareSide) return;
+    setMyShareSide(side);
+    setMyShareRate(myShareRates[side]);
+  };
+  const setPersonalShareZero = async () => {
+    const symbolId = currentSymbolId || myGloobalId;
+    if (!symbolId || hoomanNoticeBusy) return;
+    const ok = await requireBiometric({ pinReason: "Confirm it's you to change your Creator Share." });
+    if (!ok) return;
+    setHoomanNoticeBusy(true);
+    try {
+      const saved = await GloobalApi.setCreatorCashbackRate(symbolId, 0, "hooman");
+      const pct = Math.round(saved * 1e4) / 100;
+      setMyShareRates((r) => ({ ...r, hooman: pct }));
+      if (myShareSide === "hooman") setMyShareRate(pct);
+      setHoomanShareNotice(false);
+      showToast2("Hooman side set to 0.00%");
+    } catch (err) {
+      showToast2(err.message || "Couldn't save that just now");
+    } finally {
+      setHoomanNoticeBusy(false);
+    }
+  };
+  const keepPersonalShare = () => {
+    setHoomanShareNotice(false);
+    const symbolId = currentSymbolId || myGloobalId;
+    if (symbolId && GloobalApi.dismissHoomanShareNotice) GloobalApi.dismissHoomanShareNotice(symbolId).catch(() => {});
+  };
   useEffect12(() => {
     if (onMyShareRateChange) onMyShareRateChange(myShareRate);
   }, [myShareRate]);
@@ -913,11 +956,14 @@ function DashboardScreen({ dialCountry, onLogout, onOpenSend, onPayCreator, onPa
         // actually saved, which is what the UI then shows — a rate the
         // server clamped or rounded must not be displayed as the rate that
         // was asked for.
-        const saved = await GloobalApi.setCreatorCashbackRate(symbolId, myShareRate / 100);
+        const side = myShareSide;
+        const saved = await GloobalApi.setCreatorCashbackRate(symbolId, myShareRate / 100, side);
         const savedPercent = Math.round(saved * 1e4) / 100;
         setMyShareRate(savedPercent);
+        setMyShareRates((r) => ({ ...r, [side]: savedPercent }));
+        if (side === "hooman") setHoomanShareNotice(false);
         setShowMyShare(false);
-        showToast2(`My Share set to ${savedPercent.toFixed(2)}%`);
+        showToast2(`${shareSideLabel(side)} set to ${savedPercent.toFixed(2)}%`);
       } catch (err) {
         showToast2(err.message || "Couldn't save My Share just now");
       } finally {
@@ -1825,7 +1871,11 @@ function DashboardScreen({ dialCountry, onLogout, onOpenSend, onPayCreator, onPa
       // Another shop (0210) keeps its own rate; the account's own shop's
       // rate is My Share's.
       const saved = await GloobalApi.setCreatorCashbackRate(activeShop || currentSymbolId || myGloobalId, pct / 100);
-      if (!activeShop) setMyShareRate(Math.round(saved * 1e4) / 100);
+      if (!activeShop) {
+        const pct2 = Math.round(saved * 1e4) / 100;
+        setMyShareRates((r) => ({ ...r, creator: pct2 }));
+        if (myShareSide === "creator") setMyShareRate(pct2);
+      }
       return true;
     } catch (e) {
       return false;
@@ -2042,7 +2092,7 @@ function DashboardScreen({ dialCountry, onLogout, onOpenSend, onPayCreator, onPa
   }, [deepLinkTarget]);
   useEffect12(() => {
     if (pendingOpenMyShare) {
-      setShowMyShare(true);
+      openMyShare("hooman");
       if (onConsumePendingMyShare) onConsumePendingMyShare();
     }
   }, [pendingOpenMyShare]);
@@ -2346,7 +2396,15 @@ function DashboardScreen({ dialCountry, onLogout, onOpenSend, onPayCreator, onPa
         if (cancelled || !profile) return;
         const rate = Number(profile.cashbackRate);
         if (!Number.isFinite(rate) || rate < 0) return;
-        setMyShareRate(Math.round(rate * 1e4) / 100);
+        // Update 84: both sides. An older server sends no hoomanShareRate;
+        // then the one rate is both sides' rate, as it always was.
+        const hRaw = Number(profile.hoomanShareRate);
+        const hooman = Number.isFinite(hRaw) && hRaw >= 0 ? hRaw : rate;
+        const rates = { hooman: Math.round(hooman * 1e4) / 100, creator: Math.round(rate * 1e4) / 100 };
+        setMyShareRates(rates);
+        setMyShareRate(rates.hooman);
+        setMyShareSide("hooman");
+        setHoomanShareNotice(Boolean(profile.hoomanShareNotice));
       } catch (e) {
         /* read-only; the sheet keeps whatever it had */
       }
@@ -4362,9 +4420,9 @@ function DashboardScreen({ dialCountry, onLogout, onOpenSend, onPayCreator, onPa
       <button
         onClick={() => {
           requestCloseReceive();
-          setShowMyShare(true);
+          openMyShare("hooman");
         }}
-        aria-label={`My Share, currently ${myShareRateText(myShareRate)}%`}
+        aria-label={`My Share, currently ${myShareRateText(myShareRates.hooman)}%`}
         className="v2-tap"
         style={{ display: "flex", alignItems: "center", justifyContent: "center", border: "none", background: "none", padding: 0, cursor: "pointer", perspective: 200, flexShrink: 0 }}
       ><span
@@ -4396,8 +4454,8 @@ function DashboardScreen({ dialCountry, onLogout, onOpenSend, onPayCreator, onPa
     }}
   ><span
     data-testid="receive-share-rate"
-    style={{ fontSize: myShareBadgeFontSize(`${myShareRateText(myShareRate)}%`), fontWeight: 800, color: "#fff", lineHeight: 1, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}
-  >{`${myShareRateText(myShareRate)}%`}</span></span></span></button>
+    style={{ fontSize: myShareBadgeFontSize(`${myShareRateText(myShareRates.hooman)}%`), fontWeight: 800, color: "#fff", lineHeight: 1, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}
+  >{`${myShareRateText(myShareRates.hooman)}%`}</span></span></span></button>
     }
   />{
     /* Recent — the last five payments actually received on this
@@ -4430,12 +4488,14 @@ function DashboardScreen({ dialCountry, onLogout, onOpenSend, onPayCreator, onPa
     aria-label="Creator Share overview"
     className="v2-tap"
     style={{ width: 40, height: 40, borderRadius: "50%", border: "none", background: T.positive, boxShadow: "0 4px 12px rgba(5,150,105,0.35)", display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", flexShrink: 0 }}
-  ><BarChart3 size={17} color="#fff" /></button></div><div style={{ flex: 1, minHeight: 0, overflowY: "auto", padding: "18px 18px 30px", display: "flex", flexDirection: "column", gap: 22 }}><div style={{ borderRadius: T.radiusLg, background: T.surface, boxShadow: T.shadowCard, padding: "20px 18px 16px" }}>{
+  ><BarChart3 size={17} color="#fff" /></button></div><div style={{ flex: 1, minHeight: 0, overflowY: "auto", padding: "18px 18px 30px", display: "flex", flexDirection: "column", gap: 22 }}>{
+    /* Update 84: Creator Share for each side — two settings, one feature. */
+  }{hoomanShareNotice && <HoomanShareNotice ratePct={myShareRates.hooman} busy={hoomanNoticeBusy} onZero={setPersonalShareZero} onLater={keepPersonalShare} />}<ShareSideTabs side={myShareSide} rates={myShareRates} onPick={pickMyShareSide} /><div style={{ borderRadius: T.radiusLg, background: T.surface, boxShadow: T.shadowCard, padding: "20px 18px 16px" }}>{
     /* The rate itself. It reads "2.00% of every payment you receive" —
        the old subtitle said "For every 100, it's 2.00", which named no
        currency and no direction, so it could be read as 2.00 of every
        100 GOING somewhere or COMING back. */
-  }<div style={{ display: "flex", alignItems: "baseline", justifyContent: "center", gap: 4 }}><span style={{ fontSize: 52, fontWeight: 800, color: T.accent, fontFamily: T.fontDisplay, letterSpacing: -2, lineHeight: 1 }}>{myShareRate.toFixed(2)}</span><span style={{ fontSize: 20, fontWeight: 800, color: T.accent }}>%</span></div><div style={{ textAlign: "center", fontSize: 12.5, fontWeight: 700, color: T.inkSoft, marginTop: 5 }}>of every payment you receive</div>{
+  }<div style={{ display: "flex", alignItems: "baseline", justifyContent: "center", gap: 4 }}><span style={{ fontSize: 52, fontWeight: 800, color: T.accent, fontFamily: T.fontDisplay, letterSpacing: -2, lineHeight: 1 }}>{myShareRate.toFixed(2)}</span><span style={{ fontSize: 20, fontWeight: 800, color: T.accent }}>%</span></div><div style={{ textAlign: "center", fontSize: 12.5, fontWeight: 700, color: T.inkSoft, marginTop: 5 }}>{myShareSide === "creator" ? "of every payment your shop receives" : "of every payment you receive personally"}</div>{
     /* Slider — fine control, 0.01 steps. */
   }<div style={{ marginTop: 18 }}><input
     type="range"
@@ -4444,7 +4504,7 @@ function DashboardScreen({ dialCountry, onLogout, onOpenSend, onPayCreator, onPa
     step={0.01}
     value={myShareRate}
     onChange={(e) => setMyShareRate(Math.min(7, Math.max(0, parseFloat(e.target.value))))}
-    aria-label="My Share percentage"
+    aria-label={`${shareSideLabel(myShareSide)} Creator Share percentage`}
     style={{ width: "100%", accentColor: T.accent, cursor: "pointer" }}
   /><div style={{ display: "flex", justifyContent: "space-between", fontSize: 11, fontWeight: 700, color: T.inkFaint, marginTop: -2 }}><span>0%</span><span>7%</span></div></div>{
     /* Presets — the reason the slider can stay this fine. Dragging a thumb
@@ -4770,7 +4830,7 @@ function DashboardScreen({ dialCountry, onLogout, onOpenSend, onPayCreator, onPa
     }}
     onSaveShare={saveShareFromSetup}
     startStep={creatorSetupStart}
-    shareRate={myShareRate}
+    shareRate={myShareRates.creator}
     ccyCode={ccyCode}
     mobileNumber={mobileNumber}
     onToast={showToast2}
@@ -5913,11 +5973,11 @@ function DashboardScreen({ dialCountry, onLogout, onOpenSend, onPayCreator, onPa
        data rather than dressed up as a live figure. */
   }{showCreatorOverview && <CreatorShareOverviewScreen
     onBack={requestCloseCreatorOverview}
-    myRate={myShareRate}
+    myRate={myShareRates.creator}
     side={shareRole === "merchant" ? "creator" : "personal"}
     shopName={shareRole === "merchant" && creatorProfile ? creatorDisplayName(creatorProfile) : ""}
-    onChangeRate={() => { setShowCreatorOverview(false); setShowMyShare(true); }}
-    onPickRate={(rate) => { setShowCreatorOverview(false); setMyShareRate(rate); setShowMyShare(true); }}
+    onChangeRate={() => { setShowCreatorOverview(false); openMyShare("creator"); }}
+    onPickRate={(rate) => { setShowCreatorOverview(false); openMyShare("creator", rate); }}
     onOpenShop={async (shop) => {
       const found = await GloobalApi.resolveCreatorHandle((shop && shop.handle) || "");
       if (found) { setShowCreatorOverview(false); setOpenCreator(found); } else showToast2("Could not open that shop just now.");

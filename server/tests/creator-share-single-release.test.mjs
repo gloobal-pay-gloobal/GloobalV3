@@ -159,11 +159,11 @@ async function run() {
   await registerAccount(US, "+12025550701", "US Payee");
 
   await Promise.all([
-    User.updateOne({ symbolId: A }, { $set: { countryIso: "IN", balance: 100000, cashbackRate: 0.01 } }),
-    User.updateOne({ symbolId: B }, { $set: { countryIso: "IN", balance: 100000, cashbackRate: 0.07 } }),
-    User.updateOne({ symbolId: SEVEN }, { $set: { countryIso: "IN", balance: 0, cashbackRate: 0.02 } }),
-    User.updateOne({ symbolId: ZERO }, { $set: { countryIso: "IN", balance: 0, cashbackRate: 0 } }),
-    User.updateOne({ symbolId: US }, { $set: { countryIso: "US", balance: 0, cashbackRate: 0.02 } }),
+    User.updateOne({ symbolId: A }, { $set: { countryIso: "IN", balance: 100000, cashbackRate: 0.01, hoomanShareRate: null } }),
+    User.updateOne({ symbolId: B }, { $set: { countryIso: "IN", balance: 100000, cashbackRate: 0.07, hoomanShareRate: null } }),
+    User.updateOne({ symbolId: SEVEN }, { $set: { countryIso: "IN", balance: 0, cashbackRate: 0.02, hoomanShareRate: null } }),
+    User.updateOne({ symbolId: ZERO }, { $set: { countryIso: "IN", balance: 0, cashbackRate: 0, hoomanShareRate: null } }),
+    User.updateOne({ symbolId: US }, { $set: { countryIso: "US", balance: 0, cashbackRate: 0.02, hoomanShareRate: null } }),
   ]);
 
   await Country.create([

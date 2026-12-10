@@ -141,8 +141,8 @@ async function resetState() {
     CountryCurrencyPool.deleteMany({}), Settlement.deleteMany({}),
   ]);
 
-  await User.updateOne({ symbolId: IN_USER }, { $set: { countryIso: "IN", balance: 500000, cashbackRate: 0 } });
-  await User.updateOne({ symbolId: US_USER }, { $set: { countryIso: "US", balance: 500, cashbackRate: 0 } });
+  await User.updateOne({ symbolId: IN_USER }, { $set: { countryIso: "IN", balance: 500000, cashbackRate: 0, hoomanShareRate: null } });
+  await User.updateOne({ symbolId: US_USER }, { $set: { countryIso: "US", balance: 500, cashbackRate: 0, hoomanShareRate: null } });
 
   for (const row of [
     { iso: "IN", name: "India", dialCode: "+91", localCurrency: "INR" },
@@ -199,8 +199,8 @@ async function useCorridor({ fromIso, fromCcy, toIso, toCcy, rate, dials }) {
     );
   }
 
-  await User.updateOne({ symbolId: IN_USER }, { $set: { countryIso: fromIso, balance: 500000, cashbackRate: 0 } });
-  await User.updateOne({ symbolId: US_USER }, { $set: { countryIso: toIso, balance: 500000, cashbackRate: 0 } });
+  await User.updateOne({ symbolId: IN_USER }, { $set: { countryIso: fromIso, balance: 500000, cashbackRate: 0, hoomanShareRate: null } });
+  await User.updateOne({ symbolId: US_USER }, { $set: { countryIso: toIso, balance: 500000, cashbackRate: 0, hoomanShareRate: null } });
 }
 
 const sendSource = (amount) =>

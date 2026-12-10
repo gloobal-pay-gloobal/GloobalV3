@@ -87,6 +87,8 @@ const HellooCall = require('../models/HellooCall');
 const CreatorItem = require('../models/CreatorItem');
 const hellooOrders = require('./hellooOrders');
 const hellooGames = require('./hellooGames');
+const hellooWordLib = require('./hellooWord');
+const HellooWordDay = require('../models/HellooWordDay');
 const hellooGroups = require('./hellooGroups');
 const hellooCallRules = require('./hellooCallRules');
 
@@ -296,6 +298,8 @@ function createHelloo(deps) {
   // it gets its own buckets instead of spending Gloobal's payment-sized ones.
   const hellooRead = rateLimit({ name: 'helloo-read', max: 600, windowMs });
   const hellooWrite = rateLimit({ name: 'helloo-write', max: 300, windowMs });
+  // Word of the day (lib/hellooWord.js): each person's own game, checked here.
+  const hellooWord = hellooWordLib.createHellooWord({ HellooWordDay: deps.HellooWordDay || HellooWordDay });
 
   // ── People ────────────────────────────────────────────────────────────
   //
@@ -2279,7 +2283,8 @@ function createHelloo(deps) {
           };
         } else if (kind === 'game') {
           try {
-            doc.game = hellooGames.gameFromBody(body, { fromId: me._id, toId: inGroup ? null : otherId, inGroup });
+            const wordResult = body.game && body.game.type === 'word' ? await hellooWord.resultFor(me._id, body.game.day) : null;
+            doc.game = hellooGames.gameFromBody(body, { fromId: me._id, toId: inGroup ? null : otherId, inGroup, word: wordResult });
           } catch (e) {
             if (e instanceof hellooGames.GameError) return res.status(e.status).json({ success: false, code: e.code, message: e.message });
             throw e;
@@ -2722,11 +2727,10 @@ function createHelloo(deps) {
       }
     });
 
-    // Online now, or when last seen — only for somebody you have a chat
-    // with, and never across a block in either direction.
-    // A tic-tac-toe move (lib/hellooGames.js). The server checks whose turn
-    // it is and the square, and decides the winner; the board changes only if
-    // nobody moved in between (version), so two quick taps play once.
+    // A move in a chat game (lib/hellooGames.js): tic-tac-toe, Connect Four,
+    // Ludo. The server checks it, rolls Ludo's dice and decides the winner;
+    // the game changes only if nobody moved in between (version), so two
+    // quick taps play once.
     app.post('/api/helloo/messages/:id/game', hellooWrite, requireAuth, async (req, res) => {
       try {
         const me = req.authUser._id;
@@ -2743,14 +2747,14 @@ function createHelloo(deps) {
         }
         let next;
         try {
-          next = hellooGames.tttMove(message.game, me, req.body?.cell, req.body?.version, sameId);
+          next = hellooGames.gameAct(message.game, me, req.body, sameId, { members: conversation.members });
         } catch (e) {
           if (e instanceof hellooGames.GameError) return res.status(e.status).json({ success: false, code: e.code, message: e.message, game: hellooGames.gameOut(message.game) });
           throw e;
         }
         const done = await HellooMessage.findOneAndUpdate(
           { _id: id, 'game.version': message.game.version },
-          { $set: { 'game.board': next.board, 'game.turn': next.turn, 'game.status': next.status, 'game.winner': next.winner, 'game.line': next.line, 'game.moves': next.moves, 'game.version': next.version } },
+          { $set: { game: next } },
           { new: true }
         ).lean();
         if (!done) return res.status(409).json({ success: false, code: 'game_moved', message: 'The board changed just now. Look again.' });
@@ -2766,6 +2770,25 @@ function createHelloo(deps) {
       }
     });
 
+    // Word of the day. tz is the phone's minutes ahead of UTC, so the word
+    // changes at the phone's own midnight. The answer only comes back once
+    // the game is over.
+    const wordFail = (res, e, what) => {
+      if (e instanceof hellooWordLib.WordError) return res.status(e.status).json({ success: false, code: e.code, message: e.message });
+      console.error(`Helloo word ${what} error:`, e);
+      return res.status(500).json({ success: false, message: 'Word of the day is not loading right now.' });
+    };
+    app.get('/api/helloo/word', hellooRead, requireAuth, async (req, res) => {
+      try { return res.json({ success: true, word: await hellooWord.today(req.authUser._id, req.query.tz) }); }
+      catch (e) { return wordFail(res, e, 'today'); }
+    });
+    app.post('/api/helloo/word/guess', hellooWrite, requireAuth, async (req, res) => {
+      try { return res.json({ success: true, word: await hellooWord.guess(req.authUser._id, req.body?.tz, req.body?.guess) }); }
+      catch (e) { return wordFail(res, e, 'guess'); }
+    });
+
+    // Online now, or when last seen — only for somebody you have a chat
+    // with, and never across a block in either direction.
     app.get('/api/helloo/people/:id/presence', hellooRead, requireAuth, async (req, res) => {
       try {
         const me = req.authUser._id;

@@ -1,6 +1,7 @@
 // Games inside a Helloo chat (lib/hellooGames.js), against a real server
 // and database: tic-tac-toe invites, moves checked by the server, a win, a
-// stale tap, outsiders and blocks, groups, forwarding, Phal Kaat scores, and
+// stale tap, outsiders and blocks, groups, forwarding, Phal Kaat scores,
+// Connect Four, Ludo in a group, Word of the day, and
 // that no game ever touches a balance. (11 Dec 2026)
 //
 //   cd server && node tests/helloo-games-db.test.mjs   (needs MONGO_URI)
@@ -103,7 +104,7 @@ async function registerAccount(account) {
 
 async function setUp() {
   await mongoose.connection.db.dropDatabase();
-  await Promise.all([User.init(), PushSubscription.init(), HellooConversation.init(), HellooMessage.init(), HellooVoice.init(), HellooBlock.init(), HellooPresence.init(), HellooReach.init(), HellooAsk.init(), HellooCall.init()]);
+  await Promise.all([User.init(), PushSubscription.init(), HellooConversation.init(), HellooMessage.init(), HellooVoice.init(), HellooBlock.init(), HellooPresence.init(), HellooReach.init(), HellooAsk.init(), HellooCall.init(), require(join(BACKEND, "models/HellooWordDay")).init()]);
   // A fresh database builds creatorProfile.handle's sparse unique index over
   // the `null` every new account stores, so the second registration would
   // collide with the first. That is a property of a brand-new database, not
@@ -228,6 +229,69 @@ async function run() {
   check("A sends a score of 128", score.status === 201 && score.body.message.game.type === "fruit" && score.body.message.game.score === 128, j(score.body));
   const notTtt = await call("POST", `/api/helloo/messages/${score.body.message.id}/game`, { token: tokens.C, body: { cell: 0, version: 0 } });
   check("a score card takes no moves", notTtt.status === 400 && notTtt.body?.code === "not_ttt", j(notTtt.body));
+
+  console.log("\n5b. Connect Four");
+  const c4 = await call("POST", `/api/helloo/chats/${chatId}/messages`, { token: tokens.A, body: { clientId: "c4-1", kind: "game", game: { type: "c4" } } });
+  const c4id = c4.body?.message?.id;
+  check("A sends Connect Four; the board is empty", c4.status === 201 && c4.body.message.game.type === "c4" && c4.body.message.game.board === ".".repeat(42), j(c4.body));
+  let cg = c4.body?.message?.game;
+  const drop = async (key, col) => { const r = await call("POST", `/api/helloo/messages/${c4id}/game`, { token: tokens[key], body: { col, version: cg.version } }); cg = r.body?.message?.game || cg; return r; };
+  const d1 = await drop("A", 3);
+  check("A's disc lands at the bottom", d1.status === 200 && cg.board[38] === "x" && cg.last === 38, j(cg));
+  for (const [k, c] of [["C", 0], ["A", 3], ["C", 0], ["A", 3], ["C", 0]]) await drop(k, c);
+  const c4win = await drop("A", 3);
+  check("four down wins for A", c4win.status === 200 && cg.status === "over" && cg.winner === "x" && cg.line.length === 4, j(cg));
+  if (groupId) {
+    const c4g = await call("POST", `/api/helloo/chats/${groupId}/messages`, { token: tokens.A, body: { clientId: "c4-g", kind: "game", game: { type: "c4" } } });
+    check("Connect Four is refused in a group", c4g.status === 400 && c4g.body?.code === "game_for_two", j(c4g.body));
+  }
+
+  console.log("\n5c. Ludo in the group");
+  if (groupId) {
+    const lu = await call("POST", `/api/helloo/chats/${groupId}/messages`, { token: tokens.A, body: { clientId: "lu-1", kind: "game", game: { type: "ludo" } } });
+    const luId = lu.body?.message?.id;
+    let lg = lu.body?.message?.game;
+    check("A begins Ludo; it waits for players", lu.status === 201 && lg?.type === "ludo" && lg.status === "waiting" && j(lg.seats) === j([userIds.A]), j(lu.body));
+    const la = async (key, body) => { const r = await call("POST", `/api/helloo/messages/${luId}/game`, { token: tokens[key], body: { ...body, version: lg.version } }); lg = r.body?.message?.game || lg; return r; };
+    const early = await la("A", { action: "start" });
+    check("it cannot start alone (409 need_players)", early.status === 409 && early.body?.code === "need_players", j(early.body));
+    const outsider = await la("B", { action: "join" });
+    check("B, not in the group, cannot join (404)", outsider.status === 404, `status=${outsider.status}`);
+    const joined = await la("C", { action: "join" });
+    check("C joins as green", joined.status === 200 && lg.seats[1] === userIds.C && lg.colors[1] === "green" && lg.tokens.length === 8, j(lg));
+    const started = await la("A", { action: "start" });
+    check("A starts it; red goes first", started.status === 200 && lg.status === "playing" && lg.turnSeat === 0, j(lg));
+    const cTurn = await la("C", { action: "roll" });
+    check("C cannot roll on A's turn", cTurn.status === 409 && cTurn.body?.code === "not_your_turn", j(cTurn.body));
+    const roll = await la("A", { action: "roll", dice: 6 });
+    const rolled = lg.last && lg.last.dice >= 1 && lg.last.dice <= 6;
+    check("the server rolls the dice (a 6 brings a token out, anything else passes)", roll.status === 200 && rolled && (lg.last.dice === 6 ? lg.dice === 6 && lg.turnSeat === 0 : lg.dice === 0 && lg.turnSeat === 1), j(lg));
+  }
+
+  console.log("\n5d. Word of the day");
+  const { answerFor, dayFor, _answers } = require(join(BACKEND, "lib/hellooWord"));
+  const tz = 330;
+  const day = dayFor(tz);
+  const answer = answerFor(day);
+  const w0 = await call("GET", `/api/helloo/word?tz=${tz}`, { token: tokens.A });
+  check("today's word starts empty, with no answer sent", w0.status === 200 && w0.body.word.day === day && w0.body.word.guesses.length === 0 && w0.body.word.answer === null, j(w0.body));
+  const early2 = await call("POST", `/api/helloo/chats/${chatId}/messages`, { token: tokens.A, body: { clientId: "w-0", kind: "game", game: { type: "word", day } } });
+  check("no card before the word is done (word_not_done)", early2.status === 400 && early2.body?.code === "word_not_done", j(early2.body));
+  const nonWord = await call("POST", "/api/helloo/word/guess", { token: tokens.A, body: { tz, guess: "qzxvj" } });
+  check("a made-up word is refused (422 not_a_word)", nonWord.status === 422 && nonWord.body?.code === "not_a_word", j(nonWord.body));
+  const miss = _answers.find((x) => x !== answer);
+  const g1w = await call("POST", "/api/helloo/word/guess", { token: tokens.A, body: { tz, guess: miss } });
+  check("a wrong guess gets its colours", g1w.status === 200 && g1w.body.word.rows.length === 1 && /^[gyx]{5}$/.test(g1w.body.word.rows[0]) && g1w.body.word.answer === null, j(g1w.body));
+  const got = await call("POST", "/api/helloo/word/guess", { token: tokens.A, body: { tz, guess: answer } });
+  check("the right word wins in 2", got.status === 200 && got.body.word.won && got.body.word.done && got.body.word.answer === answer, j(got.body));
+  const more = await call("POST", "/api/helloo/word/guess", { token: tokens.A, body: { tz, guess: miss } });
+  check("no more guesses today (409 word_done)", more.status === 409 && more.body?.code === "word_done", j(more.body));
+  const card = await call("POST", `/api/helloo/chats/${chatId}/messages`, { token: tokens.A, body: { clientId: "w-1", kind: "game", game: { type: "word", day, tries: 1, rows: ["ggggg"] } } });
+  const wg = card.body?.message?.game;
+  check("the card says what the server holds, not what the phone claims", card.status === 201 && wg.tries === 2 && wg.rows.length === 2, j(wg));
+  check("the card never carries the letters", !JSON.stringify(card.body).includes(answer));
+  const wC = await call("GET", `/api/helloo/word?tz=${tz}`, { token: tokens.C });
+  check("C's own word is untouched", wC.body?.word?.guesses?.length === 0, j(wC.body));
 
   console.log("\n6. blocks stop a game");
   const g3 = await call("POST", `/api/helloo/chats/${chatId}/messages`, { token: tokens.C, body: { clientId: "g-3", kind: "game", game: { type: "ttt" } } });

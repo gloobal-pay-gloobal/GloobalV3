@@ -75,9 +75,9 @@ const hellooMessageSchema = new mongoose.Schema(
     // A game in the chat (lib/hellooGames.js): a tic-tac-toe board, moved
     // in place, or a Phal Kaat score. Never money.
     game: {
-      type: { type: String, enum: ['', 'ttt', 'fruit'], default: '' },
+      type: { type: String, enum: ['', 'ttt', 'c4', 'ludo', 'fruit', 'word'], default: '' },
       score: { type: Number, default: 0 },
-      board: { type: String, default: '', maxlength: 9 },
+      board: { type: String, default: '', maxlength: 42 },
       x: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
       o: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
       turn: { type: String, default: '' },
@@ -86,6 +86,19 @@ const hellooMessageSchema = new mongoose.Schema(
       line: { type: [Number], default: undefined },
       moves: { type: Number, default: 0 },
       version: { type: Number, default: 0 },
+      // Connect Four: the square the last disc landed on.
+      // Ludo: who sits where (seat 0 began it), four tokens a seat, whose
+      // turn, the dice the server rolled, and what just happened.
+      seats: { type: [mongoose.Schema.Types.ObjectId], default: undefined },
+      tokens: { type: [Number], default: undefined },
+      turnSeat: { type: Number, default: 0 },
+      dice: { type: Number, default: 0 },
+      last: { type: mongoose.Schema.Types.Mixed, default: null },
+      // Word of the day: the date, the try it was got in (0: not got), and
+      // each try's colours, never the letters.
+      day: { type: String, default: '' },
+      tries: { type: Number, default: 0 },
+      rows: { type: [String], default: undefined },
     },
     sticker: {
       id: { type: String, default: '', maxlength: 40 },

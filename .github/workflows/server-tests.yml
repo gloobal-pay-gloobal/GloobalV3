@@ -1,0 +1,67 @@
+# Runs EVERY server test — the database ones included — on GitHub's own
+# machines, on every push and pull request. Nothing to install on a laptop.
+#
+# The database is a throwaway MongoDB started inside the job (a one-member
+# replica set, because the money paths use transactions) and deleted with
+# it. It never touches the live Atlas database: no secret is used, and
+# server/scripts/run-all-tests.mjs refuses any database not on the machine.
+#
+# Results: the repository's Actions tab -> "Server tests". A red cross on a
+# commit means a test failed; the log says which.
+name: Server tests
+
+on:
+  push:
+    paths:
+      - "server/**"
+      - ".github/workflows/server-tests.yml"
+  pull_request:
+    paths:
+      - "server/**"
+      - ".github/workflows/server-tests.yml"
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: server-tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: server/package-lock.json
+
+      - name: Start a throwaway MongoDB (replica set)
+        run: |
+          docker run -d --name mongo -p 27017:27017 mongo:8.0 --replSet rs0 --bind_ip_all
+          for i in $(seq 1 30); do
+            docker exec mongo mongosh --quiet --eval "db.adminCommand({ ping: 1 }).ok" >/dev/null 2>&1 && break
+            sleep 2
+          done
+          docker exec mongo mongosh --quiet --eval "rs.initiate({ _id: 'rs0', members: [{ _id: 0, host: '127.0.0.1:27017' }] })"
+          for i in $(seq 1 30); do
+            [ "$(docker exec mongo mongosh --quiet --eval 'db.hello().isWritablePrimary')" = "true" ] && echo "MongoDB is ready" && exit 0
+            sleep 2
+          done
+          echo "MongoDB did not become ready"; docker logs mongo | tail -50; exit 1
+
+      - name: Install the server's packages
+        working-directory: server
+        run: npm ci
+
+      - name: Run every server test
+        working-directory: server
+        env:
+          MONGO_URI: mongodb://127.0.0.1:27017/gloobal_ci?replicaSet=rs0&directConnection=true
+          NODE_ENV: test
+        run: node scripts/run-all-tests.mjs

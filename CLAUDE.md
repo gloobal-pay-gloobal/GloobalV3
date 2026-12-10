@@ -149,6 +149,15 @@ node scripts/build-test-bundle.mjs && node --test tests/*.test.mjs
 cd server && npm install && node --check server.js
 ```
 
+### Database tests run on GitHub
+
+Every push that touches `server/` runs every server test — database ones
+included — on GitHub's machines (`.github/workflows/server-tests.yml`,
+Actions tab -> "Server tests"), against a throwaway MongoDB replica set
+started inside the job. Nothing needs installing on the laptop, and the
+live Atlas database is never touched: `server/scripts/run-all-tests.mjs`
+refuses any MONGO_URI that is not on the machine running it.
+
 ### Known non-failures
 
 - `scan-undeclared.mjs` reports `Notification` — a browser global, used

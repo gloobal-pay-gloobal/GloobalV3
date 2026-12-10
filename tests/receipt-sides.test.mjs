@@ -1,5 +1,6 @@
 // tests/receipt-sides.test.mjs — the receipt says which side each end was,
 // in one plain line (9 Dec 2026, the founder): "Personal → Shop".
+// (10 Dec) In GLOOBAL's words: Hooman for a personal side, Creator for a shop.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -9,17 +10,17 @@ const at = src.indexOf("function receiptSides(");
 const sides = new Function(`${src.slice(at, src.indexOf("\n}\n", at) + 2)}; return receiptSides;`)();
 
 test("paid: my side, then theirs", () => {
-  assert.equal(sides({ role: "user" }, "sent"), "Personal → Personal");
-  assert.equal(sides({ role: "user", creatorHandle: "sharma-store" }, "sent"), "Personal → Shop");
-  assert.equal(sides({ role: "merchant" }, "sent"), "Shop → Personal");
-  assert.equal(sides({ role: "merchant", creatorHandle: "x" }, "sent"), "Shop → Shop");
+  assert.equal(sides({ role: "user" }, "sent"), "Hooman → Hooman");
+  assert.equal(sides({ role: "user", creatorHandle: "sharma-store" }, "sent"), "Hooman → Creator");
+  assert.equal(sides({ role: "merchant" }, "sent"), "Creator → Hooman");
+  assert.equal(sides({ role: "merchant", creatorHandle: "x" }, "sent"), "Creator → Creator");
 });
 
 test("received: their side, then mine", () => {
-  assert.equal(sides({ role: "user" }, "received"), "Personal → Personal");
-  assert.equal(sides({ role: "merchant" }, "received"), "Personal → Shop");
-  assert.equal(sides({ role: "user", fromCreator: true }, "received"), "Shop → Personal");
-  assert.equal(sides({ role: "merchant", fromCreator: true }, "received"), "Shop → Shop");
+  assert.equal(sides({ role: "user" }, "received"), "Hooman → Hooman");
+  assert.equal(sides({ role: "merchant" }, "received"), "Hooman → Creator");
+  assert.equal(sides({ role: "user", fromCreator: true }, "received"), "Creator → Hooman");
+  assert.equal(sides({ role: "merchant", fromCreator: true }, "received"), "Creator → Creator");
 });
 
 test("the receipt shows it under Who, and the server sends what it needs", () => {

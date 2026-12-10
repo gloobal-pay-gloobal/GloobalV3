@@ -107,10 +107,14 @@ function receiptForRow(t, direction, ctx) {
   return withSides;
 }
 
+// (10 Dec) In GLOOBAL's own words: a personal side is a Hooman, a shop or
+// creator side is a Creator — "Hooman → Creator" for paying a shop.
 function receiptSides(t, direction) {
   const mineIsShop = t.role === "merchant";
-  const from = direction === "received" ? (t.fromCreator ? "Shop" : "Personal") : (mineIsShop ? "Shop" : "Personal");
-  const to = direction === "received" ? (mineIsShop ? "Shop" : "Personal") : (t.creatorHandle ? "Shop" : "Personal");
+  const HOOMAN = "Hooman";
+  const CREATOR = "Creator";
+  const from = direction === "received" ? (t.fromCreator ? CREATOR : HOOMAN) : (mineIsShop ? CREATOR : HOOMAN);
+  const to = direction === "received" ? (mineIsShop ? CREATOR : HOOMAN) : (t.creatorHandle ? CREATOR : HOOMAN);
   return `${from} → ${to}`;
 }
 

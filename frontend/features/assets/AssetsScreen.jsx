@@ -26,6 +26,12 @@ function AssetsScreen({ onClose, ccy, ccyCode = "USD", assetRows, onViewPayLater
   // the history of settlements is one tap away in the top-right corner.
   const [confirmOpen, setConfirmOpen] = useState10(false);
   const [historyOpen, setHistoryOpen] = useState10(false);
+  // Add to Assets (AddedAssets.jsx). Nothing of it shows while the server
+  // has it switched off and nothing was added.
+  const addedLive = useAddedAssets(symbolId);
+  const addedView = addedLive.view;
+  const [addedSheet, setAddedSheet] = useState10(null); // null | "add" | "out"
+  const [addedDone, setAddedDone] = useState10(null);
   useBackClose(confirmOpen, () => setConfirmOpen(false));
   // Asked for from outside: the account to settle into has just been
   // opened from this screen's own Settle button, so carry on from there.
@@ -33,7 +39,9 @@ function AssetsScreen({ onClose, ccy, ccyCode = "USD", assetRows, onViewPayLater
     if (settleRequest > 0 && bankOpen) setConfirmOpen(true);
   }, [settleRequest]);
   useBackClose(historyOpen, () => setHistoryOpen(false));
-  const totalAssets = assetRows.reduce((s, r) => s + r.value, 0);
+  const seedAssets = assetRows.reduce((s, r) => s + r.value, 0);
+  const addedAmount = addedView ? Math.max(0, Number(addedView.added) || 0) : 0;
+  const totalAssets = seedAssets + addedAmount;
   // This number used to sit on the wallet card under the heading "Future
   // assets" — totalSpending relabelled, drawn at the same size, weight and
   // colour as the real balance beside it, with no horizon and no "if". Two
@@ -63,7 +71,7 @@ function AssetsScreen({ onClose, ccy, ccyCode = "USD", assetRows, onViewPayLater
   // already reads a few percent before anything has grown. Calling that
   // "5.2% of the way" would credit the person with a journey they have not
   // taken; calling it "5.2% of what you spent" is just true.
-  const pctOfSpend = totalSpending > 0 ? Math.min(100, totalAssets / totalSpending * 100) : 0;
+  const pctOfSpend = totalSpending > 0 ? Math.min(100, seedAssets / totalSpending * 100) : 0;
   const rowColor = (i) => POSITION_COLORS[i % POSITION_COLORS.length];
   // ── THE HEADLINE, AND WHY ONLY THE HEADLINE ───────────────────────────
   //
@@ -107,7 +115,7 @@ function AssetsScreen({ onClose, ccy, ccyCode = "USD", assetRows, onViewPayLater
        no quantity, so they explain nothing. The same chain with its
        numbers attached is the only version that says something — that the
        destination is the spending itself, returned in full. */
-  }<div style={{ borderRadius: T.radiusLg, background: T.gradWallet, boxShadow: T.shadowRaised, padding: "20px" }}><div style={{ fontSize: 11.5, fontWeight: 600, color: "rgba(255,255,255,0.72)" }}>Current assets</div><div style={{ fontSize: assetsTotalSize, fontWeight: 800, color: "#fff", fontFamily: T.fontDisplay, letterSpacing: -0.7, marginTop: 3, whiteSpace: "nowrap" }}><GeuLead parts={assetsTotalParts} px={assetsTotalSize} />{assetsTotalParts.trail && <span style={geuLensTrailStyle(assetsTotalSize)}> {assetsTotalParts.trail}</span>}</div><div style={{ height: 8, borderRadius: 99, background: "rgba(255,255,255,0.18)", overflow: "hidden", marginTop: 16 }}><div
+  }<div style={{ borderRadius: T.radiusLg, background: T.gradWallet, boxShadow: T.shadowRaised, padding: "20px" }}><div style={{ fontSize: 11.5, fontWeight: 600, color: "rgba(255,255,255,0.72)" }}>Current assets</div><div style={{ fontSize: assetsTotalSize, fontWeight: 800, color: "#fff", fontFamily: T.fontDisplay, letterSpacing: -0.7, marginTop: 3, whiteSpace: "nowrap" }}><GeuLead parts={assetsTotalParts} px={assetsTotalSize} />{assetsTotalParts.trail && <span style={geuLensTrailStyle(assetsTotalSize)}> {assetsTotalParts.trail}</span>}</div><AddedAssetsSplit view={addedView} seedAssets={seedAssets} ccyCode={ccyCode} lens={lens} /><div style={{ height: 8, borderRadius: 99, background: "rgba(255,255,255,0.18)", overflow: "hidden", marginTop: 16 }}><div
     style={{
       // Same rule as every other bar in the app: a floor so a tiny real
       // value is a visible sliver, but zero draws nothing at all.
@@ -121,10 +129,10 @@ function AssetsScreen({ onClose, ccy, ccyCode = "USD", assetRows, onViewPayLater
     /* Settle — moves the real current assets total into the real
        Gloobal Bank balance, gated behind verification. Disabled at
        zero, since there's genuinely nothing to settle then. */
-  }<button
+  }<AddedAssetsActions view={addedView} onAdd={() => (bankOpen || !onNeedBank ? setAddedSheet("add") : onNeedBank())} onTakeOut={() => setAddedSheet("out")} /><button
     onClick={() => (bankOpen || !onNeedBank ? setConfirmOpen(true) : onNeedBank())}
     data-testid="assets-settle"
-    disabled={totalAssets <= 0}
+    disabled={seedAssets <= 0}
     className="v2-tap"
     style={{
       display: "flex",
@@ -135,12 +143,12 @@ function AssetsScreen({ onClose, ccy, ccyCode = "USD", assetRows, onViewPayLater
       border: "none",
       borderRadius: T.radiusMd,
       padding: "12px 14px",
-      background: totalAssets > 0 ? T.gradButton : T.surfaceAlt,
-      color: totalAssets > 0 ? "#fff" : T.inkFaint,
+      background: seedAssets > 0 ? T.gradButton : T.surfaceAlt,
+      color: seedAssets > 0 ? "#fff" : T.inkFaint,
       fontSize: 13.5,
       fontWeight: 800,
-      cursor: totalAssets > 0 ? "pointer" : "not-allowed",
-      boxShadow: totalAssets > 0 ? `0 8px 20px rgba(${T.accentRgb},0.3)` : "none"
+      cursor: seedAssets > 0 ? "pointer" : "not-allowed",
+      boxShadow: seedAssets > 0 ? `0 8px 20px rgba(${T.accentRgb},0.3)` : "none"
     }}
   >{
     /* ── THE AMOUNT GETS ITS OWN LINE ─────────────────────────────────
@@ -164,7 +172,7 @@ function AssetsScreen({ onClose, ccy, ccyCode = "USD", assetRows, onViewPayLater
        seven times lower than a 5% one and lands sixteen years later. A
        full-width row has the room to print both ends of that journey
        instead of asking the reader to infer it from a stub of a bar. */
-  }<div><div style={{ fontSize: 11, fontWeight: 800, color: T.inkSoft, textTransform: "uppercase", letterSpacing: 0.4, margin: "2px 2px 8px" }}>
+  }<AddedAssetsSection view={addedView} ccyCode={ccyCode} lens={lens} /><div><div style={{ fontSize: 11, fontWeight: 800, color: T.inkSoft, textTransform: "uppercase", letterSpacing: 0.4, margin: "2px 2px 8px" }}>
             Each seed, end to end
           </div><div style={{ borderRadius: T.radiusLg, background: T.surface, boxShadow: T.shadowCard, overflow: "hidden" }}>{assetRows.length === 0 ? <div style={{ padding: "20px 16px", textAlign: "center", fontSize: 12, color: T.inkFaint }}>Nothing yet</div> : (assetsExpanded ? assetRows : assetRows.slice(0, 4)).map((r, i) => {
     const paid = Number(r.amountPaid) || 0;
@@ -222,7 +230,7 @@ function AssetsScreen({ onClose, ccy, ccyCode = "USD", assetRows, onViewPayLater
        the settle button — the same visual weight as the action — for
        three constants that never change and that nobody opens this
        screen to read. */
-  }<div style={{ display: "flex", flexWrap: "wrap", gap: "5px 14px", padding: "0 2px", fontSize: 10.5, fontWeight: 700, color: T.inkFaint }}><span>Cashback 0–7%</span><span>Growth shared daily</span><span>From PayLater use</span></div>{
+  }<div style={{ display: "flex", flexWrap: "wrap", gap: "5px 14px", padding: "0 2px", fontSize: 10.5, fontWeight: 700, color: T.inkFaint }}><span>Cashback 0–7%</span><span>Growth shared daily</span><span>From PayLater use</span>{addedAssetsShown(addedView) && addedAssetsPoolLine(addedView) ? <span data-testid="assets-pool-paid">{addedAssetsPoolLine(addedView)}</span> : null}</div>{
     /* PayLater. Same fact as before — this total is also the limit —
        but as its own row at the foot of the screen rather than a line
        inside the balance card, where "= your PayLater limit" sat close
@@ -237,11 +245,24 @@ function AssetsScreen({ onClose, ccy, ccyCode = "USD", assetRows, onViewPayLater
     symbolId={symbolId}
     ccyCode={ccyCode}
     lens={lens}
-    localTotal={totalAssets}
+    localTotal={seedAssets}
+    addedAmount={addedAmount}
     seedCount={assetRows.length}
     onCancel={() => setConfirmOpen(false)}
     onConfirm={() => { setConfirmOpen(false); if (onRequestSettle) onRequestSettle(); }}
-  />}{historyOpen && <AssetsSettlementHistory
+  />}{addedSheet && addedView && <AddedAssetsSheet
+    mode={addedSheet}
+    view={addedView}
+    ccyCode={ccyCode}
+    lens={lens}
+    onClose={() => setAddedSheet(null)}
+    onDone={(r, mode) => {
+      setAddedSheet(null);
+      addedLive.setView(r);
+      setAddedDone({ mode, amount: r.amount });
+      try { window.dispatchEvent(new Event("gloobal:balanceChanged")); } catch (e) { /* no window */ }
+    }}
+  />}{addedDone && <AddedAssetsDone done={addedDone} ccyCode={ccyCode} lens={lens} onClose={() => setAddedDone(null)} />}{historyOpen && <AssetsSettlementHistory
     symbolId={symbolId}
     ccyCode={ccyCode}
     lens={lens}
@@ -257,7 +278,7 @@ function AssetsScreen({ onClose, ccy, ccyCode = "USD", assetRows, onViewPayLater
 // is the server's — what the settle route will actually pay — so the sheet
 // and the payout cannot disagree; the screen's own total is shown only
 // while that is being read.
-function AssetsSettleSheet({ symbolId, ccyCode, lens, localTotal, seedCount, onCancel, onConfirm }) {
+function AssetsSettleSheet({ symbolId, ccyCode, lens, localTotal, seedCount, addedAmount = 0, onCancel, onConfirm }) {
   const [server, setServer] = useState10(null);
   const [dues, setDues] = useState10(0);
   const [agreed, setAgreed] = useState10(false);
@@ -276,7 +297,7 @@ function AssetsSettleSheet({ symbolId, ccyCode, lens, localTotal, seedCount, onC
   const amount = server ? server.totalClaimable : localTotal;
   const count = server ? server.seeds.length : seedCount;
   const point = (Icon, color, title, text) => <div style={{ display: "flex", gap: 12, alignItems: "flex-start" }}><span style={{ width: 36, height: 36, borderRadius: 12, flexShrink: 0, background: `${color}1A`, display: "flex", alignItems: "center", justifyContent: "center" }}><Icon size={17} color={color} /></span><span style={{ flex: 1, minWidth: 0 }}><span style={{ display: "block", fontSize: 13.5, fontWeight: 800, color: T.ink }}>{title}</span><span style={{ display: "block", fontSize: 12, fontWeight: 600, color: T.inkSoft, marginTop: 2, lineHeight: 1.45 }}>{text}</span></span></div>;
-  return <div role="dialog" aria-modal="true" aria-label="Settle to GLOOBAL Bank" style={{ position: "fixed", inset: 0, zIndex: 320, display: "flex", flexDirection: "column", justifyContent: "flex-end" }}><div onClick={onCancel} style={{ position: "absolute", inset: 0, background: `rgba(${T.inkRgb},0.45)` }} /><div data-testid="assets-settle-sheet" style={{ position: "relative", background: T.bg, borderRadius: "26px 26px 0 0", padding: "10px 18px calc(18px + env(safe-area-inset-bottom, 0px))", boxShadow: `0 -12px 40px rgba(${T.inkRgb},0.25)`, maxHeight: "92vh", overflowY: "auto" }}><div style={{ width: 40, height: 4, borderRadius: 99, background: T.line, margin: "0 auto 14px" }} /><div style={{ fontSize: 18, fontWeight: 800, color: T.ink, fontFamily: T.fontDisplay }}>Settle to <GloobalWordmark /> Bank?</div><div style={{ marginTop: 12, borderRadius: 18, background: T.gradButton, color: "#fff", padding: "14px 16px" }}><div style={{ fontSize: 11.5, fontWeight: 700, color: "rgba(255,255,255,0.8)" }}>You receive</div><div style={{ fontSize: 24, fontWeight: 800, fontFamily: T.fontDisplay, marginTop: 2, whiteSpace: "nowrap" }}>{server ? <GeuFigure amount={amount} currency={ccyCode} lens={lens} size={24} /> : <span style={{ display: "inline-flex", alignItems: "center", gap: 8, fontSize: 15 }}><LoaderSettle size={16} style={{ animation: "spin 0.9s linear infinite" }} />Checking…</span>}</div><div style={{ fontSize: 11.5, fontWeight: 700, color: "rgba(255,255,255,0.8)", marginTop: 2 }}>{`from ${count} ${count === 1 ? "seed" : "seeds"}`}</div></div><div style={{ display: "flex", flexDirection: "column", gap: 14, marginTop: 16 }}>{point(Landmark3, T.accent, "It moves into your bank balance", "Spend it or send it like any other money.")}{point(RestartSettle, "#EA580C", "My Assets starts again from zero", "These seeds and the spending they grew from close. Your next payment plants the first new one.")}{point(CardSettle, "#0E7490", "PayLater starts from zero too", dues > 0 ? <>Your limit is your assets. You still owe <GeuFigure amount={dues} currency={ccyCode} lens={lens} size={12} />.</> : "Your limit is your assets, so it grows back as you spend.")}</div><button
+  return <div role="dialog" aria-modal="true" aria-label="Settle to GLOOBAL Bank" style={{ position: "fixed", inset: 0, zIndex: 320, display: "flex", flexDirection: "column", justifyContent: "flex-end" }}><div onClick={onCancel} style={{ position: "absolute", inset: 0, background: `rgba(${T.inkRgb},0.45)` }} /><div data-testid="assets-settle-sheet" style={{ position: "relative", background: T.bg, borderRadius: "26px 26px 0 0", padding: "10px 18px calc(18px + env(safe-area-inset-bottom, 0px))", boxShadow: `0 -12px 40px rgba(${T.inkRgb},0.25)`, maxHeight: "92vh", overflowY: "auto" }}><div style={{ width: 40, height: 4, borderRadius: 99, background: T.line, margin: "0 auto 14px" }} /><div style={{ fontSize: 18, fontWeight: 800, color: T.ink, fontFamily: T.fontDisplay }}>Settle to <GloobalWordmark /> Bank?</div><div style={{ marginTop: 12, borderRadius: 18, background: T.gradButton, color: "#fff", padding: "14px 16px" }}><div style={{ fontSize: 11.5, fontWeight: 700, color: "rgba(255,255,255,0.8)" }}>You receive</div><div style={{ fontSize: 24, fontWeight: 800, fontFamily: T.fontDisplay, marginTop: 2, whiteSpace: "nowrap" }}>{server ? <GeuFigure amount={amount} currency={ccyCode} lens={lens} size={24} /> : <span style={{ display: "inline-flex", alignItems: "center", gap: 8, fontSize: 15 }}><LoaderSettle size={16} style={{ animation: "spin 0.9s linear infinite" }} />Checking…</span>}</div><div style={{ fontSize: 11.5, fontWeight: 700, color: "rgba(255,255,255,0.8)", marginTop: 2 }}>{`from ${count} ${count === 1 ? "seed" : "seeds"}`}</div></div><div style={{ display: "flex", flexDirection: "column", gap: 14, marginTop: 16 }}>{point(Landmark3, T.accent, "It moves into your bank balance", "Spend it or send it like any other money.")}{point(RestartSettle, "#EA580C", "My Assets starts again from zero", addedAmount > 0 ? "These seeds and the spending they grew from close. Money you added stays where it is." : "These seeds and the spending they grew from close. Your next payment plants the first new one.")}{point(CardSettle, "#0E7490", "PayLater starts from zero too", dues > 0 ? <>Your limit is your assets. You still owe <GeuFigure amount={dues} currency={ccyCode} lens={lens} size={12} />.</> : "Your limit is your assets, so it grows back as you spend.")}</div><button
     type="button"
     onClick={() => setAgreed((v) => !v)}
     role="checkbox"

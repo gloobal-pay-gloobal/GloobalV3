@@ -23,6 +23,7 @@ const Interest = require('./models/Interest');
 const Product = require('./models/Product');
 const ProductService = require('./models/ProductService');
 const AssetSeed = require('./models/AssetSeed');
+const AddedAsset = require('./models/AddedAsset');
 const Disbursement = require('./models/Disbursement');
 const RentProfile = require('./models/RentProfile');
 const rentProfile = require('./lib/rentProfile');
@@ -10019,8 +10020,28 @@ const paylater = require('./lib/paylaterDaily').createPaylaterDaily({
     ]);
     return Boolean(consented && answered);
   },
+  // Add to Assets (lib/addedAssets.js) — read on every call, so the
+  // environment switches take effect without touching this code.
+  AddedAsset,
+  addedCounts: () => require('./lib/addedAssets').switches().countsForLimit,
+  addedEarns: () => require('./lib/addedAssets').switches().poolShare,
 });
 paylater.mount(app);
+
+// Add to Assets: a person adds their own money to My Assets, and takes it out
+// any time. OFF until ADD_TO_ASSETS=on (see lib/addedAssets.js).
+require('./lib/addedAssets').createAddedAssets({
+  User, AddedAsset, PlatformAccount, Transaction, LedgerEntry,
+  SeedGrowth: require('./models/SeedGrowth'), PayLaterDay: require('./models/PayLaterDay'),
+  requireAuth, writeLimit, lookupLimit,
+  withAtomicSession: (work) => withAtomicSession(work),
+  resolveOwnCurrency, decimalsFor,
+  mintReference: () => createPrototypeTransactionReference(),
+  checkPin: (user, pin) => livePhotoCheckPin(user, pin),
+  paylater,
+  isBankOpen: (userId) => gloobalBank.isOpen(userId),
+  onHold: (userId) => holds.onHold(userId, ['sending']),
+}).mount(app);
 
 // GLOOBAL's own costs come back as earnings (lib/gloobalCosts.js): when
 // GLOOBAL pays someone, their Creator Share applies as for anybody, and

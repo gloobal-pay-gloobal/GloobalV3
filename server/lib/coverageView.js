@@ -220,6 +220,8 @@ function paymentSize(cur, minGroup = OPEN_DATA_MIN_GROUP) {
 //          − what GLOOBAL kept in its own account (gloobalKept, below)
 //   does   = Σ account balances + Σ pool balances + Creator Share custody
 //          + PayLater fees held for the partner bank (feesHeld)
+//          + money people added to My Assets themselves (addedAssets,
+//            lib/addedAssets.js): it left their balance but is still theirs
 //
 // Three things the check used to miss, each of which showed money "missing"
 // or "extra" that was never lost (audit F4, 3 Dec 2026):
@@ -249,7 +251,7 @@ async function computeBooks({ now = new Date(), withBaseline = true } = {}) {
   const row = (c) => rows[c] || (rows[c] = {
     currency: c,
     should: { opening: 0, pools: 0, payouts: 0, poolFunding: 0, bankIn: 0, bankOut: 0, legacy: 0, gloobalKept: 0 },
-    does: { balances: 0, pools: 0, custody: 0, feesHeld: 0 },
+    does: { balances: 0, pools: 0, custody: 0, feesHeld: 0, addedAssets: 0 },
     accounts: 0,
   });
   const opening = User.schema.path('balance').defaultValue;
@@ -300,6 +302,7 @@ async function computeBooks({ now = new Date(), withBaseline = true } = {}) {
     const r = row(String(a.currency || '').toUpperCase());
     if (a.purpose === 'custody') r.does.custody += Number(a.balance) || 0;
     else if (a.purpose === 'paylater_bank') r.does.feesHeld += Number(a.balance) || 0;
+    else if (a.purpose === 'assets_added') r.does.addedAssets += Number(a.balance) || 0;
     // GLOOBAL's own account goes down by every payout (already counted as
     // payouts above) and up by its part of PayLater fees, down again by
     // shares it gives back. Its balance plus everything it ever paid out is
@@ -315,7 +318,7 @@ async function computeBooks({ now = new Date(), withBaseline = true } = {}) {
   const currencies = Object.values(rows).map((r) => {
     const s = r.should;
     const shouldExist = s.opening + s.pools + s.payouts + s.poolFunding + s.bankIn - s.bankOut + s.legacy + s.gloobalKept;
-    const doesExist = r.does.balances + r.does.pools + r.does.custody + r.does.feesHeld;
+    const doesExist = r.does.balances + r.does.pools + r.does.custody + r.does.feesHeld + r.does.addedAssets;
     const difference = round2(doesExist - shouldExist);
     for (const k of Object.keys(s)) s[k] = round2(s[k]);
     for (const k of Object.keys(r.does)) r.does[k] = round2(r.does[k]);
@@ -339,7 +342,7 @@ async function booksHistory(days = 7) {
 
 // Reduce the per-currency books to one picture in the target currency.
 async function booksIn(books, target, rateTo) {
-  let should = 0, does = 0, legacy = 0; const parts = { balances: 0, pools: 0, custody: 0, feesHeld: 0 }; const missing = [];
+  let should = 0, does = 0, legacy = 0; const parts = { balances: 0, pools: 0, custody: 0, feesHeld: 0, addedAssets: 0 }; const missing = [];
   for (const c of books.currencies || []) {
     const rate = c.currency === target ? 1 : await rateTo(c.currency);
     if (rate === null) { missing.push(c.currency); continue; }

@@ -12,6 +12,9 @@ const SeedGrowthSchema = new mongoose.Schema(
     amount: { type: Number, required: true, min: 0 },
     held: { type: Number, required: true, min: 0 },
     claimed: { type: Number, default: 0, min: 0 },
+    // The part of `amount` that came from money the person added to My
+    // Assets themselves (lib/addedAssets.js), so the screen can say so.
+    fromAdded: { type: Number, default: 0, min: 0 },
   },
   { timestamps: true }
 );

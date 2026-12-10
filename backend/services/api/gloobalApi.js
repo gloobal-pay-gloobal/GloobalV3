@@ -1415,6 +1415,26 @@ var GloobalApi = {
   // account has (seeds, limit, in use, what it has cost so far, growth),
   // using it, repaying, and claiming the growth. The three that move money
   // never throw: they resolve { ok, code, message, ...summary }.
+  // Add to Assets (server lib/addedAssets.js). Off until the server says
+  // enabled; taking out works either way. The two that move money never
+  // throw: they resolve { ok, code, message, ...view }.
+  async getAddedAssets() {
+    try {
+      const result = await gloobalApiClient.get("/api/assets-added/me");
+      return result && result.success ? result : null;
+    } catch (e) {
+      return null;
+    }
+  },
+  async addedAssetsMove(path, body) {
+    try {
+      const result = await gloobalApiClient.post(`/api/assets-added/${path}`, body || {});
+      return Object.assign({ ok: Boolean(result && result.success) }, result || {});
+    } catch (e) {
+      const b = e && e.body;
+      return { ok: false, code: (b && b.code) || "failed", message: (b && b.message) || "Could not do that just now. Nothing was moved." };
+    }
+  },
   async getPaylaterDaily() {
     try {
       const result = await gloobalApiClient.get("/api/paylater/me");

@@ -56,6 +56,11 @@ function createPaylaterDaily({
   isBankOpen = async () => true, onHold = async () => null,
   // Has the person kept their Hooman Score in the last 30 days? (Never its value.)
   hoomanKept = async () => false,
+  // Add to Assets (lib/addedAssets.js). Optional: without the model every
+  // figure below is what it was before. The switches are read on every call.
+  AddedAsset = null,
+  addedCounts = () => false,
+  addedEarns = () => false,
 }) {
   const dec = (currency) => math.decimalsOf(currency, decimalsFor);
   const minor = (v, currency) => math.toMinor(v, dec(currency));
@@ -77,6 +82,22 @@ function createPaylaterDaily({
       { $group: { _id: null, t: { $sum: { $subtract: ['$amount', { $ifNull: ['$claimed', 0] }] } }, all: { $sum: '$amount' } } },
     ]), session);
     return { unclaimed: Math.max(0, Number(row?.t) || 0), total: Number(row?.all) || 0 };
+  }
+  // Money the person added themselves. Never in custody, never lent: it only
+  // counts toward the limit (1:1, no milestone factor) and earns a share.
+  async function addedHeld(userId, currency, session = null) {
+    if (!AddedAsset) return 0;
+    const row = await withSession(AddedAsset.findOne({ userId, currency }).select('amount'), session);
+    return Math.max(0, Number(row && row.amount) || 0);
+  }
+  async function limitParts(userId, currency, factor, session = null) {
+    const [principal, growth, added, inUse] = await Promise.all([
+      heldPrincipal(userId, currency, session), growthUnclaimed(userId, currency, session),
+      addedCounts() ? addedHeld(userId, currency, session) : 0, inUseFor(userId, currency, session),
+    ]);
+    const seeds = principal + growth.unclaimed;
+    const seedLimit = math.limitFor(seeds, factor, dec(currency));
+    return { principal, growth, seeds, added, inUse, seedLimit, limit: minor(seedLimit + added, currency) };
   }
   async function openUses(userId, currency, session = null) {
     return withSession(PayLaterUse.find({ userId, currency, closedAt: null }).sort({ openedAt: 1 }), session);
@@ -109,10 +130,12 @@ function createPaylaterDaily({
 
   async function summary(user, now = new Date()) {
     const currency = await resolveOwnCurrency(user);
-    const [principal, growth, uses, today] = await Promise.all([
+    const [principal, growth, uses, today, addedRaw] = await Promise.all([
       heldPrincipal(user._id, currency), growthUnclaimed(user._id, currency), openUses(user._id, currency),
       SeedGrowth.findOne({ userId: user._id, currency }).sort({ day: -1 }).lean(),
+      addedHeld(user._id, currency),
     ]);
+    const added = addedCounts() ? minor(addedRaw, currency) : 0;
     let milestone = null;
     try { milestone = await refreshFactor(user._id); } catch (e) { milestone = null; }
     const factor = Math.min(math.MAX_FACTOR, Math.max(1, Number(milestone ? milestone.factor : user.paylaterFactor) || 1));
@@ -128,9 +151,11 @@ function createPaylaterDaily({
       growthEver: minor(growth.total, currency),
       lastGrowth: today ? { day: today.day, amount: minor(today.amount, currency) } : null,
       factor,
-      limit: math.limitFor(seeds, factor, dec(currency)),
+      // Added money counts 1:1 on top of the seeds (no milestone factor).
+      added,
+      limit: minor(math.limitFor(seeds, factor, dec(currency)) + added, currency),
       inUse,
-      available: math.availableFor(seeds, inUse, factor, dec(currency)),
+      available: minor(Math.max(0, math.limitFor(seeds, factor, dec(currency)) + added - inUse), currency),
       // Seeds not in use: what shares in each day's growth.
       holding: minor(Math.max(0, seeds - inUse), currency),
       costSoFar,
@@ -162,8 +187,11 @@ function createPaylaterDaily({
     await withAtomicSession(async (session) => {
       const fresh = await User.findById(user._id).session(session);
       const factor = Math.min(math.MAX_FACTOR, Math.max(1, Number(fresh.paylaterFactor) || 1));
-      const [principal, growth, inUse] = await Promise.all([heldPrincipal(fresh._id, currency, session), growthUnclaimed(fresh._id, currency, session), inUseFor(fresh._id, currency, session)]);
-      let available = math.availableFor(principal + growth.unclaimed, inUse, factor, dec(currency));
+      const parts = await limitParts(fresh._id, currency, factor, session);
+      const { principal, growth, inUse } = parts;
+      // Added money raises the limit but is not in custody, so the custody
+      // check below always applies to the part it backs.
+      let available = minor(Math.max(0, parts.limit - inUse), currency);
       // Above the person's own seeds, only what custody can spare after every
       // other holder's claim (math.availableWithinCustody, audit F5).
       const ownFree = Math.max(0, principal + growth.unclaimed - inUse);
@@ -325,6 +353,9 @@ function createPaylaterDaily({
   // day is closed (holdings are not stored per day), which is the first
   // request after midnight UTC.
   async function holdersOf(currency, session) {
+    const addedRows = AddedAsset && addedEarns()
+      ? await withSession(AddedAsset.find({ currency, amount: { $gt: 0 } }).select('userId amount'), session).lean()
+      : [];
     const [seeds, growth, uses] = await Promise.all([
       withSession(AssetSeed.aggregate([
         { $match: { settledAt: null, principalHeld: true, currency } },
@@ -336,10 +367,21 @@ function createPaylaterDaily({
     const by = new Map();
     for (const r of seeds) by.set(String(r._id), (by.get(String(r._id)) || 0) + (Number(r.t) || 0));
     for (const r of growth) by.set(String(r._id), (by.get(String(r._id)) || 0) + (Number(r.t) || 0));
+    const addedBy = new Map();
+    for (const r of addedRows) {
+      const id = String(r.userId); const a = Math.max(0, Number(r.amount) || 0);
+      addedBy.set(id, a); by.set(id, (by.get(id) || 0) + a);
+    }
     const using = new Map(uses.map((r) => [String(r._id), Number(r.t) || 0]));
     let inUse = 0;
     const holders = [];
-    for (const [id, total] of by) { const u = using.get(id) || 0; inUse += u; const held = Math.max(0, total - u); if (held > 0) holders.push({ id, held }); }
+    for (const [id, total] of by) {
+      const u = using.get(id) || 0; inUse += u;
+      const held = Math.max(0, total - u);
+      // The part of what is held that the person added, for the screen.
+      const addedPart = total > 0 ? Math.min(1, (addedBy.get(id) || 0) / total) : 0;
+      if (held > 0) holders.push({ id, held, addedPart });
+    }
     return { holders, inUse };
   }
   // What everybody except `selfId` could claim right now in this currency:
@@ -376,8 +418,10 @@ function createPaylaterDaily({
         const amount = minor((mine.toHolders || 0) + (mine.carried || 0), currency);
         const { holders, inUse } = await holdersOf(currency, session);
         const r = math.shareAmongHolders(amount, holders, dec(currency));
+        const partOf = new Map(holders.map((h) => [h.id, h.addedPart || 0]));
         for (const s of r.shares) {
-          await SeedGrowth.updateOne({ userId: oid(s.id), currency, day: mine.day }, { $inc: { amount: s.amount }, $set: { held: minor(s.held, currency) }, $setOnInsert: { userId: oid(s.id), currency, day: mine.day, claimed: 0 } }, { upsert: true, session });
+          const fromAdded = minor(s.amount * (partOf.get(s.id) || 0), currency);
+          await SeedGrowth.updateOne({ userId: oid(s.id), currency, day: mine.day }, { $inc: { amount: s.amount, fromAdded }, $set: { held: minor(s.held, currency) }, $setOnInsert: { userId: oid(s.id), currency, day: mine.day, claimed: 0 } }, { upsert: true, session });
         }
         const notShared = minor(amount - r.shared, currency);
         // Nobody was holding: it waits for the next day that closes.
@@ -484,7 +528,7 @@ function createPaylaterDaily({
     });
   }
 
-  return { mount, summary, milestoneOf, refreshFactor, take, use, useForPayment, returnUse, linkUseToPayment, repay, claimGrowth, closeDays, pool, inUseFor, heldPrincipal, PayLaterError };
+  return { mount, summary, limitParts, addedHeld, milestoneOf, refreshFactor, take, use, useForPayment, returnUse, linkUseToPayment, repay, claimGrowth, closeDays, pool, inUseFor, heldPrincipal, PayLaterError };
 }
 
 module.exports = { createPaylaterDaily, PayLaterError };

@@ -108,6 +108,10 @@ const transactionSchema = new mongoose.Schema(
         // A PayLater repayment: what was in use going back to custody, with
         // what it cost by the day (lib/paylaterDaily.js).
         'paylater_repay',
+        // Add to Assets (lib/addedAssets.js): money moved from the person's
+        // balance into My Assets, and back out. One party each.
+        'assets_add',
+        'assets_takeout',
       ],
       required: true,
       index: true,

@@ -258,6 +258,7 @@ const FRONTEND_MODULES = [
   // The in-app notification list, read from the server. Rendered from the
   // Dashboard (below).
   "components/dialogs/NotificationsSheet.jsx",
+  "features/assets/AddedAssets.jsx",
   "features/assets/AssetsScreen.jsx",
   "features/essentials/EssentialsScreen.jsx",
   // People looked after by a helper: the list, adding someone, and their

@@ -80,6 +80,18 @@ test("the books balance after a PayLater fee, a GLOOBAL payout, a cost share-bac
   assert.equal(r.accounts, 3);
 });
 
+test("money added to My Assets is still counted as here (lib/addedAssets.js)", async (t) => {
+  // One person opened with 10,000 and added 4,000 to My Assets.
+  booksWorld(t, {
+    users: [{ _id: "u1", balance: 6000, countryIso: "IN", mobileNumber: "+919800000001" }],
+    accounts: [{ purpose: "assets_added", currency: "INR", balance: 4000 }],
+  });
+  const r = inr(await coverageView.computeBooks({ withBaseline: false }));
+  assert.equal(r.does.addedAssets, 4000);
+  assert.equal(r.difference, 0);
+  assert.equal(r.ok, true);
+});
+
 test("a care account that has spent from its 0 shows as what it holds, not 10,000 missing", async (t) => {
   booksWorld(t, {
     users: [{ _id: "c1", balance: 0, countryIso: "IN", care: { managed: true } }],

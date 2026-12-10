@@ -73,7 +73,9 @@ const platformAccountSchema = new mongoose.Schema(
       type: String,
       // 'paylater_bank' is the partner bank's part of what people using
       // PayLater paid (lib/paylaterDaily.js), held until it is settled to them.
-      enum: ['disbursement', 'custody', 'paylater_bank'],
+      // 'assets_added' is money people added to My Assets themselves
+      // (lib/addedAssets.js): set aside for them, never lent out.
+      enum: ['disbursement', 'custody', 'paylater_bank', 'assets_added'],
       required: true,
       index: true,
     },
@@ -124,7 +126,7 @@ PlatformAccount.forPurpose = async function forPurpose(purpose, currency, sessio
   const code = String(currency || '').toUpperCase().trim();
   if (!code) throw new Error('a platform account needs a currency');
   const kind = String(purpose || '').trim();
-  if (kind !== 'disbursement' && kind !== 'custody' && kind !== 'paylater_bank') {
+  if (kind !== 'disbursement' && kind !== 'custody' && kind !== 'paylater_bank' && kind !== 'assets_added') {
     throw new Error(`unknown platform account purpose: ${purpose}`);
   }
   const key = `platform:${kind}:${code}`;

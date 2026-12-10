@@ -170,7 +170,7 @@ describe("Today's Collection is money collected, not share received", () => {
     assert.match(assets, /Settle to <GloobalWordmark \/> Bank/);
     // The figure moved off the button into its confirm sheet: the server's
     // own claimable total, or this screen's while that is on its way.
-    assert.match(assets, /localTotal=\{totalAssets\}/);
+    assert.match(assets, /localTotal=\{seedAssets\}/);
     assert.match(assets, /const amount = server \? server\.totalClaimable : localTotal;/);
     assert.match(assets, /<GeuFigure amount=\{amount\}/);
   });

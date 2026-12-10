@@ -387,6 +387,8 @@ function coinPartyName(type, reason) {
   // GLOOBAL User" — on a payment of the person's OWN Essentials, drawn the
   // moment they paid, which read as money from a stranger.
   if (type === "disbursement") return GLOOBAL_PAYOUT_NAMES[reason] || "GLOOBAL";
+  // Add to Assets moves the person's own money in and out of My Assets.
+  if (type === "assets_add" || type === "assets_takeout") return "My Assets";
   return "GLOOBAL User";
 }
 var GLOOBAL_PAYOUT_NAMES = { essentials: "My Essentials", referral_reward: "Referral reward", seed_interest: "GLOOBAL interest" };

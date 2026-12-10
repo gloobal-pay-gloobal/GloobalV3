@@ -312,7 +312,10 @@ function gloobalSessionLoad() {
 // signing out cannot clear one and leave the other behind.
 function gloobalAuthTokenSave(token) {
   const parsed = gloobalSessionReadRaw();
-  const blob = Object.assign({ savedAt: Date.now() }, parsed || {}, { token: token || null });
+  // A renewed token restarts the 30-day clock (GLOOBAL_SESSION_MAX_AGE_MS).
+  // It kept the first sign-in's savedAt, so somebody using the app every
+  // day was still signed out on day 30.
+  const blob = Object.assign({ savedAt: Date.now() }, parsed || {}, { token: token || null }, token ? { savedAt: Date.now() } : {});
   gloobalSessionHold(blob);
   try {
     window.localStorage.setItem(GLOOBAL_SESSION_KEY, JSON.stringify(blob));

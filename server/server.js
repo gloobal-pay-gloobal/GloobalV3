@@ -988,6 +988,8 @@ const findVerifiedPinResetOtp = async (mobileNumber) => {
 // transport — which is HTTPS in every deployment of this API.
 
 const AUTH_TOKEN_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+// How old a sign-in must be before a request renews it (maybeRefreshAuthToken).
+const AUTH_TOKEN_RENEW_AFTER_MS = 24 * 60 * 60 * 1000;
 
 // Is this a real deployment, as opposed to somebody's laptop or a test run?
 //
@@ -1302,7 +1304,15 @@ const maybeRefreshAuthToken = (req, res, user) => {
       res.set(AUTH_TOKEN_REFRESH_HEADER, issueActingToken(user, { _id: claims.act }));
       return;
     }
-    if (claims.exp - Date.now() > AUTH_TOKEN_TTL_MS / 2) return;
+    // Renewed once it is a day old, not only in its last three and a half
+    // days. With the half-life rule, somebody who opened the app on day 1
+    // and next on day 8 was signed out — every week, for anyone who uses it
+    // every few days (seen in the Render log 9-10 Dec 2026: every refusal
+    // "expired", tokens 9-19 days old). Now any use within seven days
+    // carries the sign-in to seven days from then; a week unused still ends
+    // it.
+    const issuedAt = typeof claims.iat === 'number' ? claims.iat : claims.exp - AUTH_TOKEN_TTL_MS;
+    if (Date.now() - issuedAt < AUTH_TOKEN_RENEW_AFTER_MS) return;
     res.set(AUTH_TOKEN_REFRESH_HEADER, issueAuthToken(user));
   } catch (error) {
     // A session that could not be extended is a session that still works

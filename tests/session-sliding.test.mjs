@@ -39,6 +39,7 @@ import { readSource } from "./harness.mjs";
 const SERVER = "server/server.js";
 const HTTP = "backend/services/api/httpClient.js";
 const API = "backend/services/api/gloobalApi.js";
+const SESSION_STORE = "backend/services/api/sessionStore.js";
 
 const code = (p) => readSource(p)
   .replace(/\/\*[\s\S]*?\*\//g, "")
@@ -148,23 +149,34 @@ describe("the sliding window", () => {
     assert.doesNotMatch(body, /throw /, "the refresh can fail the request it rode in on");
   });
 
-  test("it refreshes at half the window, not on every request", () => {
+  test("it refreshes once a day old, not on every request and not only near the end", () => {
     // Re-minting on every call writes to storage on every tap for no gain.
-    // Half is the point that guarantees anybody active within the last
-    // half-window carries a token good for at least another half.
+    // It used to wait for half the token's life, and that signed out anybody
+    // whose visits were a few days apart: open on day 1, next on day 8, gone
+    // (the Render log of 9-10 Dec 2026 — every refusal "expired"). Once a
+    // day means any visit within the week carries it a full week on.
     const s = code(SERVER);
     const at = s.indexOf("const maybeRefreshAuthToken");
     const body = s.slice(at, s.indexOf("\n};", at));
-    assert.match(body, /claims\.exp - Date\.now\(\) > AUTH_TOKEN_TTL_MS \/ 2/,
-      "the refresh threshold is not half the token's life");
+    assert.match(body, /Date\.now\(\) - issuedAt < AUTH_TOKEN_RENEW_AFTER_MS/,
+      "the refresh threshold is not the token's age");
+    assert.match(s, /const AUTH_TOKEN_RENEW_AFTER_MS = 24 \* 60 \* 60 \* 1000;/);
 
-    // And the threshold behaves: fresh token quiet, old token refreshed.
-    const TTL = 7 * 24 * 60 * 60 * 1000;
-    const wouldRefresh = (exp) => !(exp - Date.now() > TTL / 2);
-    assert.equal(wouldRefresh(Date.now() + TTL), false, "a brand new token is re-minted");
-    assert.equal(wouldRefresh(Date.now() + TTL * 0.51), false, "a token just past minting is re-minted");
-    assert.equal(wouldRefresh(Date.now() + TTL * 0.49), true, "a half-spent token is not extended");
-    assert.equal(wouldRefresh(Date.now() + 60000), true, "a token an hour from death is not extended");
+    const DAY = 24 * 60 * 60 * 1000;
+    const wouldRefresh = (iat) => !(Date.now() - iat < DAY);
+    assert.equal(wouldRefresh(Date.now()), false, "a brand new token is re-minted");
+    assert.equal(wouldRefresh(Date.now() - DAY * 0.9), false, "a token minted this morning is re-minted");
+    assert.equal(wouldRefresh(Date.now() - DAY * 1.1), true, "a day-old token is not extended");
+    assert.equal(wouldRefresh(Date.now() - DAY * 6.9), true, "a token an hour from death is not extended");
+  });
+
+  test("a renewed token restarts the phone's 30-day clock", () => {
+    // The token was renewed but savedAt stayed the first sign-in's, so the
+    // phone dropped the session on day 30 however often it was used.
+    const store = code(SESSION_STORE);
+    const at = store.indexOf("function gloobalAuthTokenSave");
+    const body = store.slice(at, store.indexOf("\n}", at));
+    assert.match(body, /token \? \{ savedAt: Date\.now\(\) \} : \{\}/);
   });
 });
 

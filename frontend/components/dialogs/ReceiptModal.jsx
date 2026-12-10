@@ -1444,7 +1444,10 @@ function ReceiptModal({ receipt, onClose, onDone, onRevealShare, shareTabRequest
       if (auditBusy) return;
       setAuditBusy(true);
       try {
-        await shareAuditReport(receipt, { generatedAt: formatAuditTimestamp() });
+        // (10 Dec) With GLOOBAL's own link to this payment, so whoever gets
+        // the report can check it against the server's record.
+        const auditCode = isShareReceipt ? receipt.sourceReceiptCode || "" : receipt.receiptCode || "";
+        await shareAuditReport(receipt, { generatedAt: formatAuditTimestamp(), checkUrl: auditCode ? `${String(GLOOBAL_API_BASE).replace(/^https?:\/\//, "")}/t/${auditCode}` : "" });
       } finally {
         setAuditBusy(false);
       }

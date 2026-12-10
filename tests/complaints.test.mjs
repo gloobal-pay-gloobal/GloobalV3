@@ -217,3 +217,22 @@ test("every money figure on the complaint screens carries its CEL pair", () => {
   assert.match(dash, /complaintForScreen\(c, displayLens, ccyCode\)/);
   assert.match(dash, /complaintForScreen\(openComplaint, displayLens, ccyCode\)/);
 });
+
+// (10 Dec 2026) What the click-through found.
+import { readFileSync as cfRead } from "node:fs";
+const cfServer = cfRead(new URL("../server/server.js", import.meta.url), "utf8");
+const cfScreen = cfRead(new URL("../frontend/features/complaints/complaints.jsx", import.meta.url), "utf8");
+test("your own action is not unread for you: solve, escalate, send back", () => {
+  const solve = cfServer.slice(cfServer.indexOf("app.post('/api/complaints/:id/solve'"), cfServer.indexOf("app.post('/api/complaints/:id/escalate'"));
+  assert.match(solve, /doc\.reporterReadAt = new Date\(Date\.now\(\) \+ 1000\);/);
+  const esc = cfServer.slice(cfServer.indexOf("app.post('/api/complaints/:id/escalate'"), cfServer.indexOf("async function closeComplaintByReturn"));
+  assert.match(esc, /doc\.reporterReadAt = new Date\(Date\.now\(\) \+ 1000\);/);
+  const ret = cfServer.slice(cfServer.indexOf("async function closeComplaintByReturn"));
+  assert.match(ret.slice(0, 3000), /doc\.receiverReadAt = new Date\(Date\.now\(\) \+ 1000\);/);
+});
+test("while support looks at it: Send back and Mark solved stay; Replied only when they replied", () => {
+  assert.match(cfScreen, /\{!isReporter && !closed && <div\s+data-complaint-against-banner/);
+  assert.match(cfScreen, /\{isReporter && !closed && <div/);
+  assert.match(cfScreen, /\{c\.status !== "escalated" && <button\s+data-complaint-escalate/);
+  assert.match(cfScreen, /\["Replied", c\.status === "replied" \|\| theyReplied\]/);
+});

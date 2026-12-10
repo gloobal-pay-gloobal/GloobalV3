@@ -319,7 +319,10 @@ function ComplaintCaseScreen({ complaint, busy = "", onBack, onSend, onSendBack,
     onSend && onSend(text);
     setDraft("");
   };
-  const steps = [["Raised", true], ["Replied", c.status !== "open"], [c.status === "escalated" ? "Support" : "Solved", closed || c.status === "escalated"]];
+  // (10 Dec) "Replied" is done when the person who was paid has written in
+  // the chat — not merely because the case moved on to support.
+  const theyReplied = (c.messages || []).some((m) => m.from === (isReporter ? "them" : "me"));
+  const steps = [["Raised", true], ["Replied", c.status === "replied" || theyReplied], [c.status === "escalated" ? "Support" : "Solved", closed || c.status === "escalated"]];
   return <div
     data-complaint-case={c.id}
     style={{ position: "fixed", inset: 0, zIndex: 330, background: T.bg, display: "flex", flexDirection: "column", fontFamily: T.fontBody }}
@@ -341,7 +344,8 @@ function ComplaintCaseScreen({ complaint, busy = "", onBack, onSend, onSendBack,
     style={{ flex: 1, display: "flex", flexDirection: "column", gap: 5 }}
   ><span style={{ height: 4, borderRadius: 2, background: done ? (i === 2 && c.status === "escalated" ? T.accent : T.positive) : T.line }} /><span
     style={{ fontSize: 10.5, fontWeight: 800, color: done ? T.ink : T.inkFaint }}
-  >{label}</span></span>)}</div></div>{!isReporter && !closed && c.status !== "escalated" && <div
+  >{label}</span></span>)}</div></div>{/* (10 Dec) Still there while support looks at it: the money can be
+      sent back at any point until the case is closed. */}{!isReporter && !closed && <div
     data-complaint-against-banner
     style={{ marginTop: 10, borderRadius: 18, padding: 14, background: "#FFF7ED", border: "1px solid #FED7AA" }}
   ><div style={{ fontSize: 12.5, color: "#7C2D12", fontWeight: 700, lineHeight: 1.45 }}>{`${first} says this payment was a mistake. If they're right, send it back — it goes straight to them and this case closes.`}{c.returnAmountText && c.returnAmountText !== c.amountText && <span style={{ display: "block", marginTop: 4, fontWeight: 600 }}>{`You received ${c.amountText}; sending back ${c.returnAmountText} in their money.`}</span>}</div><button
@@ -364,7 +368,8 @@ function ComplaintCaseScreen({ complaint, busy = "", onBack, onSend, onSendBack,
     style={{ alignSelf: m.from === "me" ? "flex-end" : "flex-start", maxWidth: "78%", display: "flex", flexDirection: "column", alignItems: m.from === "me" ? "flex-end" : "flex-start" }}
   ><span
     style={{ padding: "9px 13px", borderRadius: m.from === "me" ? "16px 16px 4px 16px" : "16px 16px 16px 4px", background: m.from === "me" ? T.accent : T.surface, color: m.from === "me" ? "#fff" : T.ink, boxShadow: m.from === "me" ? "none" : T.shadowCard, fontSize: 13.5, lineHeight: 1.4, overflowWrap: "anywhere" }}
-  >{m.text}</span><span style={{ fontSize: 10, color: T.inkFaint, marginTop: 3 }}>{complaintTime(m.at)}</span></div>)}</div>{isReporter && !closed && c.status !== "escalated" && <div
+  >{m.text}</span><span style={{ fontSize: 10, color: T.inkFaint, marginTop: 3 }}>{complaintTime(m.at)}</span></div>)}</div>{/* (10 Dec) Mark solved stays while support looks at it, so two people
+      who settle it themselves can still close it. */}{isReporter && !closed && <div
     style={{ display: "flex", gap: 8, padding: "0 18px 8px" }}
   ><button
     data-complaint-solved
@@ -372,13 +377,13 @@ function ComplaintCaseScreen({ complaint, busy = "", onBack, onSend, onSendBack,
     disabled={Boolean(busy)}
     className="v2-tap"
     style={{ flex: 1, minHeight: 40, display: "flex", alignItems: "center", justifyContent: "center", gap: 6, borderRadius: 999, border: `1px solid ${T.line}`, background: T.surface, color: T.positive, fontSize: 12.5, fontWeight: 800, cursor: "pointer" }}
-  ><CpDoneIcon size={15} color={T.positive} />Mark solved</button><button
+  ><CpDoneIcon size={15} color={T.positive} />Mark solved</button>{c.status !== "escalated" && <button
     data-complaint-escalate
     onClick={escalateWait === 0 ? onEscalate : undefined}
     disabled={escalateWait > 0 || Boolean(busy)}
     className="v2-tap"
     style={{ flex: 1, minHeight: 40, display: "flex", alignItems: "center", justifyContent: "center", gap: 6, borderRadius: 999, border: `1px solid ${T.line}`, background: T.surface, color: escalateWait > 0 ? T.inkFaint : T.accent, fontSize: 12.5, fontWeight: 800, cursor: escalateWait > 0 ? "default" : "pointer" }}
-  ><CpEscalateIcon size={15} color={escalateWait > 0 ? T.inkFaint : T.accent} />{escalateWait > 0 ? `Support in ${Math.ceil(escalateWait / 3600000)}h` : "Ask support"}</button></div>}{closed ? <div
+  ><CpEscalateIcon size={15} color={escalateWait > 0 ? T.inkFaint : T.accent} />{escalateWait > 0 ? `Support in ${Math.ceil(escalateWait / 3600000)}h` : "Ask support"}</button>}</div>}{closed ? <div
     style={{ padding: "12px 18px calc(16px + env(safe-area-inset-bottom, 0px))", textAlign: "center", fontSize: 12.5, fontWeight: 700, color: T.positive, borderTop: `1px solid ${T.line}` }}
   >{c.status === "returned" ? "The money was sent back. This case is closed." : "Marked solved. This case is closed."}</div> : <div
     style={{ display: "flex", alignItems: "flex-end", gap: 8, padding: "8px 14px calc(12px + env(safe-area-inset-bottom, 0px))", borderTop: `1px solid ${T.line}`, background: T.bg }}

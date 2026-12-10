@@ -14827,6 +14827,8 @@ app.post('/api/complaints/:id/solve', writeLimit, requireAuth, async (req, res) 
     doc.status = 'solved';
     doc.closedAt = new Date();
     doc.messages.push({ from: null, text: 'Marked solved' });
+    // (10 Dec) Their own action is not news to them: no unread mark for it.
+    doc.reporterReadAt = new Date(Date.now() + 1000);
     capComplaintMessages(doc);
     await doc.save();
     await notifyComplaintParty(doc.receiverId, {
@@ -14859,6 +14861,7 @@ app.post('/api/complaints/:id/escalate', writeLimit, requireAuth, async (req, re
     doc.status = 'escalated';
     doc.escalatedAt = new Date();
     doc.messages.push({ from: null, text: 'Escalated to GLOOBAL support. Support can now read this chat.' });
+    doc.reporterReadAt = new Date(Date.now() + 1000);
     capComplaintMessages(doc);
     await doc.save();
     recordAudit({
@@ -14908,6 +14911,8 @@ async function closeComplaintByReturn({ complaintId, transaction, sender, receiv
       doc.closedAt = new Date();
       doc.returnTransactionId = transaction._id;
     }
+    // (10 Dec) The person who sent it back did this themselves: not unread for them.
+    doc.receiverReadAt = new Date(Date.now() + 1000);
     capComplaintMessages(doc);
     await doc.save();
     await notifyComplaintParty(doc.reporterId, {

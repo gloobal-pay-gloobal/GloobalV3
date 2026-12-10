@@ -83,12 +83,20 @@ function auditTextWidth(text, size, bold) {
 // lose a letter, and nobody reading the PDF would know a character had ever
 // been there. A visible marker is a worse-looking document and a more honest
 // one. The Gloobal symbols never reach here — they are painted.
+// (10 Dec) Common marks are written as their plain-text look-alikes first,
+// so the page never shows "?" where the screen shows a dot or an arrow:
+// "GLOOBAL Bank · via Helloo" and "Hooman → Creator" both printed a "?".
+var AUDIT_ASCII_LIKE = {
+  "\u00B7": "-", "\u2022": "-", "\u2192": "->", "\u2190": "<-", "\u2013": "-", "\u2014": "-", "\u2212": "-",
+  "\u00D7": "x", "\u2018": "'", "\u2019": "'", "\u201C": '"', "\u201D": '"', "\u2026": "...",
+  "\u00A0": " ", "\u202F": " ", "\u2009": " "
+};
 function auditAscii(text) {
   let out = "";
   const s = String(text == null ? "" : text);
   for (let i = 0; i < s.length; i++) {
     const c = s.charCodeAt(i);
-    out += c >= 32 && c <= 126 ? s[i] : "?";
+    out += c >= 32 && c <= 126 ? s[i] : (AUDIT_ASCII_LIKE[s[i]] != null ? AUDIT_ASCII_LIKE[s[i]] : "?");
   }
   return out;
 }
@@ -249,10 +257,23 @@ function auditContentStream(report) {
   heading("Payment");
   row(report.payment.directionLabel, auditMoney(report.payment.amount, report.payment.currency));
   row(report.payment.counterpartyLabel, report.payment.counterpartyName || "—");
+  if (report.payment.country) row("Their country", report.payment.country);
+  if (report.payment.sides) row("Side", report.payment.sides);
   if (report.payment.date) row("Date", report.payment.date);
   if (report.payment.time) row("Time", report.payment.time);
   if (report.payment.method) row("Method", report.payment.method);
+  // Where the money came from, when it came from two places (10 Dec).
+  if (report.payment.split) {
+    row("From My Essentials", auditMoney(report.payment.split.essentials, report.payment.split.currency));
+    if (report.payment.split.bank > 0) row("From GLOOBAL Bank", auditMoney(report.payment.split.bank, report.payment.split.currency));
+  }
   if (report.payment.status) row("Status", report.payment.status);
+
+  // ── What it was for (10 Dec): the basket lines kept on the payment ──
+  if (report.items && report.items.length) {
+    heading("What it was for");
+    for (const line of report.items) row(line.label, auditMoney(line.amount, line.currency));
+  }
 
   // ── Currency conversion ───────────────────────────────────────────────
   //
@@ -304,6 +325,19 @@ function auditContentStream(report) {
     } else {
       right("—", 9.5, true);
     }
+    gap(16);
+  }
+
+  // ── Check it online (10 Dec) ──────────────────────────────────────────
+  //
+  // The one line that lets the reader check this page without trusting it:
+  // GLOOBAL's own link for this payment, which opens the server's record.
+  if (report.checkUrl) {
+    gap(4);
+    text("Check this payment online", L, 9.5, false, 0.35);
+    right(report.checkUrl, 9.5, true);
+    gap(13);
+    text("The link opens GLOOBAL's own record of this payment, to compare with this page.", L, 8, false, 0.45);
     gap(16);
   }
 
@@ -437,8 +471,20 @@ function buildAuditReport(receipt, options) {
       date: receipt.date,
       time: receipt.time,
       method: receipt.method,
-      status: receipt.status
+      // "completed" as a word on a page: "Completed".
+      status: receipt.status ? String(receipt.status).charAt(0).toUpperCase() + String(receipt.status).slice(1) : receipt.status,
+      // (10 Dec) As the receipt shows them: which side each end was, their
+      // country, and the Essentials / Bank split of what was paid.
+      sides: receipt.sides || "",
+      country: (receipt.counterpartyIso && typeof COUNTRY_BY_ISO !== "undefined" && COUNTRY_BY_ISO[receipt.counterpartyIso] && COUNTRY_BY_ISO[receipt.counterpartyIso].name) || "",
+      split: receipt.paySplit && Number(receipt.paySplit.essentials) > 0
+        ? { essentials: Number(receipt.paySplit.essentials) || 0, bank: Number(receipt.paySplit.bank) || 0, currency: receipt.paySplit.currency || receipt.currencyCode }
+        : null
     },
+    items: !isShare && Array.isArray(receipt.items)
+      ? receipt.items.map((line) => ({ label: Number(line.quantity) > 1 ? `${line.title} x ${line.quantity}` : String(line.title || ""), amount: Number(line.amount) || 0, currency: receipt.currencyCode }))
+      : [],
+    checkUrl: opts.checkUrl || "",
     conversion,
     share: (shareRate != null || isShare)
       ? {

@@ -20,7 +20,7 @@ const hellooMessageSchema = new mongoose.Schema(
     conversationId: { type: mongoose.Schema.Types.ObjectId, ref: 'HellooConversation', required: true },
     from: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
     // 'note': a line in a group ("Asha added Ravi"), written by the server.
-    kind: { type: String, enum: ['text', 'voice', 'payment', 'photo', 'video', 'call', 'order', 'sticker', 'post', 'note'], required: true },
+    kind: { type: String, enum: ['text', 'voice', 'payment', 'photo', 'video', 'call', 'order', 'sticker', 'post', 'note', 'game'], required: true },
     // A short video clip (a snap): its bytes are in the chat's media store,
     // like a photo's.
     video: { seconds: { type: Number, default: 0 }, width: { type: Number, default: 0 }, height: { type: Number, default: 0 }, mime: { type: String, default: '' }, bytes: { type: Number, default: 0 } },
@@ -72,6 +72,21 @@ const hellooMessageSchema = new mongoose.Schema(
     },
     // A sticker is only its name: the picture is drawn by the app, so
     // nothing is uploaded and nothing here can carry a file.
+    // A game in the chat (lib/hellooGames.js): a tic-tac-toe board, moved
+    // in place, or a Phal Kaat score. Never money.
+    game: {
+      type: { type: String, enum: ['', 'ttt', 'fruit'], default: '' },
+      score: { type: Number, default: 0 },
+      board: { type: String, default: '', maxlength: 9 },
+      x: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+      o: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+      turn: { type: String, default: '' },
+      status: { type: String, default: '' },
+      winner: { type: String, default: '' },
+      line: { type: [Number], default: undefined },
+      moves: { type: Number, default: 0 },
+      version: { type: Number, default: 0 },
+    },
     sticker: {
       id: { type: String, default: '', maxlength: 40 },
       // id 'mine': the sender's own Kullu, as its few choices (never a picture).

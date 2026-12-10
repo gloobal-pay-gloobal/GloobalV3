@@ -26,7 +26,9 @@ const ABOUT_MAX = 300;
 const ADD_MAX = 50;
 // What can be sent in a group: no money (a payment or an order is between
 // two people) and no calls.
-const GROUP_SEND_KINDS = ['text', 'voice', 'photo', 'video', 'sticker', 'post'];
+// 'game': a Phal Kaat score; tic-tac-toe itself is refused in a group by
+// lib/hellooGames.js (it is for two).
+const GROUP_SEND_KINDS = ['text', 'voice', 'photo', 'video', 'sticker', 'post', 'game'];
 
 const clean = (raw, max) => String(raw == null ? '' : raw).replace(/\s+/g, ' ').trim().slice(0, max + 1);
 

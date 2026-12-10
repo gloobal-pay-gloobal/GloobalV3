@@ -86,6 +86,7 @@ const HellooAsk = require('../models/HellooAsk');
 const HellooCall = require('../models/HellooCall');
 const CreatorItem = require('../models/CreatorItem');
 const hellooOrders = require('./hellooOrders');
+const hellooGames = require('./hellooGames');
 const hellooGroups = require('./hellooGroups');
 const hellooCallRules = require('./hellooCallRules');
 
@@ -258,6 +259,7 @@ function previewOf(message) {
   if (message.kind === 'post') return message.post?.author ? `Shared a post by ${message.post.author}` : 'Shared a post';
   if (message.kind === 'video') return message.text ? `Video · ${String(message.text).replace(/\s+/g, ' ').trim().slice(0, 140)}` : 'Video';
   if (message.kind === 'order') return hellooOrders.orderPreview(message.order);
+  if (message.kind === 'game') return hellooGames.gamePreview(message.game);
   return String(message.text || '').replace(/\s+/g, ' ').trim().slice(0, 160);
 }
 
@@ -487,6 +489,7 @@ function createHelloo(deps) {
     if (m.kind === 'text' || m.kind === 'note') out.text = m.text;
     if (m.kind === 'sticker') out.sticker = m.sticker?.id === 'mine' ? { id: 'mine', mood: m.sticker.mood, cup: m.sticker.cup, prop: m.sticker.prop || '', words: m.sticker.words || '' } : { id: m.sticker?.id || '' };
     if (m.kind === 'post') out.post = { id: m.post?.id ? String(m.post.id) : '', author: m.post?.author || '', caption: m.post?.caption || '', media: m.post?.mediaId ? { id: String(m.post.mediaId), kind: m.post.mediaKind || 'photo', url: `/api/social/media/${m.post.mediaId}` } : null };
+    if (m.kind === 'game') out.game = hellooGames.gameOut(m.game);
     if (m.kind === 'call') out.call = { id: m.call?.id ? String(m.call.id) : '', video: Boolean(m.call?.video), status: m.call?.status || '', seconds: m.call?.seconds || 0 };
     if (m.kind === 'photo') {
       out.text = m.text || '';
@@ -2274,6 +2277,13 @@ function createHelloo(deps) {
             note: txn.note || '',
             toUserId: otherId,
           };
+        } else if (kind === 'game') {
+          try {
+            doc.game = hellooGames.gameFromBody(body, { fromId: me._id, toId: inGroup ? null : otherId, inGroup });
+          } catch (e) {
+            if (e instanceof hellooGames.GameError) return res.status(e.status).json({ success: false, code: e.code, message: e.message });
+            throw e;
+          }
         } else if (kind === 'sticker') {
           // Only a name from the app's own packs: lower-case letters,
           // digits and dashes. The app draws it; an unknown name shows as
@@ -2714,6 +2724,48 @@ function createHelloo(deps) {
 
     // Online now, or when last seen — only for somebody you have a chat
     // with, and never across a block in either direction.
+    // A tic-tac-toe move (lib/hellooGames.js). The server checks whose turn
+    // it is and the square, and decides the winner; the board changes only if
+    // nobody moved in between (version), so two quick taps play once.
+    app.post('/api/helloo/messages/:id/game', hellooWrite, requireAuth, async (req, res) => {
+      try {
+        const me = req.authUser._id;
+        const id = oid(req.params.id);
+        const message = id ? await HellooMessage.findById(id).lean() : null;
+        const conversation = message ? await HellooConversation.findById(message.conversationId).lean() : null;
+        if (!message || message.kind !== 'game' || message.deletedAt || !conversation || !conversation.members.some((m) => sameId(m, me)) || (message.hiddenFor || []).some((u) => sameId(u, me))) {
+          return res.status(404).json({ success: false, message: 'That game is not here.' });
+        }
+        const other = conversation.members.find((m) => !sameId(m, me));
+        if (!conversation.group && other) {
+          const blocks = await blockState(me, other);
+          if (blocks.iBlocked || blocks.theyBlocked) return res.status(403).json({ success: false, code: 'blocked', message: 'This game cannot go on.' });
+        }
+        let next;
+        try {
+          next = hellooGames.tttMove(message.game, me, req.body?.cell, req.body?.version, sameId);
+        } catch (e) {
+          if (e instanceof hellooGames.GameError) return res.status(e.status).json({ success: false, code: e.code, message: e.message, game: hellooGames.gameOut(message.game) });
+          throw e;
+        }
+        const done = await HellooMessage.findOneAndUpdate(
+          { _id: id, 'game.version': message.game.version },
+          { $set: { 'game.board': next.board, 'game.turn': next.turn, 'game.status': next.status, 'game.winner': next.winner, 'game.line': next.line, 'game.moves': next.moves, 'game.version': next.version } },
+          { new: true }
+        ).lean();
+        if (!done) return res.status(409).json({ success: false, code: 'game_moved', message: 'The board changed just now. Look again.' });
+        if (conversation.lastMessageAt && new Date(conversation.lastMessageAt).getTime() === new Date(message.createdAt).getTime()) {
+          await HellooConversation.updateOne({ _id: conversation._id }, { $set: { 'last.preview': previewOf(done) } });
+        }
+        const out = messageOut(done);
+        for (const member of conversation.members) emit(member, { type: 'update', message: out });
+        return res.json({ success: true, message: out });
+      } catch (error) {
+        console.error('Helloo game move error:', error);
+        return res.status(500).json({ success: false, message: 'Could not make that move right now.' });
+      }
+    });
+
     app.get('/api/helloo/people/:id/presence', hellooRead, requireAuth, async (req, res) => {
       try {
         const me = req.authUser._id;

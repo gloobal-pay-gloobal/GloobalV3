@@ -452,6 +452,36 @@ async function run() {
     check("not a group of yours: 404", outsiderBoard.status === 404, j(outsiderBoard.body));
   }
 
+  console.log("\n5h. A notification's buttons and pictures (signed links)");
+  {
+    const links = require(join(BACKEND, "lib/pushLinks")).createPushLinks(process.env.AUTH_TOKEN_SECRET);
+    const sent = await call("POST", `/api/helloo/chats/${chatId}/messages`, { token: tokens.C, body: { clientId: "push-1", kind: "text", text: "Are you coming?" } });
+    check("C writes to A", sent.status === 201, j(sent.body));
+    const before = await HellooConversation.findById(chatId).lean();
+    const readAtBefore = (before.reads || []).find((r) => String(r.userId) === userIds.A)?.at || null;
+    const readTok = links.sign("act", { u: userIds.A, a: "self", k: "read", x: chatId }, 60_000);
+    const marked = await call("POST", "/api/helloo/quick-action", { body: { token: readTok } });
+    const after = await HellooConversation.findById(chatId).lean();
+    const readAtAfter = (after.reads || []).find((r) => String(r.userId) === userIds.A)?.at || null;
+    check("Mark as read from the notification marks A's chat read", marked.status === 200 && readAtAfter && (!readAtBefore || new Date(readAtAfter) > new Date(readAtBefore)), j([marked.body, readAtBefore, readAtAfter]));
+    const wrongScope = await call("POST", "/api/helloo/quick-action", { body: { token: links.sign("face", { u: userIds.A, a: "self", k: "read", x: chatId }, 60_000) } });
+    check("a picture link cannot run a button (401)", wrongScope.status === 401, j(wrongScope.body));
+    const old = await call("POST", "/api/helloo/quick-action", { body: { token: links.sign("act", { u: userIds.A, a: "self", k: "read", x: chatId }, -1000) } });
+    check("an expired button does nothing (401)", old.status === 401, j(old.body));
+    const unknown = await call("POST", "/api/helloo/quick-action", { body: { token: links.sign("act", { u: userIds.A, a: "self", k: "pay", x: chatId }, 60_000) } });
+    check("a button can only do its five things (401)", unknown.status === 401, j(unknown.body));
+    const notMember = await call("POST", "/api/helloo/quick-action", { body: { token: links.sign("act", { u: userIds.B, a: "self", k: "read", x: chatId }, 60_000) } });
+    check("a button for someone outside the chat is refused", notMember.status >= 400 && notMember.status !== 500, j([notMember.status, notMember.body]));
+    const noPhoto = await call("GET", `/api/helloo/push-face/${links.sign("face", { w: userIds.A, s: "self" }, 60_000)}`);
+    check("no photo: no picture (404)", noPhoto.status === 404, j(noPhoto.status));
+    const forged = await call("GET", "/api/helloo/push-face/abc.def");
+    check("a made-up picture link: 404", forged.status === 404, j(forged.status));
+    const off = await call("PUT", "/api/helloo/reach", { token: tokens.A, body: { pushText: false } });
+    const reach = await call("GET", "/api/helloo/reach", { token: tokens.A });
+    check("Show message text can be turned off", off.status === 200 && reach.body?.pushText === false, j([off.body, reach.body?.pushText]));
+    await call("PUT", "/api/helloo/reach", { token: tokens.A, body: { pushText: true } });
+  }
+
   console.log("\n6. blocks stop a game");
   const g3 = await call("POST", `/api/helloo/chats/${chatId}/messages`, { token: tokens.C, body: { clientId: "g-3", kind: "game", game: { type: "ttt" } } });
   check("C starts a new game (C is X)", g3.status === 201 && g3.body.message.game.x === userIds.C, j(g3.body));

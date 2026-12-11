@@ -2069,6 +2069,9 @@ function GloobalId() {
     return () => window.removeEventListener(GLOOBAL_SESSION_EXPIRED_EVENT, onSessionExpired);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  // A copy left open for weeks updates itself when it comes back to the
+  // screen (backend/services/api/appVersion.js).
+  useEffect15(() => { if (typeof gloobalWatchForNewVersion === "function") gloobalWatchForNewVersion(); }, []);
   // The in-app notification list, over whatever screen is showing. Opened
   // from the Profile tab's "Notifications" row, and by tapping a
   // promotional or system push.

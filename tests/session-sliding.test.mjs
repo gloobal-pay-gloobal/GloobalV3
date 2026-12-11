@@ -210,3 +210,50 @@ describe("the client only accepts a refresh it asked for", () => {
       "an unchanged token is written to storage on every request");
   });
 });
+
+describe("Helloo stays signed in 90 days unused (11 Dec 2026)", () => {
+  test("a Helloo sign-in lasts 90 days, GLOOBAL's seven", () => {
+    const s = code(SERVER);
+    assert.match(s, /const HELLOO_TOKEN_TTL_MS = 90 \* 24 \* 60 \* 60 \* 1000;/);
+    assert.match(s, /const AUTH_TOKEN_TTL_MS = 7 \* 24 \* 60 \* 60 \* 1000;/);
+    const at = s.indexOf("const issueAuthToken = (user, app)");
+    assert.ok(at > 0, "issueAuthToken no longer takes the app");
+    const body = s.slice(at, s.indexOf("\n};", at));
+    assert.match(body, /forHelloo \? HELLOO_TOKEN_TTL_MS : AUTH_TOKEN_TTL_MS/);
+    assert.match(body, /app: 'helloo'/, "the token does not say it is Helloo's, so a renewal would cut it to seven days");
+  });
+
+  test("login reads the app, and a renewal keeps it", () => {
+    const s = code(SERVER);
+    const login = s.slice(s.indexOf("app.post('/api/login'"));
+    assert.match(login.slice(0, 9000), /token: issueAuthToken\(user, req\.body && req\.body\.app\)/);
+    const at = s.indexOf("const maybeRefreshAuthToken");
+    const body = s.slice(at, s.indexOf("\n};", at));
+    assert.match(body, /issueAuthToken\(user, claims\.app\)/, "a renewal turns a Helloo sign-in back into a seven-day one");
+  });
+
+  test("only 'helloo' gets the long one: anything else a caller sends is seven days", () => {
+    const s = code(SERVER);
+    assert.match(s, /const tokenAppOf = \(app\) => \(app === 'helloo' \? 'helloo' : undefined\);/);
+  });
+
+  test("Helloo's login says it is Helloo, and the phone keeps that sign-in 90 days too", () => {
+    const api = code(API);
+    const at = api.indexOf("async login(");
+    assert.match(api.slice(at, at + 900), /gloobalClientApp \? \{ app: gloobalClientApp \} : \{\}/);
+    assert.match(api, /function gloobalSetClientApp\(app\) \{ gloobalClientApp = app === "helloo" \? "helloo" : ""; \}/);
+    const store = code(SESSION_STORE);
+    assert.match(store, /var GLOOBAL_HELLOO_SESSION_MAX_AGE_MS = 90 \* 24 \* 60 \* 60 \* 1e3;/);
+    assert.match(store, /claims && claims\.app === "helloo" \? GLOOBAL_HELLOO_SESSION_MAX_AGE_MS : GLOOBAL_SESSION_MAX_AGE_MS/);
+  });
+});
+
+describe("a copy of the app left open for weeks updates itself", () => {
+  test("it is built in, and GLOOBAL starts it", () => {
+    assert.match(readSource("build_app.mjs"), /"services\/api\/appVersion\.js"/);
+    const v = code("backend/services/api/appVersion.js");
+    assert.match(v, /cache: "no-store"/, "the check could read a cached index.html and never see the new build");
+    assert.match(v, /live && live !== running && !\(typeof busy === "function" && busy\(\)\)\) \{\s*await gloobalTakeNewWorker\(\);\s*window\.location\.reload\(\)/, "it reloads without a new build, or in the middle of something");
+    assert.match(code("frontend/App.jsx"), /gloobalWatchForNewVersion\(\)/);
+  });
+});

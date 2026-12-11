@@ -128,6 +128,11 @@ async function gloobalCareCall(run) {
   }
 }
 
+// Which app is this: "" for GLOOBAL, "helloo" in Helloo. Sent with a
+// sign-in so the server can give Helloo its longer one.
+var gloobalClientApp = "";
+function gloobalSetClientApp(app) { gloobalClientApp = app === "helloo" ? "helloo" : ""; }
+
 var GloobalApi = {
   baseUrl: GLOOBAL_API_BASE,
   isUnreachable: gloobalApiIsUnreachable,
@@ -299,7 +304,9 @@ var GloobalApi = {
     try {
       const result = await gloobalApiClient.post(
         "/api/login",
-        { symbolId: identifier, secureId: identifier, identifier, pin },
+        // Helloo says so (gloobalSetClientApp, called by Helloo): its sign-in
+        // lasts 90 days unused instead of GLOOBAL's seven.
+        Object.assign({ symbolId: identifier, secureId: identifier, identifier, pin }, gloobalClientApp ? { app: gloobalClientApp } : {}),
         // credentialCheck: a wrong PIN here is a 401 about the PIN, not about
         // any token this device is still holding. Signing in on a device that
         // already had a live session must not destroy that session because

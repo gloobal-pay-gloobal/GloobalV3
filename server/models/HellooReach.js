@@ -37,6 +37,9 @@ const hellooReachSchema = new mongoose.Schema(
     // Privacy (Me → Privacy): nobody is told when this person is online or
     // when they were last seen.
     hideLastSeen: { type: Boolean, default: false },
+    // Me → Notifications → Show message text. Off: a notification says who
+    // wrote, never what (lib/hellooPushText.js).
+    pushText: { type: Boolean, default: true },
     // What stands for this person where their photo would be: the photo,
     // nothing (their initials), or one emoji they chose.
     picture: {

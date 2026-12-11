@@ -298,6 +298,46 @@ function createHelloo(deps) {
     checkPin,
   } = deps;
 
+  // ── PHONE NOTIFICATIONS (11 Dec 2026) ─────────────────────────────────
+  // The words come from lib/hellooPushText.js; pictures and buttons need
+  // signed links (lib/pushLinks.js), since the phone fetches and runs them
+  // with no sign-in. No links set (tests): notifications go plain.
+  const pushLinks = deps.pushLinks || null;
+  const publicApi = String(deps.publicApi || '').replace(/\/$/, '');
+  const PushText = require('./hellooPushText');
+  const { PICTURE_TTL_MS, ACTION_TTL_MS } = require('./pushLinks');
+  // A person's picture for a notification: their photo (or a shop's logo),
+  // never one they keep hidden or show as an emoji.
+  async function pushFaceFor(userId, side) {
+    if (!pushLinks || !publicApi || !userId) return '';
+    const [photo, logo, kept] = await Promise.all([
+      ProfilePhoto.exists({ userId }),
+      side === 'shop' ? CreatorLogo.exists({ userId }) : null,
+      HellooReach.exists({ userId, 'picture.mode': { $in: ['hidden', 'emoji'] } }),
+    ]);
+    const asShop = side === 'shop' && Boolean(logo);
+    if (!asShop && (!photo || kept)) return '';
+    return `${publicApi}/api/helloo/push-face/${pushLinks.sign('face', { w: String(userId), s: asShop ? 'shop' : 'self' }, PICTURE_TTL_MS)}`;
+  }
+  // One button's token: this account, this side, this one thing.
+  const actFor = (userId, as, kind, x) => (pushLinks ? pushLinks.sign('act', { u: String(userId), a: String(as || 'self'), k: kind, x: String(x || '') }, ACTION_TTL_MS) : '');
+  // Me → Notifications → Show message text (default on).
+  async function showsTextFor(userId) {
+    const r = await HellooReach.findOne({ userId }).select('pushText').lean();
+    return !(r && r.pushText === false);
+  }
+  const replyApiBase = () => process.env.PUBLIC_API_URL || process.env.RENDER_EXTERNAL_URL || '';
+  // Buttons, as the service worker reads them: `actions` for the phone,
+  // `do` for what each one does (a token to run, or a page to open).
+  function buttons(list) {
+    const actions = []; const run = {};
+    for (const b of list.filter(Boolean).slice(0, 2)) {
+      actions.push(Object.assign({ action: b.id, title: b.title }, b.type ? { type: b.type, placeholder: b.placeholder || '' } : {}));
+      run[b.id] = b.token ? { token: b.token } : b.url ? { url: b.url } : { reply: true };
+    }
+    return { actions, do: run };
+  }
+
   // Helloo is chatty by nature — a conversation is dozens of small writes — so
   // it gets its own buckets instead of spending Gloobal's payment-sized ones.
   const hellooRead = rateLimit({ name: 'helloo-read', max: 600, windowMs });
@@ -1143,11 +1183,18 @@ function createHelloo(deps) {
     emit(done.calleeId, { type: 'call-update', call: callOut(done, done.calleeId, people, chat) });
     if (status === 'missed' && pushService.isPushEnabled() && !sockets.has(String(done.calleeId)) && !(await hellooIsPrivateFor(done.calleeId, chat || done.conversationId))) {
       const caller = personIn(chat, done.callerId, people);
-      pushTo(done.calleeId, {
-        v: 1, app: 'helloo', category: 'transactional', type: 'helloo_missed_call', callId: String(done._id),
-        title: caller ? caller.name : 'Helloo', body: done.video ? 'Missed video call' : 'Missed voice call',
-        url: '/?calls=1', tag: `helloo-call-${String(done._id)}`, timestamp: Date.now(),
-      }, { category: 'transactional', app: 'helloo' }).catch(() => {});
+      // Same tag as the ringing one: it turns into "missed" in its place.
+      (async () => {
+        const times = await HellooCall.countDocuments({ callerId: done.callerId, calleeId: done.calleeId, status: 'missed', createdAt: { $gt: new Date(Date.now() - 12 * 3600 * 1000) } });
+        const text = PushText.missedText({ name: caller ? caller.name : 'Helloo', video: Boolean(done.video), times });
+        const chatId = String(done.conversationId || '');
+        const btns = chatId ? buttons([{ id: 'callback', title: 'Call back', url: `/?callback=${encodeURIComponent(chatId)}${done.video ? '&video=1' : ''}` }, { id: 'message', title: 'Message', url: `/?chat=${encodeURIComponent(chatId)}` }]) : {};
+        await pushTo(done.calleeId, Object.assign({
+          v: 2, app: 'helloo', category: 'transactional', type: 'helloo_missed_call', callId: String(done._id),
+          title: text.title, body: text.body, icon: caller ? await pushFaceFor(done.callerId, caller.side === 'shop' ? 'shop' : 'self') : '',
+          url: '/?calls=1', tag: `helloo-call-${String(done._id)}`, timestamp: Date.now(),
+        }, btns), { category: 'transactional', app: 'helloo' });
+      })().catch(() => {});
     }
     return callOut(done, byId || done.callerId, people, chat);
   }
@@ -1198,28 +1245,39 @@ function createHelloo(deps) {
     }
     if (!offline.length || !pushService.isPushEnabled() || message.kind === 'note') return;
     const g = conversation.group || {};
-    const who = nameOn(sender, storedSide(conversation, sender._id));
+    const groupUrl = `/?chat=${encodeURIComponent(String(conversation._id))}&as=self`;
+    // The newest few lines anyone else wrote, each with who wrote it.
+    const recent = (await HellooMessage.find({ conversationId: conversation._id, deletedAt: null, kind: { $nin: ['call', 'note'] } }).sort({ createdAt: -1 }).limit(12).lean()).reverse();
+    const writers = await User.find({ _id: { $in: [...new Set(recent.map((m) => String(m.from)))] } }).select('fullName creatorProfile shopOwnerId').lean();
+    const nameById = new Map(writers.map((u) => [String(u._id), String(nameOn(u, storedSide(conversation, u._id))).split(' ')[0]]));
     for (const m of offline) {
       const theirs = stateOf(conversation, m);
-      if (theirs.muted) continue;
+      if (theirs.muted || theirs.private) continue;
       try {
+        const since = [theirs.at, theirs.clearedAt].filter(Boolean).sort((a, b) => b - a)[0];
+        const unread = recent.filter((x) => !sameId(x.from, m) && (!since || new Date(x.createdAt) > since));
+        const lines = (unread.length ? unread : [message]).slice(-PushText.MAX_LINES).map((x) => ({ who: nameById.get(String(x.from)) || 'Someone', text: PushText.lineOf(x, previewOf(x)) }));
+        const name = theirs.savedName || g.name || 'Helloo group';
+        const text = PushText.messageText({ name, lines, count: Math.max(1, unread.length), showText: await showsTextFor(m), group: true });
+        // Reply from the notification only where the member may post.
+        const mayPost = hellooGroups.canPost(conversation, m, sameId).ok;
+        const read = actFor(m, 'self', 'read', conversation._id);
         await pushTo(
           m,
-          {
-            v: 1,
+          Object.assign({
+            v: 2,
             app: 'helloo',
             category: 'transactional',
             type: 'helloo_message',
             chatId: String(conversation._id),
-            title: g.name || 'Helloo group',
-            body: `${who}: ${previewOf(message)}`,
-            url: `/?chat=${encodeURIComponent(String(conversation._id))}&as=self`,
-            // Reply from the notification only where the member may post.
-            replyToken: hellooGroups.canPost(conversation, m, sameId).ok ? replyTokenFor(m, conversation._id, 'self') : undefined,
-            replyApi: process.env.PUBLIC_API_URL || process.env.RENDER_EXTERNAL_URL || '',
+            title: text.title,
+            body: text.body,
+            url: groupUrl,
+            replyToken: mayPost ? replyTokenFor(m, conversation._id, 'self') : undefined,
+            replyApi: replyApiBase(),
             tag: `helloo-chat-${String(conversation._id)}`,
             timestamp: Date.now(),
-          },
+          }, buttons([mayPost ? { id: 'reply', title: 'Reply', type: 'text', placeholder: 'Reply…' } : { id: 'open', title: 'Open', url: groupUrl }, read && { id: 'read', title: 'Mark as read', token: read }])),
           { category: 'transactional', app: 'helloo' }
         );
       } catch (error) {
@@ -1241,23 +1299,54 @@ function createHelloo(deps) {
     const theirs = stateOf(conversation, otherId);
     if (theirs.muted || theirs.private) return;
     try {
+      const as = theirs.side === 'self' ? 'self' : String(otherId);
+      const chatUrl = `/?chat=${encodeURIComponent(String(conversation._id))}&as=${encodeURIComponent(as)}`;
+      const senderSide = sender.shopOwnerId ? 'shop' : storedSide(conversation, sender._id);
+      // What THEY call this chat ("Papa"), else the sender's own name.
+      const name = theirs.savedName || nameOn(sender, senderSide);
+      const showText = await showsTextFor(otherId);
+      // Every unread line from them, newest few stacked (11 Dec).
+      const since = [theirs.at, theirs.clearedAt].filter(Boolean).sort((a, b) => b - a)[0];
+      const unreadQ = { conversationId: conversation._id, from: sender._id, deletedAt: null, kind: { $nin: ['call', 'note'] } };
+      if (since) unreadQ.createdAt = { $gt: since };
+      const [recent, count] = await Promise.all([
+        HellooMessage.find(unreadQ).sort({ createdAt: -1 }).limit(PushText.MAX_LINES).lean(),
+        HellooMessage.countDocuments(unreadQ),
+      ]);
+      const lines = (recent.length ? recent.reverse() : [message]).map((m) => ({ who: '', text: PushText.lineOf(m, previewOf(m)) }));
+      const replyToken = replyTokenFor(otherId, conversation._id, as);
+      const read = actFor(otherId, as, 'read', conversation._id);
+      const isShop = Boolean(sender.shopOwnerId || (sender.creatorProfile && sender.creatorProfile.handle && senderSide !== 'self'));
+      let text; let btns;
+      if (message.kind === 'payment' && message.payment && sameId(message.payment.toUserId, otherId) && showText) {
+        text = PushText.paymentText({ name, amount: message.payment.destAmount || message.payment.amount, currency: message.payment.destCurrency || message.payment.currency, note: message.payment.note });
+        btns = buttons([{ id: 'open', title: 'See receipt', url: chatUrl }, { id: 'reply', title: 'Say thanks', type: 'text', placeholder: 'Say thanks…' }]);
+      } else if (isShop && message.paid && Number(message.paid.amount) > 0) {
+        // A business that paid to reach them: who, never how much.
+        text = PushText.messageText({ name, lines, count, showText, paidBy: name });
+        btns = buttons([{ id: 'open', title: 'Open', url: chatUrl }, read && { id: 'read', title: 'Mark as read', token: read }]);
+      } else {
+        text = PushText.messageText({ name, lines, count, showText });
+        btns = buttons([{ id: 'reply', title: 'Reply', type: 'text', placeholder: 'Reply…' }, read && { id: 'read', title: 'Mark as read', token: read }]);
+      }
       await pushTo(
         otherId,
-        {
-          v: 1,
+        Object.assign({
+          v: 2,
           app: 'helloo',
           category: 'transactional',
           type: 'helloo_message',
           chatId: String(conversation._id),
-          title: nameOn(sender, storedSide(conversation, sender._id)),
-          body: previewOf(message),
-          url: `/?chat=${encodeURIComponent(String(conversation._id))}&as=${theirs.side === 'self' ? 'self' : encodeURIComponent(String(otherId))}`,
+          title: text.title,
+          body: text.body,
+          icon: await pushFaceFor(sender._id, senderSide === 'shop' || sender.shopOwnerId ? 'shop' : 'self'),
+          url: chatUrl,
           // Reply from the notification: good for this chat only, for two days.
-          replyToken: replyTokenFor(otherId, conversation._id, theirs.side === 'self' ? 'self' : String(otherId)),
-          replyApi: process.env.PUBLIC_API_URL || process.env.RENDER_EXTERNAL_URL || '',
+          replyToken,
+          replyApi: replyApiBase(),
           tag: `helloo-chat-${String(conversation._id)}`,
           timestamp: Date.now(),
-        },
+        }, btns),
         { category: 'transactional', app: 'helloo' }
       );
     } catch (error) {
@@ -2068,6 +2157,56 @@ function createHelloo(deps) {
     // A reply typed into the notification itself. The token says which
     // chat and which side; the message goes through the ordinary route, as
     // that person, so every rule (blocks, reach, paid) still applies.
+    // ── A NOTIFICATION'S PICTURE AND BUTTONS (11 Dec 2026) ─────────────────
+    // The phone fetches the picture and runs the buttons with no sign-in, so
+    // each carries a signed link good for one thing (lib/pushLinks.js).
+    app.get('/api/helloo/push-face/:token', hellooRead, async (req, res) => {
+      try {
+        const t = pushLinks ? pushLinks.read('face', req.params.token) : null;
+        const w = t ? oid(t.w) : null;
+        if (!w) return res.status(404).end();
+        let dataUrl = '';
+        if (t.s === 'shop') dataUrl = ((await CreatorLogo.findOne({ userId: w }).select('dataUrl').lean()) || {}).dataUrl || '';
+        else if (!(await HellooReach.exists({ userId: w, 'picture.mode': { $in: ['hidden', 'emoji'] } }))) dataUrl = ((await ProfilePhoto.findOne({ userId: w }).select('dataUrl').lean()) || {}).dataUrl || '';
+        const pic = require('./pushLinks').dataUrlBytes(dataUrl);
+        if (!pic) return res.status(404).end();
+        res.set('Cache-Control', 'private, max-age=600');
+        res.set('Cross-Origin-Resource-Policy', 'cross-origin');
+        return res.type(pic.mime).send(pic.buf);
+      } catch (error) {
+        console.error('Helloo push face error:', error);
+        return res.status(500).end();
+      }
+    });
+    // Mark as read · Decline a call · Allow or Decline a request · Follow back.
+    const QUICK = {
+      read: (x) => ({ path: `/api/helloo/chats/${encodeURIComponent(x)}/read`, body: {} }),
+      decline: (x) => ({ path: `/api/helloo/calls/${encodeURIComponent(x)}/decline`, body: {} }),
+      allow: (x) => ({ path: `/api/helloo/asks/${encodeURIComponent(x)}`, body: { action: 'allow' } }),
+      'decline-ask': (x) => ({ path: `/api/helloo/asks/${encodeURIComponent(x)}`, body: { action: 'decline' } }),
+      follow: (x) => ({ path: '/api/social/follow', body: { to: x, on: true }, social: true }),
+    };
+    app.post('/api/helloo/quick-action', hellooWrite, async (req, res) => {
+      try {
+        const t = pushLinks ? pushLinks.read('act', (req.body || {}).token) : null;
+        const make = t && QUICK[t.k];
+        if (!make || !t.x || !callMoney) return res.status(401).json({ success: false, code: 'action_expired', message: 'Open Helloo to do that.' });
+        const account = await User.findById(t.u).select('_id shopOwnerId').lean();
+        const owner = account ? await User.findById(account.shopOwnerId || account._id) : null;
+        if (!owner) return res.status(401).json({ success: false, code: 'action_expired', message: 'Open Helloo to do that.' });
+        const call = make(t.x);
+        const r = await fetch(`http://127.0.0.1:${callMoney.PORT}${call.path}${call.social ? '' : `?as=${encodeURIComponent(t.a || 'self')}`}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${callMoney.issueAuthToken(owner)}`, 'X-Forwarded-For': '127.0.0.1' },
+          body: JSON.stringify(call.body),
+        });
+        const j = await r.json().catch(() => ({}));
+        return res.status(r.status).json({ success: Boolean(j && j.success), message: (j && j.message) || undefined });
+      } catch (error) {
+        console.error('Helloo quick action error:', error);
+        return res.status(500).json({ success: false, message: 'Open Helloo to do that.' });
+      }
+    });
     app.post('/api/helloo/quick-reply', hellooWrite, async (req, res) => {
       try {
         const t = readReplyToken((req.body || {}).token);
@@ -2789,6 +2928,8 @@ function createHelloo(deps) {
         if (done.game.type === 'chess' && done.game.status === 'over') {
           afterChess(conversation, done).catch((e) => console.error('Helloo chess result error:', e));
         }
+        // Their turn now, and they are not in Helloo: tell them (11 Dec).
+        notifyTurn(conversation, done, me).catch((e) => console.error('Helloo turn push error:', e));
         return undefined;
       } catch (error) {
         console.error('Helloo game move error:', error);
@@ -2895,7 +3036,10 @@ function createHelloo(deps) {
         await HellooMessage.updateMany({ _id: { $in: ids }, 'game.status': 'playing' }, { $set: { 'game.status': 'over', 'game.winner': 'draw', 'game.reason': 'closed' }, $inc: { 'game.version': 1 } });
         for (const m of await HellooMessage.find({ _id: { $in: ids } }).lean()) emitTo(conversation, m);
       }
-      if (r.create && r.create.length) await postCupGames(conversation, cup, r.create);
+      if (r.create && r.create.length) {
+        await postCupGames(conversation, cup, r.create);
+        notifyCupRound(conversation, cup, r.create).catch((e) => console.error('Helloo cup push error:', e));
+      }
       if (cup.game.status === 'over' && cup.game.winner) {
         const podium = Compete.standings(cup.game).slice(0, 3);
         for (const p of podium) {
@@ -2908,6 +3052,58 @@ function createHelloo(deps) {
           );
         }
       }
+    }
+    // ── "YOUR MOVE" AND A CUP'S NEW ROUND, ON THE PHONE (11 Dec 2026) ─────
+    const TURN_GAMES = ['chess', 'ttt', 'c4', 'dots', 'battle'];
+    function nextPlayer(g) {
+      if (!g || g.status !== 'playing') return null;
+      if (['ttt', 'c4', 'chess'].includes(g.type)) {
+        const turn = hellooGames.gameOut(g).turn;
+        return turn === 'x' ? g.x : turn === 'o' ? g.o : null;
+      }
+      return (g.seats || [])[Number(g.turnSeat) || 0] || null;
+    }
+    // Who may be told about this chat right now: offline, not muted, not private.
+    const quietFor = (conversation, userId) => { const t = stateOf(conversation, userId); return Boolean(t.muted || t.private); };
+    async function notifyTurn(conversation, message, moverId) {
+      const g = message.game || {};
+      if (!TURN_GAMES.includes(g.type) || !pushService.isPushEnabled()) return;
+      const next = nextPlayer(g);
+      if (!next || sameId(next, moverId) || sockets.has(String(next)) || quietFor(conversation, next)) return;
+      const mover = await User.findById(moverId).select('fullName creatorProfile shopOwnerId').lean();
+      const name = String(stateOf(conversation, next).savedName || nameOn(mover, storedSide(conversation, moverId)) || 'They').split(' ')[0];
+      const o = hellooGames.gameOut(g);
+      const cup = g.cup ? ((await HellooMessage.findById(g.cup).select('game.name').lean()) || {}).game : null;
+      const t = PushText.turnText({ game: g.type, name, san: (o.sans || []).slice(-1)[0] || '', rated: Boolean(g.rated), cup: cup ? `${cup.name} · round ${g.cupRound}` : '' });
+      const as = stateOf(conversation, next).side === 'self' || conversation.group ? 'self' : String(next);
+      const url = `/?chat=${encodeURIComponent(String(conversation._id))}&as=${encodeURIComponent(as)}&game=${encodeURIComponent(String(message._id))}`;
+      await pushTo(next, Object.assign({
+        v: 2, app: 'helloo', category: 'transactional', type: 'helloo_game', chatId: String(conversation._id),
+        title: t.title, body: t.body, icon: await pushFaceFor(moverId, mover && mover.shopOwnerId ? 'shop' : 'self'),
+        url, tag: `helloo-game-${String(message._id)}`, timestamp: Date.now(),
+      }, buttons([{ id: 'play', title: 'Play', url }])), { category: 'transactional', app: 'helloo' });
+    }
+    // A cup's new round: each player hears their pairing (or their bye).
+    async function notifyCupRound(conversation, cup, create) {
+      if (!pushService.isPushEnabled() || !create || !create.length) return;
+      const g = cup.game || {};
+      const round = create[0].round;
+      const people = await User.find({ _id: { $in: (g.table || []).map((p) => oid(p.id)).filter(Boolean) } }).select('fullName creatorProfile shopOwnerId').lean();
+      const firstName = (id) => { const u = people.find((x) => sameId(x._id, id)); return String((u && nameOn(u, 'self')) || 'Player').split(' ')[0]; };
+      const cupUrl = `/?chat=${encodeURIComponent(String(conversation._id))}&as=self&game=${encodeURIComponent(String(cup._id))}`;
+      const tell = async (userId, text, url) => {
+        if (!userId || sockets.has(String(userId)) || quietFor(conversation, userId)) return;
+        await pushTo(userId, Object.assign({
+          v: 2, app: 'helloo', category: 'transactional', type: 'helloo_game', chatId: String(conversation._id),
+          title: text.title, body: text.body, url, tag: `helloo-cup-${String(cup._id)}-${round}`, timestamp: Date.now(),
+        }, buttons([{ id: 'play', title: url === cupUrl ? 'See the cup' : 'Play', url }, url === cupUrl ? null : { id: 'cup', title: 'See the cup', url: cupUrl }])), { category: 'transactional', app: 'helloo' }).catch(() => {});
+      };
+      for (const c of create) {
+        const gameUrl = `/?chat=${encodeURIComponent(String(conversation._id))}&as=self&game=${encodeURIComponent(String(c.id))}`;
+        await tell(oid(c.w), PushText.cupRoundText({ cup: g.name, round, opponent: firstName(c.b), white: true }), gameUrl);
+        await tell(oid(c.b), PushText.cupRoundText({ cup: g.name, round, opponent: firstName(c.w), white: false }), gameUrl);
+      }
+      for (const p of ((g.pairs || [])[round - 1] || []).filter((x) => x.r === 'bye')) await tell(oid(p.w), PushText.cupByeText({ cup: g.name, round }), cupUrl);
     }
     async function afterChess(conversation, message) {
       const rated = await rateChess(message);
@@ -3137,6 +3333,7 @@ function createHelloo(deps) {
           calls: { price: reach.calls && reach.calls.price > 0 ? reachTenths(reach.calls.price) : 0 },
           allowed: allowedIds.map((id) => people.get(String(id))).filter(Boolean).reverse(),
           hideLastSeen: Boolean(reach.hideLastSeen),
+          pushText: reach.pushText !== false,
           picture: pictureOut(reach.picture),
           month: { earned: earned.total, gaveBack: earned.gaveBack, payers: earned.rows.length, turnedAway },
         });
@@ -3170,6 +3367,8 @@ function createHelloo(deps) {
         // Privacy: { hideLastSeen: true | false }, on its own or with prices.
         const hidingChanged = typeof req.body?.hideLastSeen === 'boolean';
         if (hidingChanged) set.hideLastSeen = req.body.hideLastSeen;
+        // Notifications: { pushText: false } shows only who, never what.
+        if (typeof req.body?.pushText === 'boolean') set.pushText = req.body.pushText;
         // Privacy: { picture: { mode: "photo" | "hidden" | "emoji", emoji } }.
         if (req.body?.picture && typeof req.body.picture === 'object') {
           const mode = String(req.body.picture.mode || '');
@@ -3195,7 +3394,7 @@ function createHelloo(deps) {
             announcePresence(me, sockets.has(String(me)), null);
           }
         }
-        return res.json({ success: true, people: groupOut(reach.people), business: groupOut(reach.business), calls: { price: reach.calls && reach.calls.price > 0 ? reachTenths(reach.calls.price) : 0 }, hideLastSeen: Boolean(reach.hideLastSeen), picture: pictureOut(reach.picture) });
+        return res.json({ success: true, people: groupOut(reach.people), business: groupOut(reach.business), calls: { price: reach.calls && reach.calls.price > 0 ? reachTenths(reach.calls.price) : 0 }, hideLastSeen: Boolean(reach.hideLastSeen), pushText: reach.pushText !== false, picture: pictureOut(reach.picture) });
       } catch (error) {
         console.error('Helloo reach save error:', error);
         return res.status(500).json({ success: false, message: 'Could not save your prices right now.' });
@@ -3286,11 +3485,19 @@ function createHelloo(deps) {
         const out = { id: String(ask._id), person: people.get(String(me)), kind, text, at: ask.createdAt };
         const live = emit(other, { type: 'ask', ask: out });
         if (!live && pushService.isPushEnabled()) {
-          pushTo(other, {
-            v: 1, app: 'helloo', category: 'transactional', type: 'helloo_ask',
-            title: `${req.hellooName || 'Someone'} asks to ${kind === 'call' ? 'call' : 'message'} you`,
-            body: text, url: '/?requests=1', tag: `helloo-ask-${String(ask._id)}`, timestamp: Date.now(),
-          }, { category: 'transactional', app: 'helloo' }).catch(() => {});
+          (async () => {
+            // Answered from the notification: Allow · free, or Decline.
+            const otherIsShop = Boolean(await User.exists({ _id: other, shopOwnerId: { $ne: null } }));
+            const as = otherIsShop ? String(other) : 'self';
+            const t = PushText.askText({ name: req.hellooName || 'Someone', kind, text });
+            const allow = actFor(other, as, 'allow', ask._id);
+            const decline = actFor(other, as, 'decline-ask', ask._id);
+            await pushTo(other, Object.assign({
+              v: 2, app: 'helloo', category: 'transactional', type: 'helloo_ask',
+              title: t.title, body: t.body, icon: await pushFaceFor(me, req.authUser.shopOwnerId ? 'shop' : 'self'),
+              url: '/?requests=1', tag: `helloo-ask-${String(ask._id)}`, timestamp: Date.now(),
+            }, allow ? buttons([{ id: 'allow', title: 'Allow · free', token: allow }, { id: 'decline', title: 'Decline', token: decline }]) : {}), { category: 'transactional', app: 'helloo' });
+          })().catch(() => {});
         }
         return res.status(201).json({ success: true, ask: { id: String(ask._id), status: 'pending' } });
       } catch (error) {
@@ -3358,11 +3565,15 @@ function createHelloo(deps) {
         emit(ask.from, { type: 'message', message: out });
         emit(ask.from, { type: 'ask-answer', to: String(me), allowed: true, chatId: String(conversation._id) });
         if (!sockets.has(String(ask.from)) && pushService.isPushEnabled()) {
-          pushTo(ask.from, {
-            v: 1, app: 'helloo', category: 'transactional', type: 'helloo_message', chatId: String(conversation._id),
-            title: req.hellooName || 'Helloo', body: 'Said yes to your request. You can message them free now.',
-            url: `/?chat=${String(conversation._id)}`, tag: `helloo-chat-${String(conversation._id)}`, timestamp: Date.now(),
-          }, { category: 'transactional', app: 'helloo' }).catch(() => {});
+          (async () => {
+            const t = PushText.allowedText({ name: req.hellooName || 'Helloo' });
+            const chatUrl = `/?chat=${String(conversation._id)}`;
+            await pushTo(ask.from, Object.assign({
+              v: 2, app: 'helloo', category: 'transactional', type: 'helloo_message', chatId: String(conversation._id),
+              title: t.title, body: t.body, icon: await pushFaceFor(me, req.authUser.shopOwnerId ? 'shop' : 'self'),
+              url: chatUrl, tag: `helloo-chat-${String(conversation._id)}`, timestamp: Date.now(),
+            }, buttons([{ id: 'message', title: 'Message', url: chatUrl }])), { category: 'transactional', app: 'helloo' });
+          })().catch(() => {});
         }
         return res.json({ success: true, status: 'allowed', chatId: String(conversation._id) });
       } catch (error) {
@@ -3454,12 +3665,17 @@ function createHelloo(deps) {
           // A call from a chat the callee keeps private still rings — a
           // call cannot wait to be looked for — but never says who it is.
           const hush = await hellooIsPrivateFor(other._id, conversation);
-          pushTo(other._id, {
-            v: 1, app: 'helloo', category: 'transactional', type: 'helloo_call', callId: String(call._id),
-            title: hush ? 'Helloo' : (forCallee.person.name || 'Helloo'),
-            body: call.video ? 'Incoming video call' : 'Incoming voice call',
-            url: `/?call=${String(call._id)}&as=${forCallee.side === 'self' ? 'self' : encodeURIComponent(String(other._id))}`, tag: `helloo-call-${String(call._id)}`, timestamp: Date.now(), requireInteraction: true,
-          }, { category: 'transactional', app: 'helloo' }).catch(() => {});
+          const calleeAs = forCallee.side === 'self' ? 'self' : String(other._id);
+          const answerUrl = `/?call=${String(call._id)}&as=${encodeURIComponent(calleeAs)}`;
+          const text = PushText.callText({ name: forCallee.person.name || 'Helloo', video: Boolean(call.video), hush, paid: Boolean(call.paid && call.paid.perMinute) });
+          const decline = actFor(other._id, calleeAs, 'decline', call._id);
+          pushTo(other._id, Object.assign({
+            v: 2, app: 'helloo', category: 'transactional', type: 'helloo_call', callId: String(call._id),
+            title: text.title, body: text.body,
+            // Private: no picture either.
+            icon: hush ? '' : await pushFaceFor(me, out.side === 'shop' || req.authUser.shopOwnerId ? 'shop' : 'self'),
+            url: answerUrl, tag: `helloo-call-${String(call._id)}`, timestamp: Date.now(), requireInteraction: true,
+          }, buttons([decline && { id: 'decline', title: 'Decline', token: decline }, { id: 'answer', title: 'Answer', url: answerUrl }])), { category: 'transactional', app: 'helloo' }).catch(() => {});
         }
         const timer = setTimeout(() => { finishCall(call._id, 'missed', null).catch(() => {}); }, RING_MS);
         timer.unref?.();
@@ -3758,7 +3974,9 @@ function createHelloo(deps) {
     return wss;
   }
 
-  return { mount, attachLive, VOICE_PATH, emit, cardsFor, badgeFor, media: { takeBack: (id, me) => (takeBackMediaNow ? takeBackMediaNow(id, me) : false) }, faces: { card, faced, sideOf, nameOn, callsOut, pictureOut }, chats: { openChat, reachRule, callRule, reachFor, releaseOut } };
+  // notify: a phone notification for another part (Social), through the
+  // same push and shop-owner rules; pushFaceFor: a picture for one.
+  return { mount, attachLive, VOICE_PATH, emit, cardsFor, badgeFor, notify: (userId, payload) => pushTo(userId, Object.assign({ v: 2, app: 'helloo', category: 'transactional', timestamp: Date.now() }, payload), { category: 'transactional', app: 'helloo' }), pushFaceFor, buttons, media: { takeBack: (id, me) => (takeBackMediaNow ? takeBackMediaNow(id, me) : false) }, faces: { card, faced, sideOf, nameOn, callsOut, pictureOut }, chats: { openChat, reachRule, callRule, reachFor, releaseOut } };
 }
 
 module.exports = { createHelloo, HELLOO_VOICE_PATH: VOICE_PATH, stickerMine, configureHellooMoney, replyTokenFor, readReplyToken, readCallMandate, callMandateCovers, callCost, secondsFor, CALL_MANDATE_HEADER };

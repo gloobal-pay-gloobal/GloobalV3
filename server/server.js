@@ -988,6 +988,12 @@ const findVerifiedPinResetOtp = async (mobileNumber) => {
 // transport — which is HTTPS in every deployment of this API.
 
 const AUTH_TOKEN_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+// Helloo's sign-in (11 Dec 2026, the founder: "90 days unused"). A
+// messenger is expected to stay signed in like WhatsApp; Helloo still asks
+// for the fingerprint or PIN to open after five minutes away, and every
+// payment still asks for its own check. GLOOBAL keeps seven days.
+const HELLOO_TOKEN_TTL_MS = 90 * 24 * 60 * 60 * 1000;
+const tokenAppOf = (app) => (app === 'helloo' ? 'helloo' : undefined);
 // How old a sign-in must be before a request renews it (maybeRefreshAuthToken).
 const AUTH_TOKEN_RENEW_AFTER_MS = 24 * 60 * 60 * 1000;
 
@@ -1088,14 +1094,17 @@ const base64url = (input) => Buffer.from(input).toString('base64url');
 const signAuthPayload = (encodedPayload) =>
   crypto.createHmac('sha256', AUTH_TOKEN_SECRET).update(encodedPayload).digest('base64url');
 
-const issueAuthToken = (user) => {
+// app: 'helloo' for a sign-in made in Helloo — it lasts 90 days unused
+// instead of seven, and renewals keep it so (maybeRefreshAuthToken).
+const issueAuthToken = (user, app) => {
+  const forHelloo = tokenAppOf(app) === 'helloo';
   const payload = base64url(
-    JSON.stringify({
+    JSON.stringify(Object.assign({
       sub: String(user._id),
       symbolId: user.symbolId,
       iat: Date.now(),
-      exp: Date.now() + AUTH_TOKEN_TTL_MS
-    })
+      exp: Date.now() + (forHelloo ? HELLOO_TOKEN_TTL_MS : AUTH_TOKEN_TTL_MS)
+    }, forHelloo ? { app: 'helloo' } : {}))
   );
 
   return `${payload}.${signAuthPayload(payload)}`;
@@ -1313,7 +1322,7 @@ const maybeRefreshAuthToken = (req, res, user) => {
     // it.
     const issuedAt = typeof claims.iat === 'number' ? claims.iat : claims.exp - AUTH_TOKEN_TTL_MS;
     if (Date.now() - issuedAt < AUTH_TOKEN_RENEW_AFTER_MS) return;
-    res.set(AUTH_TOKEN_REFRESH_HEADER, issueAuthToken(user));
+    res.set(AUTH_TOKEN_REFRESH_HEADER, issueAuthToken(user, claims.app));
   } catch (error) {
     // A session that could not be extended is a session that still works
     // for as long as it had left. Never fail a request over this.
@@ -1575,7 +1584,12 @@ const badges = createBadges({ User, SocialLink: require('./models/SocialLink'), 
 const hellooSocial = require('./lib/hellooSwitch').hellooSwitch();
 app.use(hellooSocial.middleware);
 if (!hellooSocial.helloo || !hellooSocial.social) console.log(`Helloo ${hellooSocial.helloo ? 'on' : 'OFF'} · Social ${hellooSocial.social ? 'on' : 'OFF'}`);
+// Signed links a phone notification needs: a picture, a button (lib/pushLinks.js).
+const pushLinks = require('./lib/pushLinks').createPushLinks(AUTH_TOKEN_SECRET);
+const PUSH_PUBLIC_API = process.env.PUBLIC_API_URL || process.env.RENDER_EXTERNAL_URL || '';
 const helloo = createHelloo({
+  pushLinks,
+  publicApi: PUSH_PUBLIC_API,
   hostProblem: verifiedId.hostProblem,
   badgeTierOf: (u) => badges.tierOf(u),
   User,
@@ -1611,7 +1625,9 @@ helloo.mount(app, requireAuth);
 const viewPass = createViewPass({ secret: AUTH_TOKEN_SECRET });
 // Set below, once the passkey helpers exist (lib/viewCheck.js).
 let viewCheckUntil = async () => null;
-createSocial({ User, rateLimit, windowMs: WINDOW_MS, viewPass, setPhoto: socialSetPhoto, verifiedHost: verifiedId.requireVerifiedHost, personCheckedUntil: (id) => viewCheckUntil(id), people: { cardsFor: helloo.cardsFor, faced: helloo.faces.faced },
+createSocial({ User, rateLimit, windowMs: WINDOW_MS, viewPass, setPhoto: socialSetPhoto,
+  // Likes, comments, mentions and follows on the phone, through Helloo's pushes.
+  notify: { send: helloo.notify, faceFor: helloo.pushFaceFor, buttons: helloo.buttons, links: pushLinks, publicApi: PUSH_PUBLIC_API }, verifiedHost: verifiedId.requireVerifiedHost, personCheckedUntil: (id) => viewCheckUntil(id), people: { cardsFor: helloo.cardsFor, faced: helloo.faces.faced },
   // Paying to watch a long video (lib/socialPay.js): the same money helpers
   // a Helloo paid call uses.
   currencyOf: async (user) => (await localCurrencyFor(accountCountryIso(user))) || 'INR',
@@ -2837,7 +2853,7 @@ app.post('/api/login', credentialLimit, credentialAccountLimit, async (req, res)
 
     return res.status(200).json({
       message: 'Login successful.',
-      token: issueAuthToken(user),
+      token: issueAuthToken(user, req.body && req.body.app),
       user: await publicUserPayload(user)
     });
   } catch (error) {
@@ -7528,7 +7544,8 @@ app.post('/api/sessions/sign-out-others', credentialLimit, requireAuth, requireS
     if (!user) return res.status(404).json({ success: false, message: 'Secure ID not found.' });
     await User.updateOne({ _id: user._id }, { $set: { credentialsInvalidatedAt: new Date() } });
     recordAudit({ userId: user._id, action: 'sessions.sign_out_others', status: 'success', message: 'Signed out of other devices', req, metadata: { symbolId: user.symbolId } });
-    return res.status(200).json({ success: true, token: issueAuthToken(user), message: 'Signed out of every other phone and browser.' });
+    const keptApp = (readAuthToken(bearerFrom(req)) || {}).app;
+    return res.status(200).json({ success: true, token: issueAuthToken(user, keptApp), message: 'Signed out of every other phone and browser.' });
   } catch (error) {
     console.error('Sign out others error:', error);
     return res.status(500).json({ success: false, message: 'Could not sign out other devices right now.' });

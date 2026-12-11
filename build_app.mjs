@@ -94,6 +94,7 @@ const BACKEND_MODULES = [
   "services/api/httpClient.js",
   "services/api/rateLimiter.js",
   "services/api/sessionStore.js",
+  "services/api/appVersion.js",
   "services/api/gloobalApi.js",
   "core/transaction/transactionSnapshot.js",
   "domain/diagnostics/HealthMonitor.js",

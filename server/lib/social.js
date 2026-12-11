@@ -89,7 +89,22 @@ function sniff(buf) {
   return null;
 }
 
-function createSocial({ User, rateLimit, windowMs, publicBase = '', people = null, viewPass = null, personCheckedUntil = null, verifiedHost = (req, res, next) => next(), setPhoto = null, currencyOf = async () => 'INR', checkPin = null, balanceOf = undefined }) {
+function createSocial({ User, rateLimit, windowMs, publicBase = '', people = null, viewPass = null, personCheckedUntil = null, verifiedHost = (req, res, next) => next(), setPhoto = null, currencyOf = async () => 'INR', checkPin = null, balanceOf = undefined, notify = null }) {
+  // ── ON THE PHONE (11 Dec 2026) ─────────────────────────────────────────
+  // Likes (together, per post, with the post's photo), comments, mentions
+  // and new followers become Helloo notifications (lib/hellooPushText.js).
+  // notify: { send, faceFor, buttons, links, publicApi } from Helloo.
+  const PushText = require('./hellooPushText');
+  const { PICTURE_TTL_MS, ACTION_TTL_MS } = require('./pushLinks');
+  const tellPhone = (to, payload) => { if (notify && notify.send) Promise.resolve(notify.send(to, Object.assign({ type: 'helloo_social' }, payload))).catch(() => {}); };
+  const pushButtons = (list) => (notify && notify.buttons ? notify.buttons(list) : {});
+  // A post's first photo, for ten minutes, for its own author's phone.
+  const postPicture = (post) => {
+    const first = post && (post.media || [])[0];
+    if (!notify || !notify.links || !notify.publicApi || !first || first.kind !== 'photo') return '';
+    return `${notify.publicApi}/api/social/push-media/${notify.links.sign('media', { m: String(first.id) }, PICTURE_TTL_MS)}`;
+  };
+  const faceFor = async (id, side) => (notify && notify.faceFor ? notify.faceFor(id, side === 'shop' ? 'shop' : 'self') : '');
   // Paying to watch a long video (lib/socialPay.js).
   const socialPayLib = require('./socialPay');
   const socialPay = socialPayLib.createSocialPay({ User, SocialPost, currencyOf, checkPin: checkPin || (async () => ({ ok: false, message: 'Paying is not set up here.' })), balanceOf });
@@ -132,6 +147,11 @@ function createSocial({ User, rateLimit, windowMs, publicBase = '', people = nul
     return Object.assign({ accountId: String(u._id), gloobalId: u.symbolId || '', name: shop ? shopNameOf(u) : (u.fullName || ''), handle: shop ? handle : '', side: shop ? 'shop' : 'self', countryIso: u.countryIso || '' }, pic(Boolean(shop)));
   }
   const mediaUrl = (id) => `${publicBase}/api/social/media/${id}`;
+  // The name a notification says: a shop's handle, else the person's name.
+  async function whoName(id, side) {
+    const c = cardOf((await cards([id])).get(String(id)), side || 'self');
+    return (c && (c.handle || String(c.name || '').trim())) || 'Someone';
+  }
 
   async function cards(ids) {
     const uniq = [...new Set(ids.map(String))].map(oid).filter(Boolean);
@@ -586,6 +606,20 @@ function createSocial({ User, rateLimit, windowMs, publicBase = '', people = nul
     // "Confirm it's you" first: it is a face beside a name, like the GLOOBAL
     // photo in a chat, not a post. Sent as data inside the signed-in
     // request, so it is still no open link. Nothing else is served here.
+    // A post's photo for its author's phone notification: a signed link good
+    // for ten minutes and this one photo (lib/pushLinks.js).
+    app.get('/api/social/push-media/:token', socialRead, async (req, res) => {
+      try {
+        const t = notify && notify.links ? notify.links.read('media', req.params.token) : null;
+        const id = t ? oid(t.m) : null;
+        const m = id ? await SocialMedia.findById(id).select('kind mime data post').lean() : null;
+        const post = m && m.post ? await SocialPost.findById(m.post).select('removedAt takenBackAt').lean() : null;
+        if (!m || m.kind !== 'photo' || !post || post.removedAt || post.takenBackAt) return res.status(404).end();
+        res.set('Cache-Control', 'private, max-age=600');
+        res.set('Cross-Origin-Resource-Policy', 'cross-origin');
+        return res.type(m.mime || 'image/jpeg').send(Buffer.from(m.data.buffer || m.data));
+      } catch (error) { return res.status(500).end(); }
+    });
     app.get('/api/social/media/:id/face', socialRead, requireAuth, async (req, res) => {
       try {
         const id = oid(req.params.id);
@@ -943,8 +977,17 @@ function createSocial({ User, rateLimit, windowMs, publicBase = '', people = nul
         if (on && !(await isOn(target, toSide))) return res.status(404).json({ success: false, code: 'social_off', message: 'This profile is not on Social.' });
         await readyFaces();
         const link = { kind: 'follow', from: me._id, fromSide: req.socialFace.side, to, toSide };
-        if (on) await SocialLink.updateOne(link, { $setOnInsert: link }, { upsert: true });
-        else await SocialLink.deleteOne(link);
+        const made = on ? await SocialLink.updateOne(link, { $setOnInsert: link }, { upsert: true }) : null;
+        if (!on) await SocialLink.deleteOne(link);
+        // A new follower: their phone, with Follow back when it is not mutual.
+        if (made && made.upsertedCount && !sameId(to, me._id)) {
+          (async () => {
+            const back = await SocialLink.exists({ kind: 'follow', from: to, fromSide: toSide, to: me._id, toSide: req.socialFace.side });
+            const t = PushText.followText({ who: await whoName(me._id, req.socialFace.side) });
+            const token = !back && notify && notify.links && req.socialFace.side === 'self' && toSide === 'self' ? notify.links.sign('act', { u: String(to), a: 'self', k: 'follow', x: String(me._id) }, ACTION_TTL_MS) : '';
+            tellPhone(to, Object.assign({ title: t.title, body: t.body, icon: await faceFor(me._id, req.socialFace.side), url: '/?social=activity', tag: `social-follow-${String(me._id)}` }, pushButtons([token ? { id: 'follow', title: 'Follow back', token } : { id: 'see', title: 'See profile', url: '/?social=activity' }])));
+          })().catch(() => {});
+        }
         return res.json({ success: true, following: on, side: toSide, followsMe: Boolean(await SocialLink.exists({ kind: 'follow', from: to, fromSide: toSide, to: me._id, toSide: req.socialFace.side })), followers: await SocialLink.countDocuments({ kind: 'follow', to, toSide }) });
       } catch (error) { return fail(res, 'follow', error); }
     });
@@ -995,6 +1038,15 @@ function createSocial({ User, rateLimit, windowMs, publicBase = '', people = nul
         if (on) {
           const r = await SocialLink.updateOne({ kind: 'like', from: me._id, to: post._id }, { $setOnInsert: { kind: 'like', from: me._id, to: post._id } }, { upsert: true });
           if (r.upsertedCount) await SocialPost.updateOne({ _id: post._id }, { $inc: { likeCount: 1 } });
+          // Their phone: one notification per post, the newest liker named.
+          if (r.upsertedCount && !sameId(post.author, me._id)) {
+            (async () => {
+              const fresh = await SocialPost.findById(post._id).select('likeCount').lean();
+              const t = PushText.likeText({ first: await whoName(me._id, req.socialFace.side), others: Math.max(0, ((fresh && fresh.likeCount) || 1) - 1), caption: post.caption });
+              const url = `/?post=${String(post._id)}`;
+              tellPhone(post.author, Object.assign({ title: t.title, body: t.body, icon: await faceFor(me._id, req.socialFace.side), image: postPicture(post), url, tag: `social-like-${String(post._id)}`, renotify: false }, pushButtons([{ id: 'see', title: 'See post', url }])));
+            })().catch(() => {});
+          }
         } else {
           const r = await SocialLink.deleteOne({ kind: 'like', from: me._id, to: post._id });
           if (r.deletedCount) await SocialPost.updateOne({ _id: post._id, likeCount: { $gt: 0 } }, { $inc: { likeCount: -1 } });
@@ -1327,6 +1379,21 @@ function createSocial({ User, rateLimit, windowMs, publicBase = '', people = nul
         const c = await SocialComment.create({ post: post._id, author: req.authUser._id, side: req.socialSide === 'shop' ? 'shop' : 'self', text, mentions: await mentionsIn((req.body || {}).mentions, text) });
         await SocialPost.updateOne({ _id: post._id }, { $inc: { commentCount: 1 } });
         const made = c.toObject();
+        // The post's author hears the comment; anyone named in it, the mention.
+        (async () => {
+          const who = await whoName(req.authUser._id, req.socialSide);
+          const icon = await faceFor(req.authUser._id, req.socialSide);
+          const url = `/?post=${String(post._id)}`;
+          if (!sameId(post.author, req.authUser._id)) {
+            const t = PushText.commentText({ who, text });
+            tellPhone(post.author, Object.assign({ title: t.title, body: t.body, icon, url, tag: `social-comment-${String(post._id)}` }, pushButtons([{ id: 'see', title: 'See post', url }])));
+          }
+          for (const m of made.mentions || []) {
+            if (sameId(m.account, req.authUser._id) || sameId(m.account, post.author)) continue;
+            const t = PushText.mentionText({ who, text });
+            tellPhone(m.account, Object.assign({ title: t.title, body: t.body, icon, url, tag: `social-mention-${String(c._id)}` }, pushButtons([{ id: 'see', title: 'See post', url }])));
+          }
+        })().catch(() => {});
         return res.json({ success: true, comment: commentOut(made, (await cards([req.authUser._id])).get(String(req.authUser._id)), req.authUser._id, post.author, await mentionsOut([made])) });
       } catch (error) { return fail(res, 'comment', error); }
     });

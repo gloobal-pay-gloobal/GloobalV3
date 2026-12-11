@@ -29,6 +29,9 @@ var GLOOBAL_SESSION_KEY = "gloobal.session.v1";
 // not opened the app in a month re-enters through the full phone → OTP flow
 // rather than seeing a lock screen for an account they may no longer use.
 var GLOOBAL_SESSION_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1e3;
+// A Helloo sign-in (its token says app: "helloo") lasts 90 days unused on
+// the server, so the phone keeps it as long.
+var GLOOBAL_HELLOO_SESSION_MAX_AGE_MS = 90 * 24 * 60 * 60 * 1e3;
 
 // localStorage throws in Safari private mode and when storage is disabled,
 // so every access is guarded — a storage failure degrades to "no persisted
@@ -282,7 +285,9 @@ function gloobalSessionLoad() {
     // treated as fresh rather than expired — dropping someone mid-use over
     // a field they never had is the worse failure.
     const age = parsed.savedAt ? Date.now() - parsed.savedAt : 0;
-    if (age > GLOOBAL_SESSION_MAX_AGE_MS) {
+    const claims = parsed.token ? gloobalTokenClaims(parsed.token) : null;
+    const maxAge = claims && claims.app === "helloo" ? GLOOBAL_HELLOO_SESSION_MAX_AGE_MS : GLOOBAL_SESSION_MAX_AGE_MS;
+    if (age > maxAge) {
       gloobalSessionClear();
       return null;
     }

@@ -75,7 +75,7 @@ const hellooMessageSchema = new mongoose.Schema(
     // A game in the chat (lib/hellooGames.js): a tic-tac-toe board, moved
     // in place, or a Phal Kaat score. Never money.
     game: {
-      type: { type: String, enum: ['', 'ttt', 'c4', 'ludo', 'fruit', 'word'], default: '' },
+      type: { type: String, enum: ['', 'ttt', 'c4', 'ludo', 'fruit', 'word', 'sudoku', 'emoji', 'snakes', 'dots', 'chess', 'bingo', 'battle', 'draw'], default: '' },
       score: { type: Number, default: 0 },
       board: { type: String, default: '', maxlength: 42 },
       x: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
@@ -99,6 +99,40 @@ const hellooMessageSchema = new mongoose.Schema(
       day: { type: String, default: '' },
       tries: { type: Number, default: 0 },
       rows: { type: [String], default: undefined },
+      // Sudoku and Emoji movie cards: the level, solved or not, the time.
+      level: { type: String, default: '' },
+      won: { type: Boolean, default: undefined },
+      seconds: { type: Number, default: undefined },
+      hints: { type: Number, default: undefined },
+      // Snakes & Ladders: each seat's square. Dots and Boxes: the lines and
+      // boxes, each holding the seat that drew or won it. Chess: the moves,
+      // the position, how it ended. Bingo: cards ready, numbers called, each
+      // seat's letters. Battleship: fleets placed, each seat's shots, ships
+      // left. Draw & Guess: rounds, scores, the drawing, the guesses.
+      pos: { type: [Number], default: undefined },
+      edges: { type: String, default: undefined, maxlength: 40 },
+      boxes: { type: String, default: undefined, maxlength: 16 },
+      sans: { type: [String], default: undefined },
+      fen: { type: String, default: undefined, maxlength: 100 },
+      reason: { type: String, default: undefined },
+      ready: { type: [Boolean], default: undefined },
+      called: { type: [Number], default: undefined },
+      marks: { type: [Number], default: undefined },
+      shots: { type: [String], default: undefined },
+      left: { type: [Number], default: undefined },
+      scores: { type: [Number], default: undefined },
+      round: { type: Number, default: undefined },
+      rounds: { type: Number, default: undefined },
+      roundEnds: { type: Number, default: undefined },
+      strokes: { type: mongoose.Schema.Types.Mixed, default: undefined },
+      guessed: { type: [Number], default: undefined },
+      guesses: { type: mongoose.Schema.Types.Mixed, default: undefined },
+      hint: { type: String, default: undefined },
+      lastWord: { type: String, default: undefined },
+      // SECRET: Bingo cards, Battleship fleets, the word being drawn. Never
+      // sent to the chat (lib/hellooGames.js gameOut); each player gets only
+      // their own (gameMine).
+      hidden: { type: mongoose.Schema.Types.Mixed, default: undefined },
     },
     sticker: {
       id: { type: String, default: '', maxlength: 40 },

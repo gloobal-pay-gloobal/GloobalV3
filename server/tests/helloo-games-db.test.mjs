@@ -104,7 +104,7 @@ async function registerAccount(account) {
 
 async function setUp() {
   await mongoose.connection.db.dropDatabase();
-  await Promise.all([User.init(), PushSubscription.init(), HellooConversation.init(), HellooMessage.init(), HellooVoice.init(), HellooBlock.init(), HellooPresence.init(), HellooReach.init(), HellooAsk.init(), HellooCall.init(), require(join(BACKEND, "models/HellooWordDay")).init()]);
+  await Promise.all([User.init(), PushSubscription.init(), HellooConversation.init(), HellooMessage.init(), HellooVoice.init(), HellooBlock.init(), HellooPresence.init(), HellooReach.init(), HellooAsk.init(), HellooCall.init(), require(join(BACKEND, "models/HellooWordDay")).init(), require(join(BACKEND, "models/HellooDailyPlay")).init()]);
   // A fresh database builds creatorProfile.handle's sparse unique index over
   // the `null` every new account stores, so the second registration would
   // collide with the first. That is a property of a brand-new database, not
@@ -292,6 +292,92 @@ async function run() {
   check("the card never carries the letters", !JSON.stringify(card.body).includes(answer));
   const wC = await call("GET", `/api/helloo/word?tz=${tz}`, { token: tokens.C });
   check("C's own word is untouched", wC.body?.word?.guesses?.length === 0, j(wC.body));
+
+  console.log("\n5e. Chess, Battleship, Dots, Snakes, Bingo, Draw & Guess");
+  const startGame = async (chat, key, type, clientId) => {
+    const r = await call("POST", `/api/helloo/chats/${chat}/messages`, { token: tokens[key], body: { clientId, kind: "game", game: { type } } });
+    return { id: r.body?.message?.id, game: r.body?.message?.game, status: r.status, body: r.body };
+  };
+  const act = async (gm, key, body) => {
+    const r = await call("POST", `/api/helloo/messages/${gm.id}/game`, { token: tokens[key], body: { ...body, version: gm.game.version } });
+    if (r.body?.message?.game) gm.game = r.body.message.game;
+    return r;
+  };
+  const ch = await startGame(chatId, "A", "chess", "ch-1");
+  check("chess starts with White to move and the legal moves", ch.status === 201 && ch.game.turn === "x" && ch.game.legal.e2.length === 2, j(ch.body));
+  const illegalMove = await act(ch, "A", { from: "e2", to: "e5" });
+  check("an illegal chess move is refused (409 illegal)", illegalMove.status === 409 && illegalMove.body?.code === "illegal", j(illegalMove.body));
+  for (const [k, from, to] of [["A", "f2", "f3"], ["C", "e7", "e5"], ["A", "g2", "g4"], ["C", "d8", "h4"]]) await act(ch, k, { from, to });
+  check("fool's mate: Black wins by checkmate", ch.game.status === "over" && ch.game.winner === "o" && ch.game.reason === "checkmate", j(ch.game));
+
+  const bs = await startGame(chatId, "A", "battle", "bs-1");
+  const placed = await act(bs, "A", { action: "place", shuffle: true });
+  check("A places a fleet; the chat never sees it, A gets it back", placed.status === 200 && !JSON.stringify(placed.body.message).includes("fleets") && placed.body.mine?.fleet?.length === 5, j(placed.body));
+  const mineC = await call("GET", `/api/helloo/messages/${bs.id}/game/mine`, { token: tokens.C });
+  check("C's own part holds no fleet yet, and never A's", mineC.status === 200 && mineC.body.mine.seat === 1 && mineC.body.mine.fleet === null, j(mineC.body));
+  const mineB = await call("GET", `/api/helloo/messages/${bs.id}/game/mine`, { token: tokens.B });
+  check("someone outside the chat gets nothing (404)", mineB.status === 404, `status=${mineB.status}`);
+  await act(bs, "C", { action: "place", shuffle: true });
+  check("both fleets placed: the battle starts", bs.game.status === "playing", j(bs.game));
+  const shot = await act(bs, "A", { action: "fire", cell: 0 });
+  check("a shot lands as a hit or a miss", shot.status === 200 && ["x", "o", "s"].includes(bs.game.shots[0][0]), j(bs.game));
+
+  const dt = await startGame(chatId, "A", "dots", "dt-1");
+  await act(dt, "C", { action: "join" }); await act(dt, "A", { action: "start" });
+  const ln = await act(dt, "A", { action: "line", line: 0 });
+  check("Dots and Boxes: a line is drawn and the turn passes", ln.status === 200 && dt.game.edges[0] === "0" && dt.game.turnSeat === 1, j(dt.game));
+
+  const sn = await startGame(chatId, "A", "snakes", "sn-1");
+  await act(sn, "C", { action: "join" }); await act(sn, "A", { action: "start" });
+  const rl = await act(sn, "A", { action: "roll" });
+  check("Snakes & Ladders: the server rolls and moves the token", rl.status === 200 && sn.game.last.dice >= 1 && sn.game.last.dice <= 6, j(sn.game));
+
+  if (groupId) {
+    const bg = await startGame(groupId, "A", "bingo", "bg-1");
+    await act(bg, "C", { action: "join" });
+    const myCard = Array.from({ length: 25 }, (_, i) => i + 1);
+    const cardA = await act(bg, "A", { action: "card", card: myCard });
+    check("A's Bingo card comes back only to A", j(cardA.body.mine?.card) === j(myCard) && !JSON.stringify(cardA.body.message).includes('"card"'), j(cardA.body));
+    await act(bg, "C", { action: "card", shuffle: true });
+    await act(bg, "A", { action: "start" });
+    const called = await act(bg, "A", { action: "call", number: 13 });
+    check("A calls 13; it is crossed for everyone", called.status === 200 && j(bg.game.called) === "[13]" && bg.game.turnSeat === 1, j(bg.game));
+
+    const dg = await startGame(groupId, "A", "draw", "dg-1");
+    await act(dg, "C", { action: "join" });
+    const st = await act(dg, "A", { action: "start" });
+    const word = st.body.mine?.word;
+    check("Draw & Guess: the drawer alone gets the word", typeof word === "string" && word.length > 1 && !JSON.stringify(st.body.message).includes(`"${word}"`), j(st.body));
+    const cMine = await call("GET", `/api/helloo/messages/${dg.id}/game/mine`, { token: tokens.C });
+    check("the guesser gets no word", cMine.body?.mine?.word === "", j(cMine.body));
+    const stale = { id: dg.id, game: { version: 0 } };
+    const stroke = await act(stale, "A", { action: "draw", stroke: { c: "#ff0000", w: 6, p: [1, 1, 500, 500] } });
+    check("a stroke lands even on an old version", stroke.status === 200 && stale.game.strokes.length === 1, j(stroke.body));
+    const got = await act(stale, "C", { action: "guess", text: word });
+    check("C guesses it and scores", got.status === 200 && stale.game.scores[1] > 0 && stale.game.guessed.includes(1), j(stale.game));
+  }
+
+  console.log("\n5f. Sudoku and Emoji movie");
+  const D = require(join(BACKEND, "lib/hellooDaily"));
+  const su = await call("GET", `/api/helloo/sudoku?tz=${tz}&level=easy`, { token: tokens.A });
+  const puzzle = D.sudokuFor(su.body?.sudoku?.day, "easy");
+  check("today's easy Sudoku, without its answer", su.status === 200 && su.body.sudoku.givens === puzzle.givens && su.body.sudoku.solution === null, j(su.body));
+  const holes = [...puzzle.givens].map((ch2, i) => (ch2 === "0" ? i : -1)).filter((i) => i >= 0);
+  const wrongMove = await call("POST", "/api/helloo/sudoku/move", { token: tokens.A, body: { tz, level: "easy", cell: holes[0], value: (Number(puzzle.solution[holes[0]]) % 9) + 1 } });
+  check("a wrong number counts a mistake", wrongMove.status === 200 && wrongMove.body.sudoku.right === false && wrongMove.body.sudoku.mistakes === 1, j(wrongMove.body));
+  let last2;
+  for (const i of holes) last2 = await call("POST", "/api/helloo/sudoku/move", { token: tokens.A, body: { tz, level: "easy", cell: i, value: Number(puzzle.solution[i]) } });
+  check("filling it right solves it", last2.body?.sudoku?.won === true && last2.body.sudoku.done, j(last2.body));
+  const suCard = await call("POST", `/api/helloo/chats/${chatId}/messages`, { token: tokens.A, body: { clientId: "su-1", kind: "game", game: { type: "sudoku", day: su.body.sudoku.day, level: "easy", seconds: 1 } } });
+  check("the Sudoku card carries the server's result", suCard.status === 201 && suCard.body.message.game.won === true && suCard.body.message.game.tries === 1, j(suCard.body));
+  const em = await call("GET", `/api/helloo/emoji?tz=${tz}`, { token: tokens.A });
+  const films = D.emojiFor(em.body?.emoji?.day);
+  check("Emoji movie: the first film, four choices, no answer", em.status === 200 && em.body.emoji.question.options.length === 4 && em.body.emoji.answers.length === 0, j(em.body));
+  let emLast;
+  for (let k = 0; k < 5; k++) emLast = await call("POST", "/api/helloo/emoji/answer", { token: tokens.A, body: { tz, index: k, option: films[k].answer } });
+  check("five right: 5/5", emLast.body?.emoji?.done && emLast.body.emoji.score === 5, j(emLast.body));
+  const emCard = await call("POST", `/api/helloo/chats/${chatId}/messages`, { token: tokens.A, body: { clientId: "em-1", kind: "game", game: { type: "emoji", day: em.body.emoji.day } } });
+  check("the Emoji movie card shows 5/5", emCard.status === 201 && emCard.body.message.game.tries === 5 && emCard.body.message.game.rows[0] === "ggggg", j(emCard.body));
 
   console.log("\n6. blocks stop a game");
   const g3 = await call("POST", `/api/helloo/chats/${chatId}/messages`, { token: tokens.C, body: { clientId: "g-3", kind: "game", game: { type: "ttt" } } });

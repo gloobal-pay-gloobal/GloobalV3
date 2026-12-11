@@ -89,6 +89,8 @@ const hellooOrders = require('./hellooOrders');
 const hellooGames = require('./hellooGames');
 const hellooWordLib = require('./hellooWord');
 const HellooWordDay = require('../models/HellooWordDay');
+const hellooDailyLib = require('./hellooDaily');
+const HellooDailyPlay = require('../models/HellooDailyPlay');
 const hellooGroups = require('./hellooGroups');
 const hellooCallRules = require('./hellooCallRules');
 
@@ -300,6 +302,8 @@ function createHelloo(deps) {
   const hellooWrite = rateLimit({ name: 'helloo-write', max: 300, windowMs });
   // Word of the day (lib/hellooWord.js): each person's own game, checked here.
   const hellooWord = hellooWordLib.createHellooWord({ HellooWordDay: deps.HellooWordDay || HellooWordDay });
+  // Sudoku and Emoji movie (lib/hellooDaily.js), the same way.
+  const hellooDaily = hellooDailyLib.createHellooDaily({ HellooDailyPlay: deps.HellooDailyPlay || HellooDailyPlay });
 
   // ── People ────────────────────────────────────────────────────────────
   //
@@ -2283,8 +2287,10 @@ function createHelloo(deps) {
           };
         } else if (kind === 'game') {
           try {
-            const wordResult = body.game && body.game.type === 'word' ? await hellooWord.resultFor(me._id, body.game.day) : null;
-            doc.game = hellooGames.gameFromBody(body, { fromId: me._id, toId: inGroup ? null : otherId, inGroup, word: wordResult });
+            const gType = body.game && body.game.type;
+            const wordResult = gType === 'word' ? await hellooWord.resultFor(me._id, body.game.day) : null;
+            const daily = gType === 'sudoku' || gType === 'emoji' ? await hellooDaily.resultFor(me._id, gType, body.game.day, body.game.level) : null;
+            doc.game = hellooGames.gameFromBody(body, { fromId: me._id, toId: inGroup ? null : otherId, inGroup, word: wordResult, daily });
           } catch (e) {
             if (e instanceof hellooGames.GameError) return res.status(e.status).json({ success: false, code: e.code, message: e.message });
             throw e;
@@ -2727,10 +2733,13 @@ function createHelloo(deps) {
       }
     });
 
-    // A move in a chat game (lib/hellooGames.js): tic-tac-toe, Connect Four,
-    // Ludo. The server checks it, rolls Ludo's dice and decides the winner;
-    // the game changes only if nobody moved in between (version), so two
-    // quick taps play once.
+    // A move in a chat game (lib/hellooGames.js, lib/hellooGamesMore.js). The
+    // server checks it, rolls the dice and decides the winner; the game
+    // changes only if nobody moved in between (version), so two quick taps
+    // play once. Draw & Guess strokes and guesses don't hang on a version:
+    // when someone else's stroke lands first, the move is tried again on
+    // the new state. The answer carries the mover's own secret part (their
+    // Bingo card, their fleet, the word they draw); the chat never sees it.
     app.post('/api/helloo/messages/:id/game', hellooWrite, requireAuth, async (req, res) => {
       try {
         const me = req.authUser._id;
@@ -2745,29 +2754,79 @@ function createHelloo(deps) {
           const blocks = await blockState(me, other);
           if (blocks.iBlocked || blocks.theyBlocked) return res.status(403).json({ success: false, code: 'blocked', message: 'This game cannot go on.' });
         }
-        let next;
-        try {
-          next = hellooGames.gameAct(message.game, me, req.body, sameId, { members: conversation.members });
-        } catch (e) {
-          if (e instanceof hellooGames.GameError) return res.status(e.status).json({ success: false, code: e.code, message: e.message, game: hellooGames.gameOut(message.game) });
-          throw e;
+        let current = message;
+        let done = null;
+        for (let attempt = 0; attempt < 4 && !done; attempt++) {
+          if (attempt) current = await HellooMessage.findById(id).lean();
+          let next;
+          try {
+            next = hellooGames.gameAct(current.game, me, req.body, sameId, { members: conversation.members });
+          } catch (e) {
+            if (e instanceof hellooGames.GameError) return res.status(e.status).json({ success: false, code: e.code, message: e.message, game: hellooGames.gameOut(current.game), mine: hellooGames.gameMine(current.game, me, sameId) });
+            throw e;
+          }
+          done = await HellooMessage.findOneAndUpdate(
+            { _id: id, 'game.version': current.game.version },
+            { $set: { game: next } },
+            { new: true }
+          ).lean();
+          // Only Draw & Guess tries again: every other move was made on the
+          // board the phone saw, and that board has changed.
+          if (!done && current.game.type !== 'draw') break;
         }
-        const done = await HellooMessage.findOneAndUpdate(
-          { _id: id, 'game.version': message.game.version },
-          { $set: { game: next } },
-          { new: true }
-        ).lean();
         if (!done) return res.status(409).json({ success: false, code: 'game_moved', message: 'The board changed just now. Look again.' });
         if (conversation.lastMessageAt && new Date(conversation.lastMessageAt).getTime() === new Date(message.createdAt).getTime()) {
           await HellooConversation.updateOne({ _id: conversation._id }, { $set: { 'last.preview': previewOf(done) } });
         }
         const out = messageOut(done);
         for (const member of conversation.members) emit(member, { type: 'update', message: out });
-        return res.json({ success: true, message: out });
+        return res.json({ success: true, message: out, mine: hellooGames.gameMine(done.game, me, sameId) });
       } catch (error) {
         console.error('Helloo game move error:', error);
         return res.status(500).json({ success: false, message: 'Could not make that move right now.' });
       }
+    });
+
+    // A player's own secret part of a game: their Bingo card, their fleet,
+    // the word they are drawing. Only ever to that player.
+    app.get('/api/helloo/messages/:id/game/mine', hellooRead, requireAuth, async (req, res) => {
+      try {
+        const me = req.authUser._id;
+        const id = oid(req.params.id);
+        const message = id ? await HellooMessage.findById(id).lean() : null;
+        const conversation = message ? await HellooConversation.findById(message.conversationId).select('members').lean() : null;
+        if (!message || message.kind !== 'game' || message.deletedAt || !conversation || !conversation.members.some((m) => sameId(m, me)) || (message.hiddenFor || []).some((u) => sameId(u, me))) {
+          return res.status(404).json({ success: false, message: 'That game is not here.' });
+        }
+        return res.json({ success: true, mine: hellooGames.gameMine(message.game, me, sameId) });
+      } catch (error) {
+        console.error('Helloo game mine error:', error);
+        return res.status(500).json({ success: false, message: 'Could not load your game right now.' });
+      }
+    });
+
+    // Sudoku and Emoji movie, played alone (lib/hellooDaily.js). Every
+    // number placed and every film chosen is checked here.
+    const dailyFail = (res, e, what) => {
+      if (e instanceof hellooDailyLib.DailyError || e instanceof hellooWordLib.WordError) return res.status(e.status).json({ success: false, code: e.code, message: e.message });
+      console.error(`Helloo ${what} error:`, e);
+      return res.status(500).json({ success: false, message: 'That game is not loading right now.' });
+    };
+    app.get('/api/helloo/sudoku', hellooRead, requireAuth, async (req, res) => {
+      try { return res.json({ success: true, sudoku: await hellooDaily.sudoku(req.authUser._id, req.query.tz, req.query.level) }); }
+      catch (e) { return dailyFail(res, e, 'sudoku'); }
+    });
+    app.post('/api/helloo/sudoku/move', hellooWrite, requireAuth, async (req, res) => {
+      try { return res.json({ success: true, sudoku: await hellooDaily.sudokuMove(req.authUser._id, req.body?.tz, req.body?.level, req.body || {}) }); }
+      catch (e) { return dailyFail(res, e, 'sudoku move'); }
+    });
+    app.get('/api/helloo/emoji', hellooRead, requireAuth, async (req, res) => {
+      try { return res.json({ success: true, emoji: await hellooDaily.emoji(req.authUser._id, req.query.tz) }); }
+      catch (e) { return dailyFail(res, e, 'emoji'); }
+    });
+    app.post('/api/helloo/emoji/answer', hellooWrite, requireAuth, async (req, res) => {
+      try { return res.json({ success: true, emoji: await hellooDaily.emojiAnswer(req.authUser._id, req.body?.tz, req.body?.index, req.body?.option) }); }
+      catch (e) { return dailyFail(res, e, 'emoji answer'); }
     });
 
     // Word of the day. tz is the phone's minutes ahead of UTC, so the word

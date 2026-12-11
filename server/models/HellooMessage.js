@@ -75,7 +75,7 @@ const hellooMessageSchema = new mongoose.Schema(
     // A game in the chat (lib/hellooGames.js): a tic-tac-toe board, moved
     // in place, or a Phal Kaat score. Never money.
     game: {
-      type: { type: String, enum: ['', 'ttt', 'c4', 'ludo', 'fruit', 'word', 'sudoku', 'emoji', 'snakes', 'dots', 'chess', 'bingo', 'battle', 'draw'], default: '' },
+      type: { type: String, enum: ['', 'ttt', 'c4', 'ludo', 'fruit', 'word', 'sudoku', 'emoji', 'snakes', 'dots', 'chess', 'bingo', 'battle', 'draw', 'cup'], default: '' },
       score: { type: Number, default: 0 },
       board: { type: String, default: '', maxlength: 42 },
       x: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
@@ -133,6 +133,20 @@ const hellooMessageSchema = new mongoose.Schema(
       // sent to the chat (lib/hellooGames.js gameOut); each player gets only
       // their own (gameMine).
       hidden: { type: mongoose.Schema.Types.Mixed, default: undefined },
+      // Competitions (lib/hellooCompete.js). A chess game: rated or not,
+      // when its ratings were counted, how much each side moved, and the
+      // cup, round and board it belongs to. A cup: its name, its host, its
+      // players and the pairs of every round.
+      rated: { type: Boolean, default: undefined },
+      ratedAt: { type: Date, default: undefined },
+      delta: { type: mongoose.Schema.Types.Mixed, default: undefined },
+      cup: { type: mongoose.Schema.Types.ObjectId, default: undefined },
+      cupRound: { type: Number, default: undefined },
+      cupBoard: { type: Number, default: undefined },
+      name: { type: String, default: undefined, maxlength: 40 },
+      host: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: undefined },
+      table: { type: mongoose.Schema.Types.Mixed, default: undefined },
+      pairs: { type: mongoose.Schema.Types.Mixed, default: undefined },
     },
     sticker: {
       id: { type: String, default: '', maxlength: 40 },

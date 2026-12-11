@@ -1,7 +1,8 @@
 // Games inside a Helloo chat (lib/hellooGames.js), against a real server
 // and database: tic-tac-toe invites, moves checked by the server, a win, a
 // stale tap, outsiders and blocks, groups, forwarding, Phal Kaat scores,
-// Connect Four, Ludo in a group, Word of the day, and
+// Connect Four, Ludo in a group, Word of the day, chess ratings and a
+// chess cup (Swiss tournament) in a group, and
 // that no game ever touches a balance. (11 Dec 2026)
 //
 //   cd server && node tests/helloo-games-db.test.mjs   (needs MONGO_URI)
@@ -104,7 +105,7 @@ async function registerAccount(account) {
 
 async function setUp() {
   await mongoose.connection.db.dropDatabase();
-  await Promise.all([User.init(), PushSubscription.init(), HellooConversation.init(), HellooMessage.init(), HellooVoice.init(), HellooBlock.init(), HellooPresence.init(), HellooReach.init(), HellooAsk.init(), HellooCall.init(), require(join(BACKEND, "models/HellooWordDay")).init(), require(join(BACKEND, "models/HellooDailyPlay")).init()]);
+  await Promise.all([User.init(), PushSubscription.init(), HellooConversation.init(), HellooMessage.init(), HellooVoice.init(), HellooBlock.init(), HellooPresence.init(), HellooReach.init(), HellooAsk.init(), HellooCall.init(), require(join(BACKEND, "models/HellooWordDay")).init(), require(join(BACKEND, "models/HellooDailyPlay")).init(), require(join(BACKEND, "models/HellooRating")).init()]);
   // A fresh database builds creatorProfile.handle's sparse unique index over
   // the `null` every new account stores, so the second registration would
   // collide with the first. That is a property of a brand-new database, not
@@ -378,6 +379,78 @@ async function run() {
   check("five right: 5/5", emLast.body?.emoji?.done && emLast.body.emoji.score === 5, j(emLast.body));
   const emCard = await call("POST", `/api/helloo/chats/${chatId}/messages`, { token: tokens.A, body: { clientId: "em-1", kind: "game", game: { type: "emoji", day: em.body.emoji.day } } });
   check("the Emoji movie card shows 5/5", emCard.status === 201 && emCard.body.message.game.tries === 5 && emCard.body.message.game.rows[0] === "ggggg", j(emCard.body));
+
+  console.log("\n5g. Chess ratings and a chess cup");
+  const keyOf = (id) => Object.keys(userIds).find((k) => userIds[k] === String(id));
+  const until = async (fn, label) => {
+    for (let i = 0; i < 60; i++) { const v = await fn(); if (v) return v; await sleep(100); }
+    check(`waited for: ${label}`, false);
+    return null;
+  };
+  // Fool's mate: White f3 and g4, Black e5 and Qh4 mate. Black wins.
+  const foolsMate = async (gm) => {
+    const w = keyOf(gm.game.x), b = keyOf(gm.game.o);
+    for (const [k, from, to] of [[w, "f2", "f3"], [b, "e7", "e5"], [w, "g2", "g4"], [b, "d8", "h4"]]) await act(gm, k, { from, to });
+    return gm;
+  };
+  const rated = await call("POST", `/api/helloo/chats/${chatId}/messages`, { token: tokens.A, body: { clientId: "rc-1", kind: "game", game: { type: "chess", rated: true } } });
+  check("a rated chess game says so", rated.status === 201 && rated.body.message.game.rated === true, j(rated.body));
+  const rg = await foolsMate({ id: rated.body.message.id, game: rated.body.message.game });
+  check("C mates A", rg.game.status === "over" && rg.game.winner === "o", j(rg.game));
+  const counted = await until(async () => { const m = await HellooMessage.findById(rg.id).lean(); return m.game.delta ? m : null; }, "the ratings to be counted");
+  check("both ratings moved 20 (new players, even game)", counted && counted.game.delta.x === -20 && counted.game.delta.o === 20, j(counted?.game?.delta));
+  const rA = await call("GET", "/api/helloo/compete/chess", { token: tokens.A });
+  const rC = await call("GET", "/api/helloo/compete/chess", { token: tokens.C });
+  check("A is 1180 after a loss, C 1220 after a win", rA.body?.chess?.rating === 1180 && rA.body.chess.losses === 1 && rC.body?.chess?.rating === 1220 && rC.body.chess.wins === 1 && rC.body.chess.place === 1, j([rA.body, rC.body]));
+  const friendly = await call("POST", `/api/helloo/chats/${chatId}/messages`, { token: tokens.A, body: { clientId: "rc-2", kind: "game", game: { type: "chess" } } });
+  const fg = await foolsMate({ id: friendly.body.message.id, game: friendly.body.message.game });
+  await sleep(300);
+  const rC2 = await call("GET", "/api/helloo/compete/chess", { token: tokens.C });
+  check("a friendly game moves no rating", fg.game.status === "over" && rC2.body.chess.rating === 1220 && rC2.body.chess.games === 1, j(rC2.body));
+  const board = await call("GET", "/api/helloo/compete/chess/board?ring=friends", { token: tokens.A });
+  check("A's friends board: C first, A second", board.status === 200 && board.body.people[0].accountId === userIds.C && board.body.people[1].me === true && board.body.place === 2, j(board.body));
+  const everyone = await call("GET", "/api/helloo/compete/chess/board?ring=everyone", { token: tokens.B });
+  check("everyone's board leaves out B, who has never played", everyone.body?.people?.length === 2 && everyone.body.place === 0, j(everyone.body));
+
+  if (groupId) {
+    await call("POST", `/api/helloo/groups/${groupId}/people`, { token: tokens.A, body: { people: [userIds.B] } });
+    await call("POST", `/api/helloo/groups/${groupId}/join`, { token: tokens.B });
+    const conv = await HellooConversation.findById(groupId).lean();
+    check("B is in the group now", conv.members.map(String).includes(userIds.B), j(conv.members));
+    const notInGroup = await call("POST", `/api/helloo/chats/${chatId}/messages`, { token: tokens.A, body: { clientId: "cup-0", kind: "game", game: { type: "cup" } } });
+    check("a cup only goes to a group", notInGroup.status === 400 && notInGroup.body?.code === "cup_in_group", j(notInGroup.body));
+    const made = await call("POST", `/api/helloo/chats/${groupId}/messages`, { token: tokens.A, body: { clientId: "cup-1", kind: "game", game: { type: "cup", name: "Friday cup", rounds: 3 } } });
+    const cup = { id: made.body?.message?.id, game: made.body?.message?.game };
+    check("A starts a cup and is in it", made.status === 201 && cup.game.status === "waiting" && cup.game.table.length === 1 && cup.game.host === userIds.A, j(made.body));
+    const early = await act(cup, "A", { action: "start" });
+    check("two players are too few (409 cup_small)", early.status === 409 && early.body?.code === "cup_small", j(early.body));
+    await act(cup, "B", { action: "join" });
+    await act(cup, "C", { action: "join" });
+    const notHost = await act(cup, "C", { action: "start" });
+    check("only the host starts it (403)", notHost.status === 403, j(notHost.body));
+    const go2 = await act(cup, "A", { action: "start" });
+    check("it starts: 3 rounds, round 1 has a game and a bye", go2.status === 200 && cup.game.status === "playing" && cup.game.round === 1 && cup.game.pairs[0].length === 2 && cup.game.pairs[0].some((p) => p.r === "bye"), j(cup.game));
+    check("C, the best rated, is seeded first", cup.game.table.find((t) => t.id === userIds.C).seed === 1220, j(cup.game.table));
+    for (let r = 1; r <= 3; r++) {
+      const pair = cup.game.pairs[r - 1].find((p) => p.m);
+      const gmsg = await until(() => HellooMessage.findById(pair.m).lean(), `round ${r}'s game`);
+      check(`round ${r}: the game is a rated chess card in the group`, gmsg && String(gmsg.conversationId) === String(groupId) && gmsg.game.rated === true && gmsg.game.cupRound === r && String(gmsg.game.x) === pair.w, j(gmsg?.game));
+      const gm = { id: pair.m, game: { version: gmsg.game.version, x: String(gmsg.game.x), o: String(gmsg.game.o) } };
+      await foolsMate(gm);
+      const next = await until(async () => { const m = await HellooMessage.findById(cup.id).lean(); return (r < 3 ? m.game.round === r + 1 : m.game.status === "over") ? m : null; }, `the cup to move past round ${r}`);
+      if (next) cup.game = (await call("GET", `/api/helloo/chats/${groupId}/messages`, { token: tokens.A })).body.messages.find((m) => m.id === cup.id).game;
+    }
+    check("after 3 rounds the cup is over with a champion", cup.game.status === "over" && cup.game.winner && cup.game.standings.length === 3, j(cup.game));
+    const byes = cup.game.pairs.map((r) => r.find((p) => p.r === "bye").w);
+    check("everyone sat out once", new Set(byes).size === 3, j(byes));
+    const champ = keyOf(cup.game.winner);
+    const tro = await until(async () => { const r = await call("GET", "/api/helloo/compete/chess", { token: tokens[champ] }); return r.body?.chess?.trophies?.length ? r : null; }, "the trophy");
+    check("the champion has a gold trophy", tro && tro.body.chess.trophies[0].place === 1 && tro.body.chess.trophies[0].name === "Friday cup", j(tro?.body));
+    const gb = await call("GET", `/api/helloo/compete/chess/board?ring=group&group=${groupId}`, { token: tokens.B });
+    check("the group's board has all three", gb.status === 200 && gb.body.people.length === 3, j(gb.body));
+    const outsiderBoard = await call("GET", `/api/helloo/compete/chess/board?ring=group&group=${chatId}`, { token: tokens.B });
+    check("not a group of yours: 404", outsiderBoard.status === 404, j(outsiderBoard.body));
+  }
 
   console.log("\n6. blocks stop a game");
   const g3 = await call("POST", `/api/helloo/chats/${chatId}/messages`, { token: tokens.C, body: { clientId: "g-3", kind: "game", game: { type: "ttt" } } });

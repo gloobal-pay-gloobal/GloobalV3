@@ -19,13 +19,15 @@
 //             lib/hellooGamesMore.js. Bingo cards, Battleship fleets and the
 //             word being drawn are secret: they live in game.hidden, which
 //             gameOut never sends; gameMine gives each player only their own.
+//   - 'cup'   a chess tournament in a group (lib/hellooCompete.js). Its
+//             moves go through the cup route, not gameAct.
 //
 // Just for fun: no money, no stakes, no prizes (India's Promotion and
 // Regulation of Online Gaming Act 2025 bans online money games). Nothing
 // here may ever touch a balance.
 const crypto = require('crypto');
 
-const GAME_TYPES = ['ttt', 'c4', 'ludo', 'fruit', 'word', 'sudoku', 'emoji', 'snakes', 'dots', 'chess', 'bingo', 'battle', 'draw'];
+const GAME_TYPES = ['ttt', 'c4', 'ludo', 'fruit', 'word', 'sudoku', 'emoji', 'snakes', 'dots', 'chess', 'bingo', 'battle', 'draw', 'cup'];
 const MORE_TYPES = ['snakes', 'dots', 'chess', 'bingo', 'battle', 'draw'];
 const TTT_EMPTY = '.........';
 const TTT_LINES = [[0, 1, 2], [3, 4, 5], [6, 7, 8], [0, 3, 6], [1, 4, 7], [2, 5, 8], [0, 4, 8], [2, 4, 6]];
@@ -59,6 +61,7 @@ function checkVersion(game, version) {
   if (Number(version) !== Number(game.version)) throw new GameError('game_moved', 'The board changed just now. Look again.', 409);
 }
 const More = require('./hellooGamesMore').createMore({ GameError, bump, checkVersion });
+const Compete = require('./hellooCompete');
 
 // ── Tic-tac-toe ──────────────────────────────────────────────────────────
 function tttOutcome(board) {
@@ -205,9 +208,13 @@ function gameFromBody(body, { fromId, toId, inGroup, word = null, daily = null }
   const g = (body && body.game) || {};
   const type = String(g.type || '');
   if (!GAME_TYPES.includes(type)) throw new GameError('bad_game', 'That game is not here.');
+  if (type === 'cup') {
+    if (!inGroup) throw new GameError('cup_in_group', 'A chess cup is played in a group.');
+    return Compete.newCup(fromId, { name: g.name, rounds: g.rounds, play: g.play !== false });
+  }
   if (['ttt', 'c4', 'chess', 'battle'].includes(type)) {
     if (inGroup || !toId) throw new GameError('game_for_two', `${GAME_NAMES[type]} is for two: play it in a chat with one person.`);
-    if (type === 'chess') return More.newChess(fromId, toId);
+    if (type === 'chess') return Object.assign(More.newChess(fromId, toId), g.rated === true ? { rated: true } : {});
     if (type === 'battle') return More.newBattle(fromId, toId);
     return type === 'ttt' ? newTtt(fromId, toId) : newC4(fromId, toId);
   }
@@ -242,6 +249,7 @@ function gameAct(game, by, body, sameId, opts = {}) {
   if (game.type === 'bingo') return More.bingoAct(game, by, b, sameId, opts);
   if (game.type === 'battle') return More.battleAct(game, by, b, sameId, opts);
   if (game.type === 'draw') return More.drawAct(game, by, b, sameId, opts);
+  if (game.type === 'cup') throw new GameError('cup_route', 'Use the cup to do that.');
   throw new GameError('not_ttt', 'That card takes no moves.');
 }
 
@@ -251,8 +259,16 @@ function gameOut(game) {
   if (game.type === 'fruit') return { type: 'fruit', score: Number(game.score) || 0 };
   if (game.type === 'word') return { type: 'word', day: game.day || '', tries: Number(game.tries) || 0, rows: Array.isArray(game.rows) ? game.rows.slice(0, 6) : [] };
   if (game.type === 'sudoku') return { type: 'sudoku', day: game.day || '', level: game.level || '', won: Boolean(game.won), seconds: Number(game.seconds) || 0, tries: Number(game.tries) || 0, hints: Number(game.hints) || 0 };
+  if (game.type === 'cup') return Compete.cupOut(game);
   if (game.type === 'emoji') return { type: 'emoji', day: game.day || '', won: Boolean(game.won), tries: Number(game.tries) || 0, rows: Array.isArray(game.rows) ? game.rows.slice(0, 1) : [], seconds: Number(game.seconds) || 0 };
   const base = { type: game.type, status: game.status || 'playing', winner: game.winner || '', moves: Number(game.moves) || 0, version: Number(game.version) || 0 };
+  if (game.type === 'chess') {
+    // Rated or friendly; how much each side's rating moved; the cup game.
+    const extra = { rated: Boolean(game.rated) };
+    if (game.delta) extra.delta = { x: Number(game.delta.x) || 0, o: Number(game.delta.o) || 0 };
+    if (game.cup) Object.assign(extra, { cup: String(game.cup), cupRound: Number(game.cupRound) || 0, cupBoard: Number(game.cupBoard) || 0 });
+    return Object.assign(base, More.moreOut(game), extra);
+  }
   if (MORE_TYPES.includes(game.type)) return Object.assign(base, More.moreOut(game));
   if (game.type === 'ludo') {
     return Object.assign(base, {
@@ -276,6 +292,7 @@ function gamePreview(game) {
   if (game.type === 'word') return game.tries ? `Word of the day · got it in ${game.tries}` : 'Word of the day · not today';
   if (game.type === 'sudoku') return game.won ? `Sudoku · solved in ${Math.floor((Number(game.seconds) || 0) / 60)}:${String((Number(game.seconds) || 0) % 60).padStart(2, '0')}` : 'Sudoku · not today';
   if (game.type === 'emoji') return `Emoji movie · ${Number(game.tries) || 0}/5`;
+  if (game.type === 'cup') return Compete.cupPreview(game);
   const name = GAME_NAMES[game.type] || 'Game';
   if (game.status === 'waiting') return `${name} · join in`;
   if (game.status === 'over') return game.winner === 'draw' ? `${name} · a draw` : `${name} · game over`;
@@ -285,5 +302,5 @@ function gamePreview(game) {
 module.exports = {
   GAME_TYPES, TTT_EMPTY, C4_EMPTY, C4_COLS, C4_ROWS, FRUIT_MAX, LUDO_COLORS, LUDO_SAFE, LUDO_HOME, GameError,
   tttOutcome, newTtt, newC4, newLudo, gameFromBody, tttMove, c4Move, ludoAct, ludoMovable, gameAct, gameOut, gamePreview, gameMine,
-  MORE_TYPES, More,
+  MORE_TYPES, More, Compete,
 };

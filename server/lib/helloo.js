@@ -91,6 +91,8 @@ const hellooWordLib = require('./hellooWord');
 const HellooWordDay = require('../models/HellooWordDay');
 const hellooDailyLib = require('./hellooDaily');
 const HellooDailyPlay = require('../models/HellooDailyPlay');
+const HellooRating = require('../models/HellooRating');
+const Compete = require('./hellooCompete');
 const hellooGroups = require('./hellooGroups');
 const hellooCallRules = require('./hellooCallRules');
 
@@ -2754,6 +2756,8 @@ function createHelloo(deps) {
           const blocks = await blockState(me, other);
           if (blocks.iBlocked || blocks.theyBlocked) return res.status(403).json({ success: false, code: 'blocked', message: 'This game cannot go on.' });
         }
+        // A chess cup: join, leave, start, close a round (lib/hellooCompete.js).
+        if (message.game && message.game.type === 'cup') return await cupMove(req, res, message, conversation);
         let current = message;
         let done = null;
         for (let attempt = 0; attempt < 4 && !done; attempt++) {
@@ -2780,7 +2784,12 @@ function createHelloo(deps) {
         }
         const out = messageOut(done);
         for (const member of conversation.members) emit(member, { type: 'update', message: out });
-        return res.json({ success: true, message: out, mine: hellooGames.gameMine(done.game, me, sameId) });
+        res.json({ success: true, message: out, mine: hellooGames.gameMine(done.game, me, sameId) });
+        // A chess game that just ended: count its ratings, and move its cup on.
+        if (done.game.type === 'chess' && done.game.status === 'over') {
+          afterChess(conversation, done).catch((e) => console.error('Helloo chess result error:', e));
+        }
+        return undefined;
       } catch (error) {
         console.error('Helloo game move error:', error);
         return res.status(500).json({ success: false, message: 'Could not make that move right now.' });
@@ -2802,6 +2811,201 @@ function createHelloo(deps) {
       } catch (error) {
         console.error('Helloo game mine error:', error);
         return res.status(500).json({ success: false, message: 'Could not load your game right now.' });
+      }
+    });
+
+    // ── Competitions (lib/hellooCompete.js) ──────────────────────────────
+    // Ratings for rated chess games, and chess cups (Swiss tournaments) in
+    // groups. For pride only: no fee, no stakes, no prize money.
+    const newMessageId = () => new mongoose.Types.ObjectId();
+    async function ensureRating(userId) {
+      try {
+        await HellooRating.updateOne({ userId, game: 'chess' }, { $setOnInsert: { rating: Compete.START_RATING, peak: Compete.START_RATING } }, { upsert: true });
+      } catch (e) {
+        if (e?.code !== 11000) throw e;
+      }
+    }
+    async function ratingsOf(ids) {
+      const list = ids.map(oid).filter(Boolean);
+      const rows = list.length ? await HellooRating.find({ userId: { $in: list }, game: 'chess' }).lean() : [];
+      return new Map(rows.map((r) => [String(r.userId), r]));
+    }
+    function emitTo(conversation, message, type = 'update') {
+      const out = messageOut(message);
+      for (const m of conversation.members || []) emit(m, { type, message: out });
+      return out;
+    }
+    // A finished rated game is counted exactly once: whoever sets ratedAt
+    // first counts it.
+    async function rateChess(message) {
+      const g = message.game || {};
+      if (g.type !== 'chess' || g.status !== 'over' || !g.rated || g.ratedAt || g.reason === 'closed' || !g.x || !g.o) return null;
+      const claimed = await HellooMessage.findOneAndUpdate({ _id: message._id, 'game.status': 'over', 'game.ratedAt': null }, { $set: { 'game.ratedAt': new Date() } }, { new: true }).lean();
+      if (!claimed) return null;
+      const result = Compete.chessResult(g);
+      const score = result === '1-0' ? 1 : result === '0-1' ? 0 : 0.5;
+      const rs = await ratingsOf([g.x, g.o]);
+      const W = rs.get(String(g.x)) || { rating: Compete.START_RATING, games: 0 };
+      const B = rs.get(String(g.o)) || { rating: Compete.START_RATING, games: 0 };
+      const delta = Compete.eloDeltas(W, B, score);
+      const sides = [[g.x, delta.x, score], [g.o, delta.o, 1 - score]];
+      for (const [userId, d, sc] of sides) {
+        await ensureRating(userId);
+        const after = await HellooRating.findOneAndUpdate(
+          { userId, game: 'chess' },
+          { $inc: { rating: d, games: 1, wins: sc === 1 ? 1 : 0, losses: sc === 0 ? 1 : 0, draws: sc === 0.5 ? 1 : 0 } },
+          { new: true }
+        ).lean();
+        await HellooRating.updateOne({ _id: after._id }, { $max: { peak: after.rating }, $push: { recent: { $each: [after.rating], $slice: -20 } } });
+      }
+      return HellooMessage.findOneAndUpdate({ _id: message._id }, { $set: { 'game.delta': delta } }, { new: true }).lean();
+    }
+    // Save a change to a cup, trying again if someone else changed it first.
+    async function saveCup(cupId, change) {
+      for (let attempt = 0; attempt < 6; attempt++) {
+        const cur = await HellooMessage.findById(cupId).lean();
+        if (!cur || cur.kind !== 'game' || !cur.game || cur.game.type !== 'cup') return null;
+        const r = change(cur.game);
+        if (!r) return null;
+        const done = await HellooMessage.findOneAndUpdate({ _id: cupId, 'game.version': cur.game.version }, { $set: { game: r.game } }, { new: true }).lean();
+        if (done) return { done, r };
+      }
+      return null;
+    }
+    // Each round's games, posted into the group by the cup's host.
+    async function postCupGames(conversation, cup, create) {
+      const made = [];
+      for (const c of create) {
+        const game = Object.assign(hellooGames.More.newChess(oid(c.w), oid(c.b)), { rated: true, cup: cup._id, cupRound: c.round, cupBoard: c.board });
+        try {
+          made.push((await HellooMessage.create({ _id: oid(c.id), conversationId: conversation._id, from: cup.game.host, kind: 'game', clientId: `cup-${cup._id}-${c.round}-${c.board}`, game })).toObject());
+        } catch (e) {
+          if (e?.code !== 11000) throw e;
+        }
+      }
+      if (!made.length) return;
+      const lastOne = made[made.length - 1];
+      await HellooConversation.updateOne({ _id: conversation._id }, { $set: { lastMessageAt: lastOne.createdAt, last: { from: cup.game.host, kind: 'game', preview: previewOf(lastOne), paidAmount: 0, paidCurrency: '' } } });
+      for (const m of made) emitTo(conversation, m, 'message');
+    }
+    async function cupSaved(conversation, cup, r) {
+      emitTo(conversation, cup);
+      if (r.closed && r.closed.length) {
+        const ids = r.closed.map(oid).filter(Boolean);
+        await HellooMessage.updateMany({ _id: { $in: ids }, 'game.status': 'playing' }, { $set: { 'game.status': 'over', 'game.winner': 'draw', 'game.reason': 'closed' }, $inc: { 'game.version': 1 } });
+        for (const m of await HellooMessage.find({ _id: { $in: ids } }).lean()) emitTo(conversation, m);
+      }
+      if (r.create && r.create.length) await postCupGames(conversation, cup, r.create);
+      if (cup.game.status === 'over' && cup.game.winner) {
+        const podium = Compete.standings(cup.game).slice(0, 3);
+        for (const p of podium) {
+          const userId = oid(p.id);
+          if (!userId) continue;
+          await ensureRating(userId);
+          await HellooRating.updateOne(
+            { userId, game: 'chess', 'trophies.cup': { $ne: String(cup._id) } },
+            { $push: { trophies: { name: cup.game.name, place: p.place, points: p.points, players: (cup.game.table || []).length, at: new Date(), cup: String(cup._id) } } }
+          );
+        }
+      }
+    }
+    async function afterChess(conversation, message) {
+      const rated = await rateChess(message);
+      if (rated) emitTo(conversation, rated);
+      if (message.game.cup) {
+        const result = Compete.chessResult(message.game);
+        const saved = await saveCup(message.game.cup, (cg) => Compete.cupResult(cg, message._id, result, newMessageId));
+        if (saved) await cupSaved(conversation, saved.done, saved.r);
+      }
+    }
+    async function cupMove(req, res, message, conversation) {
+      const me = req.authUser._id;
+      let failure = null;
+      // Seeds: everyone's rating as the cup starts.
+      const seeds = {};
+      if ((req.body || {}).action === 'start') {
+        const table = message.game.table || [];
+        const rs = await ratingsOf(table.map((p) => p.id));
+        for (const p of table) seeds[p.id] = rs.get(p.id) ? rs.get(p.id).rating : Compete.START_RATING;
+      }
+      const saved = await saveCup(message._id, (cg) => {
+        try {
+          return Compete.cupAct(cg, me, req.body || {}, sameId, { seeds, newId: newMessageId });
+        } catch (e) {
+          if (e instanceof Compete.CompeteError) { failure = e; return null; }
+          throw e;
+        }
+      });
+      if (failure) return res.status(failure.status).json({ success: false, code: failure.code, message: failure.message, game: hellooGames.gameOut((await HellooMessage.findById(message._id).lean()).game) });
+      if (!saved) return res.status(409).json({ success: false, code: 'game_moved', message: 'The cup changed just now. Look again.' });
+      const out = messageOut(saved.done);
+      res.json({ success: true, message: out });
+      await cupSaved(conversation, saved.done, saved.r);
+      return undefined;
+    }
+    function ratingOut(r) {
+      const x = r || {};
+      const games = Number(x.games) || 0;
+      return {
+        rating: Number(x.rating) || Compete.START_RATING, games, wins: Number(x.wins) || 0, losses: Number(x.losses) || 0, draws: Number(x.draws) || 0,
+        peak: Number(x.peak) || Compete.START_RATING, recent: Array.isArray(x.recent) ? x.recent.slice(-20) : [],
+        // Fewer than 5 rated games: the rating is still finding its level.
+        settling: games < 5,
+        trophies: (Array.isArray(x.trophies) ? x.trophies : []).slice(-30).reverse().map((t) => ({ name: String(t.name || ''), place: Number(t.place) || 0, points: Number(t.points) || 0, players: Number(t.players) || 0, at: t.at ? new Date(t.at).toISOString() : '' })),
+      };
+    }
+    // Your own chess rating, record and trophies, and where you stand.
+    app.get('/api/helloo/compete/chess', hellooRead, requireAuth, async (req, res) => {
+      try {
+        const me = req.authUser._id;
+        const r = await HellooRating.findOne({ userId: me, game: 'chess' }).lean();
+        const out = ratingOut(r);
+        const players = await HellooRating.countDocuments({ game: 'chess', games: { $gt: 0 } });
+        const place = r && r.games ? (await HellooRating.countDocuments({ game: 'chess', games: { $gt: 0 }, rating: { $gt: out.rating } })) + 1 : 0;
+        return res.json({ success: true, chess: Object.assign(out, { place, players }) });
+      } catch (error) {
+        console.error('Helloo compete error:', error);
+        return res.status(500).json({ success: false, message: 'Could not load your rating right now.' });
+      }
+    });
+    // Leaderboards in rings: the people you chat with, a group, everyone.
+    app.get('/api/helloo/compete/chess/board', hellooRead, requireAuth, async (req, res) => {
+      try {
+        const me = req.authUser._id;
+        const ring = ['friends', 'group', 'everyone'].includes(req.query.ring) ? req.query.ring : 'friends';
+        let rows;
+        if (ring === 'everyone') {
+          rows = await HellooRating.find({ game: 'chess', games: { $gt: 0 } }).sort({ rating: -1, games: -1 }).limit(50).lean();
+        } else {
+          let ids;
+          if (ring === 'group') {
+            const gid = oid(req.query.group);
+            const conv = gid ? await HellooConversation.findById(gid).select('members group').lean() : null;
+            if (!conv || !conv.group || !conv.members.some((m) => sameId(m, me))) return res.status(404).json({ success: false, message: 'That group is not here.' });
+            ids = conv.members;
+          } else {
+            const convs = await HellooConversation.find({ members: me, group: null }).select('members').limit(2000).lean();
+            ids = [me].concat(convs.flatMap((c) => c.members));
+          }
+          const unique = [...new Set(ids.map(String))].map(oid).filter(Boolean);
+          rows = await HellooRating.find({ game: 'chess', userId: { $in: unique }, games: { $gt: 0 } }).sort({ rating: -1, games: -1 }).limit(200).lean();
+        }
+        const mineRow = await HellooRating.findOne({ userId: me, game: 'chess' }).lean();
+        // In your own rings you are always on the board.
+        if (ring !== 'everyone' && !rows.some((r) => sameId(r.userId, me))) rows = rows.concat([mineRow || { userId: me, rating: Compete.START_RATING, games: 0 }]);
+        rows.sort((a, b) => (Number(b.rating) || 0) - (Number(a.rating) || 0) || (Number(b.games) || 0) - (Number(a.games) || 0));
+        const cards = await cardsFor(rows.map((r) => r.userId));
+        const people = rows.map((r, i) => {
+          const c = (cards.raw || cards).get(String(r.userId));
+          const face = c ? faced(c, 'self') : { name: '' };
+          return Object.assign({}, face, { accountId: String(r.userId), place: i + 1, rating: Number(r.rating) || Compete.START_RATING, games: Number(r.games) || 0, wins: Number(r.wins) || 0, trophies: (r.trophies || []).filter((t) => Number(t.place) === 1).length, me: sameId(r.userId, me) });
+        });
+        let place = people.find((p) => p.me)?.place || 0;
+        if (ring === 'everyone' && mineRow && mineRow.games && !place) place = (await HellooRating.countDocuments({ game: 'chess', games: { $gt: 0 }, rating: { $gt: mineRow.rating } })) + 1;
+        return res.json({ success: true, ring, people, place });
+      } catch (error) {
+        console.error('Helloo board error:', error);
+        return res.status(500).json({ success: false, message: 'Could not load the board right now.' });
       }
     });
 

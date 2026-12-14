@@ -55,6 +55,7 @@ const HellooSavedContact = require('../models/HellooSavedContact');
 const HellooBlock = require('../models/HellooBlock');
 const SocialLink = require('../models/SocialLink');
 const SocialComment = require('../models/SocialComment');
+const SocialCheer = require('../models/SocialCheer');
 const CreatorItem = require('../models/CreatorItem');
 
 const MEDIA_PATH = /^\/api\/social\/media\/?$/i;
@@ -243,6 +244,14 @@ function createSocial({ User, rateLimit, windowMs, publicBase = '', people = nul
     // the shop's list and not marked sold out.
     const tagIds = posts.flatMap((p) => (p.tags || []).map((t) => t.itemId)).filter(Boolean);
     const onSale = new Set(tagIds.length ? (await CreatorItem.find({ _id: { $in: tagIds }, soldOut: { $ne: true } }).select('_id').lean()).map((x) => String(x._id)) : []);
+    // A shop's question shows its most recent answer under it.
+    const askIds = posts.filter((p) => p.format === 'ask' && p.commentCount).map((p) => p._id);
+    const firstAnswers = new Map();
+    if (askIds.length) {
+      const ans = await SocialComment.aggregate([{ $match: { post: { $in: askIds }, removedAt: null } }, { $sort: { createdAt: -1 } }, { $group: { _id: '$post', c: { $first: '$$ROOT' } } }]);
+      const who = await cards(ans.map((x) => x.c.author));
+      for (const x of ans) firstAnswers.set(String(x._id), { text: x.c.text, by: cardOf(who.get(String(x.c.author)), x.c.side) });
+    }
     return posts.map((p) => ({
       id: String(p._id),
       author: tied(cardOf(byId.get(String(p.author)), p.side), ties),
@@ -253,6 +262,7 @@ function createSocial({ User, rateLimit, windowMs, publicBase = '', people = nul
       mentions: mentioned(p),
       story: Boolean(p.story),
       format: p.format || ((p.media || [])[0] && p.media[0].kind === 'video' ? 'video' : 'post'),
+      answer: p.format === 'ask' ? (firstAnswers.get(String(p._id)) || null) : undefined,
       fullVideo: p.fullVideo && fullLive.has(String(p.fullVideo)) ? String(p.fullVideo) : null,
       // Its price (free, per second, or once) and how long it runs.
       pay: socialPayLib.payOut(p),
@@ -276,6 +286,129 @@ function createSocial({ User, rateLimit, windowMs, publicBase = '', people = nul
   // What feeds, Explore and search may show: live posts, never a status.
   const visible = (extra = {}) => Object.assign({ removedAt: null, hiddenAt: null, takenBackAt: null, story: { $ne: true } }, extra);
   const beforeOf = (req) => { const d = req.query.before ? new Date(String(req.query.before)) : null; return d && !Number.isNaN(d.getTime()) ? d : null; };
+
+  // ── THE SHOP SIDE IS SHOPS ONLY (14 Dec 2026, the founder) ──────────
+  // On a shop's Soocial no person's own posts or profile appear anywhere:
+  // For you, Explore, search, reels, hashtags. A shop post is one posted on
+  // a shop side, or by a shop account (a shop account is all shop). The
+  // other way, a shop's question to other shops ("ask") never shows on a
+  // person's side.
+  let shopAccountsCache = { at: 0, ids: [] };
+  async function shopAccountIds() {
+    if (Date.now() - shopAccountsCache.at < 5 * 60 * 1000) return shopAccountsCache.ids;
+    const ids = await User.find({ shopOwnerId: { $ne: null } }).distinct('_id');
+    shopAccountsCache = { at: Date.now(), ids };
+    return ids;
+  }
+  const onShopSide = (req) => Boolean(req && req.socialFace && req.socialFace.side === 'shop');
+  async function sideScope(req, q) {
+    if (!onShopSide(req)) return { $and: [q, { format: { $ne: 'ask' } }] };
+    return { $and: [q, { $or: [{ side: 'shop' }, { author: { $in: await shopAccountIds() } }] }] };
+  }
+
+  // How a shop is doing, from what is public or counted only in total:
+  // here since when, followers gained and posts made in the last 30 days.
+  // Never what it sold or to whom.
+  const DAY = 864e5;
+  async function shopGrowth(id, side = 'shop') {
+    const monthAgo = new Date(Date.now() - 30 * DAY);
+    const u = await User.findById(id).select('createdAt creatorProfile.category shopOwnerId').lean();
+    const postSide = u && u.shopOwnerId ? {} : { side: 'shop' };
+    const [followersMonth, postsMonth] = await Promise.all([
+      SocialLink.countDocuments({ kind: 'follow', to: id, toSide: side, createdAt: { $gte: monthAgo } }),
+      SocialPost.countDocuments(Object.assign({ author: id, removedAt: null, story: { $ne: true }, createdAt: { $gte: monthAgo } }, postSide)),
+    ]);
+    return { since: u && u.createdAt ? new Date(u.createdAt).getFullYear() : null, category: (u && u.creatorProfile && u.creatorProfile.category) || '', followersMonth, postsMonth };
+  }
+
+  // Hashtags shops are using more than usual: this week against the three
+  // weeks before (a week's worth), used by at least two different shops.
+  async function risingShopTags(req) {
+    const since = new Date(Date.now() - 28 * DAY);
+    const weekAgo = new Date(Date.now() - 7 * DAY);
+    const rows = await SocialPost.find(visible(await sideScope(req, { 'hashtags.0': { $exists: true }, createdAt: { $gte: since } }))).select('hashtags author createdAt').sort({ createdAt: -1 }).limit(1500).lean();
+    const t = new Map();
+    for (const p of rows) for (const tag of p.hashtags || []) {
+      const x = t.get(tag) || { week: 0, before: 0, who: new Set() };
+      if (new Date(p.createdAt) >= weekAgo) { x.week += 1; x.who.add(String(p.author)); } else x.before += 1;
+      t.set(tag, x);
+    }
+    return [...t.entries()].filter(([, x]) => x.week >= 2 && x.who.size >= 2).map(([tag, x]) => {
+      const usual = x.before / 3;
+      return { tag, posts: x.week, rise: usual > 0 ? Math.round((x.week / usual) * 10) / 10 : null };
+    }).sort((a, b) => ((b.rise || 4) * b.posts) - ((a.rise || 4) * a.posts)).slice(0, 8);
+  }
+
+  // The shop side's Explore extras: rising hashtags, the makers behind
+  // shops you do not follow yet (their own words, since when, how they are
+  // growing), and what happens behind their counters (reels and videos).
+  async function shopExploreFor(req) {
+    const monthAgo = new Date(Date.now() - 30 * DAY);
+    const follows = await SocialLink.find({ kind: 'follow', from: req.authUser._id, fromSide: req.socialFace.side }).select('to toSide').lean();
+    const followed = new Set([faceKey(req.authUser._id, req.socialFace.side), ...follows.map((f) => faceKey(f.to, f.toSide))]);
+    const recent = await SocialPost.find(visible(await sideScope(req, { createdAt: { $gte: monthAgo }, format: { $ne: 'ask' } }))).select('author side').sort({ createdAt: -1 }).limit(400).lean();
+    const ids = [];
+    for (const p of recent) { const k = faceKey(p.author, 'shop'); if (!followed.has(k) && !ids.includes(String(p.author))) ids.push(String(p.author)); if (ids.length >= 8) break; }
+    const byId = await cards(ids);
+    const ties = await tiesOf(req.socialFace, ids);
+    const makers = [];
+    for (const id of ids) {
+      const u = byId.get(id); const card = cardOf(u, 'shop');
+      if (!card) continue;
+      makers.push(Object.assign(tied(card, ties), { story: aboutOf(u, 'shop').bio, shopNow: await shopGrowth(id, 'shop') }));
+    }
+    const behind = await SocialPost.find(visible(await sideScope(req, { format: { $in: ['reel', 'video'] }, createdAt: { $gte: new Date(Date.now() - 60 * DAY) } }))).sort({ likeCount: -1, createdAt: -1 }).limit(6).lean();
+    return { talked: await risingShopTags(req), makers, behind: await postsOut(behind, req.socialFace) };
+  }
+
+  // Milestones of the shops a shop follows, from the last week: years on
+  // GLOOBAL ("turned 2") and followers passing 100, 500, 1K, 5K, 10K.
+  const FOLLOWER_MARKS = [100, 500, 1000, 5000, 10000, 50000, 100000];
+  async function milestonesFor(req, follows) {
+    const weekAgo = new Date(Date.now() - 7 * DAY);
+    const shops = follows.filter((f) => f.toSide === 'shop').slice(0, 30);
+    if (!shops.length) return [];
+    const users = new Map((await User.find({ _id: { $in: shops.map((f) => f.to) } }).select('createdAt').lean()).map((u) => [String(u._id), u]));
+    const found = [];
+    for (const f of shops) {
+      const u = users.get(String(f.to));
+      if (u && u.createdAt) {
+        const made = new Date(u.createdAt); const now = new Date();
+        const years = now.getFullYear() - made.getFullYear();
+        const day = new Date(now.getFullYear(), made.getMonth(), made.getDate());
+        if (years >= 1 && day <= now && day >= weekAgo) found.push({ to: f.to, key: `years:${years}`, kind: 'years', n: years });
+      }
+      const [now, then] = await Promise.all([
+        SocialLink.countDocuments({ kind: 'follow', to: f.to, toSide: 'shop' }),
+        SocialLink.countDocuments({ kind: 'follow', to: f.to, toSide: 'shop', createdAt: { $lt: weekAgo } }),
+      ]);
+      const mark = FOLLOWER_MARKS.filter((m) => then < m && now >= m).pop();
+      if (mark) found.push({ to: f.to, key: `followers:${mark}`, kind: 'followers', n: mark });
+    }
+    const shown = found.slice(0, 3);
+    if (!shown.length) return [];
+    const byId = await cards(shown.map((m) => m.to));
+    const out = [];
+    for (const m of shown) {
+      const cheers = await SocialCheer.find({ shop: m.to, shopSide: 'shop', key: m.key }).sort({ createdAt: -1 }).limit(200).select('from fromSide').lean();
+      const faces = await cards(cheers.slice(0, 3).map((c) => c.from));
+      out.push({ key: m.key, kind: m.kind, n: m.n, shop: cardOf(byId.get(String(m.to)), 'shop'), story: aboutOf(byId.get(String(m.to)), 'shop').bio, cheers: cheers.length, cheered: cheers.some((c) => sameId(c.from, req.authUser._id) && c.fromSide === req.socialFace.side), cheerFaces: cheers.slice(0, 3).map((c) => cardOf(faces.get(String(c.from)), c.fromSide)).filter(Boolean) });
+    }
+    return out;
+  }
+
+  // A shop's question to other shops: words only (10 to 300 letters), on
+  // the shop side, answered in its comments.
+  async function postAsk(req, res) {
+    if (req.socialSide !== 'shop' && !(req.authUser && req.authUser.shopOwnerId)) return res.status(403).json({ success: false, code: 'shops_only', message: 'Only a shop can ask other shops.' });
+    const text = String((req.body || {}).caption || '').replace(/[\u0000-\u0009\u000b-\u001f\u007f]/g, '').trim();
+    if ([...text].length < 10) return res.status(400).json({ success: false, code: 'ask_short', message: 'Ask in a few more words.' });
+    if ([...text].length > 300) return res.status(400).json({ success: false, code: 'ask_long', message: 'Keep the question to 300 letters.' });
+    const topic = TOPICS.includes(String((req.body || {}).topic || '')) ? String(req.body.topic) : '';
+    const post = await SocialPost.create({ author: req.authUser._id, side: 'shop', media: [], caption: text, hashtags: hashtagsOf(text), mentions: await mentionsIn((req.body || {}).mentions, text), format: 'ask', topic });
+    const [out] = await postsOut([post.toObject()], req.socialFace);
+    return res.json({ success: true, post: out });
+  }
 
   // Follows from before faces: put each end on the side it was then (a shop
   // account is a shop; a person is themselves), and drop the old one-per-
@@ -711,6 +844,8 @@ function createSocial({ User, rateLimit, windowMs, publicBase = '', people = nul
         const me = req.authUser;
         const body = req.body || {};
         const ids = (Array.isArray(body.media) ? body.media : []).slice(0, 10).map(oid).filter(Boolean);
+        // A shop's question to other shops: words only, on the shop side.
+        if (body.format === 'ask') return postAsk(req, res);
         if (!ids.length) return res.status(400).json({ success: false, code: 'no_media', message: 'Add a picture or a video.' });
         const media = await SocialMedia.find({ _id: { $in: ids }, owner: me._id, post: null }).select('_id kind').lean();
         if (media.length !== ids.length) return res.status(400).json({ success: false, code: 'bad_media', message: 'Some of those uploads are not yours or are already used.' });
@@ -794,16 +929,16 @@ function createSocial({ User, rateLimit, windowMs, publicBase = '', people = nul
         const follows = await SocialLink.find({ kind: 'follow', from: me._id, fromSide: req.socialFace.side }).select('to toSide').lean();
         const circleOr = postsOfFaces([req.socialFace, ...follows.map((f) => ({ id: f.to, side: f.toSide }))]);
         const when = before ? { createdAt: { $lt: before } } : {};
-        const own = await SocialPost.find(visible(Object.assign({ $or: circleOr }, when))).sort({ createdAt: -1 }).limit(PAGE).lean();
+        const own = await SocialPost.find(visible(await sideScope(req, Object.assign({ $or: circleOr }, when)))).sort({ createdAt: -1 }).limit(PAGE).lean();
         let more = [];
         if (own.length < PAGE && !req.query.circleOnly) {
-          more = await SocialPost.find(visible(Object.assign({ $nor: circleOr }, req.query.moreBefore ? { createdAt: { $lt: new Date(String(req.query.moreBefore)) } } : {}))).sort({ createdAt: -1 }).limit(PAGE - own.length).lean();
+          more = await SocialPost.find(visible(await sideScope(req, Object.assign({ $nor: circleOr }, req.query.moreBefore ? { createdAt: { $lt: new Date(String(req.query.moreBefore)) } } : {})))).sort({ createdAt: -1 }).limit(PAGE - own.length).lean();
         }
         // What the people you follow shared again: in among their own posts,
         // marked with who shared it.
         const followFaces = follows.map((f) => ({ from: f.to, fromSide: f.toSide }));
         const repostLinks = followFaces.length ? await SocialLink.find(Object.assign({ kind: 'repost', $or: followFaces }, when)).sort({ createdAt: -1 }).limit(PAGE).lean() : [];
-        const repostPosts = repostLinks.length ? await SocialPost.find(visible({ _id: { $in: repostLinks.map((l) => l.to) } })).lean() : [];
+        const repostPosts = repostLinks.length ? await SocialPost.find(visible(await sideScope(req, { _id: { $in: repostLinks.map((l) => l.to) } }))).lean() : [];
         const repostOut = await postsOut(repostPosts, req.socialFace);
         const sharerCards = await cards(repostLinks.map((l) => l.from));
         const shown = new Set(own.map((p) => String(p._id)));
@@ -817,22 +952,25 @@ function createSocial({ User, rateLimit, windowMs, publicBase = '', people = nul
         const mine = await postsOut(own, req.socialFace);
         const merged = [...mine, ...shared].sort((a, b) => new Date(b.repostedAt || b.at) - new Date(a.repostedAt || a.at));
         const posts = [...merged, ...(await postsOut(more, req.socialFace)).map((p) => Object.assign(p, { suggested: true }))];
-        return res.json({ success: true, posts, before: own.length ? own[own.length - 1].createdAt : null, moreBefore: more.length ? more[more.length - 1].createdAt : null, end: own.length < PAGE && more.length < PAGE - own.length });
+        // The shop side's first page also carries the milestones of the
+        // shops it follows ("turned 2", "1,000 followers").
+        const extra = onShopSide(req) && !before ? { milestones: await milestonesFor(req, follows) } : {};
+        return res.json(Object.assign({ success: true, posts, before: own.length ? own[own.length - 1].createdAt : null, moreBefore: more.length ? more[more.length - 1].createdAt : null, end: own.length < PAGE && more.length < PAGE - own.length }, extra));
       } catch (error) { return fail(res, 'feed', error); }
     });
 
     // ── HASHTAGS ──────────────────────────────────────────────────────
     // The hashtags most used lately (the last 600 posts), optionally those
     // starting with what is typed: to pick from when posting, and to find by.
-    async function popularTags(prefix, limit) {
-      const rows = await SocialPost.find(visible({ 'hashtags.0': { $exists: true } })).select('hashtags').sort({ createdAt: -1 }).limit(600).lean();
+    async function popularTags(prefix, limit, req) {
+      const rows = await SocialPost.find(visible(req ? await sideScope(req, { 'hashtags.0': { $exists: true } }) : { 'hashtags.0': { $exists: true } })).select('hashtags').sort({ createdAt: -1 }).limit(600).lean();
       const n = new Map();
       for (const p of rows) for (const t of p.hashtags || []) if (!prefix || t.startsWith(prefix)) n.set(t, (n.get(t) || 0) + 1);
       return [...n.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, limit).map(([tag, posts]) => ({ tag, posts }));
     }
     app.get('/api/social/hashtags', socialRead, requireAuth, async (req, res) => {
       try {
-        return res.json({ success: true, tags: await popularTags(cleanTag(req.query.q), 20) });
+        return res.json({ success: true, tags: await popularTags(cleanTag(req.query.q), 20, req) });
       } catch (error) { return fail(res, 'hashtags', error); }
     });
 
@@ -865,8 +1003,13 @@ function createSocial({ User, rateLimit, windowMs, publicBase = '', people = nul
         const topics = String(req.query.topics || '').split(',').filter((t) => TOPICS.includes(t));
         const tag = cleanTag(req.query.tag);
         const narrow = Object.assign(topic ? { topic } : topics.length ? { topic: { $in: topics } } : {}, tag ? { hashtags: tag } : {});
-        const grid = await SocialPost.find(visible(Object.assign({}, narrow, before ? { createdAt: { $lt: before } } : {}))).sort({ createdAt: -1 }).limit(30).lean();
-        if (before || req.query.plain) return res.json({ success: true, grid: await postsOut(grid, req.socialFace), before: grid.length ? grid[grid.length - 1].createdAt : null, tags: before ? undefined : await popularTags('', 14) });
+        const grid = await SocialPost.find(visible(await sideScope(req, Object.assign({ format: { $ne: 'ask' } }, narrow, before ? { createdAt: { $lt: before } } : {})))).sort({ createdAt: -1 }).limit(30).lean();
+        if (before || req.query.plain) {
+          // The shop side's Explore, first page: what shops talk about, the
+          // makers behind shops, and what happens behind their counters.
+          const shopExtra = onShopSide(req) && !before ? await shopExploreFor(req) : {};
+          return res.json(Object.assign({ success: true, grid: await postsOut(grid, req.socialFace), before: grid.length ? grid[grid.length - 1].createdAt : null, tags: before ? undefined : await popularTags('', 14, req) }, shopExtra));
+        }
         const weekAgo = new Date(Date.now() - 7 * 864e5);
         const trending = await SocialPost.find(visible(Object.assign({ createdAt: { $gte: weekAgo } }, topic ? { topic } : {}))).sort({ likeCount: -1, commentCount: -1, createdAt: -1 }).limit(6).lean();
         const learn = await SocialPost.find(visible({ $or: [{ topic: 'learn' }, { 'media.kind': 'video' }] })).sort({ createdAt: -1 }).limit(8).lean();
@@ -908,7 +1051,9 @@ function createSocial({ User, rateLimit, windowMs, publicBase = '', people = nul
         const persons = await User.find({ fullName: re, shopOwnerId: null, $or: [{ 'socialOn.self': true }, { _id: { $in: posters.slice(0, 2000) } }] }).select(CARD).limit(12).lean();
         // "#chai" finds by the hashtag itself; plain words look in captions.
         const asTag = q[0] === '#' ? cleanTag(q) : '';
-        const posts = await SocialPost.find(visible(asTag ? { hashtags: asTag } : { caption: re })).sort({ likeCount: -1, createdAt: -1 }).limit(18).lean();
+        const posts = await SocialPost.find(visible(await sideScope(req, asTag ? { hashtags: asTag } : { caption: re }))).sort({ likeCount: -1, createdAt: -1 }).limit(18).lean();
+        // The shop side finds shops only.
+        if (onShopSide(req)) persons.length = 0;
         const shopsOn = []; for (const u of shops) if (await isOn(u, 'shop')) shopsOn.push(u);
         const personsOn = persons.filter((u) => !(u.socialOn && u.socialOn.self === false));
         shops.length = 0; shops.push(...shopsOn); persons.length = 0; persons.push(...personsOn);
@@ -955,8 +1100,27 @@ function createSocial({ User, rateLimit, windowMs, publicBase = '', people = nul
         // A shop counts the different people who came to it.
         let visitors;
         if (side === 'shop') { if (!own) await recordShopVisit(u, me._id); visitors = await shopVisitors(u._id); }
-        return res.json({ success: true, profile: Object.assign(cardOf((await cards([u._id])).get(String(u._id)), side), { posts: postCount, followers, following, isFollowing: Boolean(isFollowing), followsMe, isMe: own, on }, visitors === undefined ? {} : { visitors }, aboutOf(u, side)), grid: await postsOut(posts, req.socialFace), before: posts.length ? posts[posts.length - 1].createdAt : null });
+        // A shop's page says how long it has been here and how it is growing.
+        const shopNow = side === 'shop' ? await shopGrowth(u._id, side) : null;
+        return res.json({ success: true, profile: Object.assign(cardOf((await cards([u._id])).get(String(u._id)), side), { posts: postCount, followers, following, isFollowing: Boolean(isFollowing), followsMe, isMe: own, on }, visitors === undefined ? {} : { visitors }, shopNow ? { shopNow } : {}, aboutOf(u, side)), grid: await postsOut(posts, req.socialFace), before: posts.length ? posts[posts.length - 1].createdAt : null });
       } catch (error) { return fail(res, 'profile', error); }
+    });
+
+    // ── CHEER A SHOP'S MILESTONE ──────────────────────────────────────
+    // POST /api/social/cheer { to: gloobalId, key: "years:2" | "followers:1000", on }
+    app.post('/api/social/cheer', socialWrite, requireAuth, async (req, res) => {
+      try {
+        const b = req.body || {};
+        const key = String(b.key || '');
+        if (!/^(years:\d{1,3}|followers:\d{1,7})$/.test(key)) return res.status(400).json({ success: false, code: 'bad_key', message: 'That is not a milestone.' });
+        const shop = await User.findOne({ symbolId: String(b.to || '') }).select('_id').lean();
+        if (!shop) return res.status(404).json({ success: false, message: 'No shop with that GLOOBAL ID.' });
+        if (sameId(shop._id, req.authUser._id)) return res.status(400).json({ success: false, code: 'own', message: 'That is your own milestone.' });
+        const mine = { shop: shop._id, shopSide: 'shop', key, from: req.authUser._id, fromSide: req.socialFace.side };
+        if (b.on === false) await SocialCheer.deleteOne(mine);
+        else await SocialCheer.updateOne(mine, { $setOnInsert: mine }, { upsert: true });
+        return res.json({ success: true, cheers: await SocialCheer.countDocuments({ shop: shop._id, shopSide: 'shop', key }), cheered: b.on !== false });
+      } catch (error) { return fail(res, 'cheer', error); }
     });
 
     // ── FOLLOW, LIKE ──────────────────────────────────────────────────
@@ -1317,7 +1481,7 @@ function createSocial({ User, rateLimit, windowMs, publicBase = '', people = nul
       try {
         const format = req.query.format === 'video' ? 'video' : 'reel';
         const before = beforeOf(req);
-        const rows = await SocialPost.find(visible(Object.assign({ format }, before ? { createdAt: { $lt: before } } : {}))).sort({ createdAt: -1 }).limit(PAGE).lean();
+        const rows = await SocialPost.find(visible(await sideScope(req, Object.assign({ format }, before ? { createdAt: { $lt: before } } : {})))).sort({ createdAt: -1 }).limit(PAGE).lean();
         return res.json({ success: true, format, posts: await postsOut(rows, req.socialFace), before: rows.length ? rows[rows.length - 1].createdAt : null, end: rows.length < PAGE });
       } catch (error) { return fail(res, 'reels', error); }
     });

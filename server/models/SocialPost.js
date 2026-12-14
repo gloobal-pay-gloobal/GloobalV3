@@ -33,7 +33,9 @@ const socialPostSchema = new mongoose.Schema(
     // you follow, in the row above the feed — never in the feed or Explore.
     story: { type: Boolean, default: false },
     // How it was made: a post (pictures), a reel (a short video), or a video.
-    format: { type: String, enum: ['post', 'reel', 'video'], default: 'post' },
+    // 'ask' (14 Dec 2026): a shop's question to other shops, words only;
+    // its answers are its comments. Only ever shown on the shop side.
+    format: { type: String, enum: ['post', 'reel', 'video', 'ask'], default: 'post' },
     // A reel cut from a longer video of the same profile: swipe across to it.
     fullVideo: { type: mongoose.Schema.Types.ObjectId, ref: 'SocialPost', default: null },
     // (10 Dec 2026) A long video's price, set by its maker (lib/socialPay.js):

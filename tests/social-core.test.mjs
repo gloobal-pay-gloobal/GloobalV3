@@ -16,6 +16,7 @@ function match(doc, q) {
   return Object.entries(q).every(([k, c]) => {
     if (k === '$nor') return !c.some((s) => match(doc, s));
     if (k === '$or') return c.some((s) => match(doc, s));
+    if (k === '$and') return c.every((s) => match(doc, s));
     const v = get(doc, k);
     if (c instanceof RegExp) return c.test(String(v || ''));
     if (c && typeof c === 'object' && !(c instanceof Date) && !(c instanceof mongoose.Types.ObjectId)) {

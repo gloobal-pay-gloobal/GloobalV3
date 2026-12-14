@@ -124,7 +124,7 @@ describe("the pad says what is happening", () => {
 
 describe("the fingerprint asks without being asked", () => {
   const auth = strip(readSource(AUTH));
-  const screen = auth.slice(auth.indexOf("function BiometricVerifyScreen"), auth.indexOf("const CONTENT_TYPES"));
+  const screen = auth.slice(auth.indexOf("function BiometricVerifyScreen"), auth.indexOf("const markState"));
 
   test("it fires once, on arrival", () => {
     assert.match(screen, /const \[autoTried, setAutoTried\] = useState6\(false\);/);

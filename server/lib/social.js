@@ -450,7 +450,7 @@ function createSocial({ User, rateLimit, windowMs, publicBase = '', people = nul
         const h = id ? await SocialHighlight.findById(id).lean() : null;
         if (!h) return res.status(404).json({ success: false, message: 'Not here any more.' });
         const owner = await User.findById(h.owner).select(CARD).lean();
-        if (!sameId(h.owner, req.authUser._id) && !(await isOn(owner, h.side))) return res.status(404).json({ success: false, code: 'social_off', message: 'This profile is not on Social.' });
+        if (!sameId(h.owner, req.authUser._id) && !(await isOn(owner, h.side))) return res.status(404).json({ success: false, code: 'social_off', message: 'This profile is not on Soocial.' });
         const posts = await SocialPost.find(Object.assign({ _id: { $in: h.stories } }, liveStory, { hiddenAt: null })).lean();
         const order = new Map(h.stories.map((s, i) => [String(s), i]));
         posts.sort((a, b) => order.get(String(a._id)) - order.get(String(b._id)));
@@ -944,7 +944,7 @@ function createSocial({ User, rateLimit, windowMs, publicBase = '', people = nul
         const before = beforeOf(req);
         const own = sameId(u._id, me._id);
         const on = await isOn(u, side);
-        if (!on && !own) return res.status(404).json({ success: false, code: 'social_off', message: 'This profile is not on Social.' });
+        if (!on && !own) return res.status(404).json({ success: false, code: 'social_off', message: 'This profile is not on Soocial.' });
         const base = Object.assign({ author: u._id, removedAt: null, story: { $ne: true } }, own ? {} : { hiddenAt: null, takenBackAt: null }, sideMatch);
         const posts = await SocialPost.find(Object.assign({}, base, before ? { createdAt: { $lt: before } } : {})).sort({ createdAt: -1 }).limit(30).lean();
         const [postCount, followers, following, isFollowing] = await Promise.all([
@@ -970,11 +970,11 @@ function createSocial({ User, rateLimit, windowMs, publicBase = '', people = nul
         const target = await User.findById(to).select('_id shopOwnerId socialOn creatorProfile.handle').lean();
         if (!target) return res.status(404).json({ success: false, message: 'No such account.' });
         const on = (req.body || {}).on !== false;
-        if (on && !(await isOn(target, 'self')) && !(await isOn(target, 'shop'))) return res.status(404).json({ success: false, code: 'social_off', message: 'This profile is not on Social.' });
+        if (on && !(await isOn(target, 'self')) && !(await isOn(target, 'shop'))) return res.status(404).json({ success: false, code: 'social_off', message: 'This profile is not on Soocial.' });
         // Which face of them: the side asked for (their person, or the shop
         // on the same account); a shop account is always its shop.
         const toSide = sideOf(target, (req.body || {}).side === 'shop' && target.creatorProfile && target.creatorProfile.handle ? 'shop' : 'self');
-        if (on && !(await isOn(target, toSide))) return res.status(404).json({ success: false, code: 'social_off', message: 'This profile is not on Social.' });
+        if (on && !(await isOn(target, toSide))) return res.status(404).json({ success: false, code: 'social_off', message: 'This profile is not on Soocial.' });
         await readyFaces();
         const link = { kind: 'follow', from: me._id, fromSide: req.socialFace.side, to, toSide };
         const made = on ? await SocialLink.updateOne(link, { $setOnInsert: link }, { upsert: true }) : null;

@@ -133,6 +133,7 @@ const FRONTEND_MODULES = [
   "components/common/coloredId.jsx",
   "components/common/icons.jsx",
   "components/common/balanceMask.jsx",
+  "components/common/unlockMark.jsx",
   // Asking people to install the app. Reads gloobalSessionFingerprint out of
   // backend/services/api/sessionStore.js (emitted with the backend, well
   // ahead of here) so "dismissed" means dismissed for this sign-in, and is

@@ -655,26 +655,16 @@ function BiometricVerifyScreen({ onBack, onVerify, scanning, notice, onSkip, ski
     return () => clearTimeout(timer);
   }, [autoTried, onVerify]);
 
-  const CONTENT_TYPES = ["fingerprint", "face", "logo"];
-  const COLOR_CYCLE = LOGO_FLIP_COLORS;
-  const [step, setStep] = useState6(0);
-  const [symbolChar, setSymbolChar] = useState6(() => DIAL_SYMBOLS[Math.floor(Math.random() * DIAL_SYMBOLS.length)]);
-  useEffect6(() => {
-    const isSymbolStep = step % 2 === 1;
-    const duration = isSymbolStep ? 850 : 1700;
-    const timer = setTimeout(() => {
-      const nextIsSymbolStep = (step + 1) % 2 === 1;
-      if (nextIsSymbolStep) {
-        setSymbolChar(DIAL_SYMBOLS[Math.floor(Math.random() * DIAL_SYMBOLS.length)]);
-      }
-      setStep((s) => s + 1);
-    }, duration);
-    return () => clearTimeout(timer);
-  }, [step]);
-  const flipped = step % 2 === 1;
-  const frontType = CONTENT_TYPES[Math.floor(step / 2) % CONTENT_TYPES.length];
-  const frontColor = COLOR_CYCLE[step % COLOR_CYCLE.length];
-  const backColor = COLOR_CYCLE[(step + 1) % COLOR_CYCLE.length];
+  // ── THE MARK ──────────────────────────────────────────────────────────
+  //
+  // (14 Dec 2026) The same face-and-fingerprint mark as Helloo's lock —
+  // components/common/unlockMark.jsx — in this side's own colours. It used
+  // to be a circle that took turns (fingerprint, a dial symbol, Face ID,
+  // the logo); now face and finger are on screen together, and the circle
+  // says what is happening: an arc while it checks, red when the phone said
+  // no. The button below still does the asking.
+  const markState = scanning ? "checking" : notice ? "failed" : "ready";
+  const noSensor = Boolean(notice) && /no face id or fingerprint|can't do (biometric|fingerprint)/i.test(String(notice));
   return <div
     style={{
       position: "fixed",
@@ -712,73 +702,7 @@ function BiometricVerifyScreen({ onBack, onVerify, scanning, notice, onSkip, ski
       padding: "72px 24px 40px",
       textAlign: "center"
     }}
-  ><div style={{ perspective: 800, width: 240, height: 240 }} aria-label="face + finger"><div
-    style={{
-      position: "relative",
-      width: "100%",
-      height: "100%",
-      transformStyle: "preserve-3d",
-      transition: `transform ${0.5 * FLIP_SLOW}s cubic-bezier(.4,.15,.2,1)`,
-      transform: flipped ? "rotateY(180deg)" : "rotateY(0deg)"
-    }}
-  >{
-    /* Front — fingerprint, Face ID, or the Gloobal logo, cycling
-       one full turn at a time. Icons sized up to actually fill
-       the circle instead of floating small in the middle. */
-  }<span
-    style={{
-      position: "absolute",
-      inset: 0,
-      borderRadius: "50%",
-      backfaceVisibility: "hidden",
-      border: frontType === "logo" ? `2px solid rgba(255,255,255,0.6)` : `2px solid ${frontColor}`,
-      background: frontType === "logo" ? frontColor : T.surface,
-      boxShadow: `0 10px 28px ${frontColor}40`,
-      display: "flex",
-      alignItems: "center",
-      justifyContent: "center",
-      color: frontColor,
-      transition: "border-color 0.3s ease, box-shadow 0.3s ease, color 0.3s ease, background 0.3s ease",
-      animation: scanning ? "iconAttention 0.7s ease-in-out infinite" : "none"
-    }}
-  >{frontType === "face" ? <ScanFace size={150} strokeWidth={1.6} /> : frontType === "logo" ? (
-    // Inverted to flat white so it takes its color from the
-    // circle's own fill (frontColor) instead of always
-    // showing the logo's native blue. Low-opacity drop-shadow
-    // of the same color gives it a soft glow against the fill.
-    <img
-      src={G_LOGO_DATA_URI}
-      alt=""
-      style={{
-        width: "78%",
-        height: "78%",
-        objectFit: "contain",
-        filter: `brightness(0) invert(1) drop-shadow(0 0 10px ${frontColor}80)`
-      }}
-    />
-  ) : <Fingerprint size={150} strokeWidth={1.6} />}</span>{
-    /* Back — one of the dial pad's own 8 symbols, reshuffled each
-       time it comes back around. Its own rotateY(180deg) cancels
-       the wrapper's rotation once flipped, so it sits upright. */
-  }<span
-    style={{
-      position: "absolute",
-      inset: 0,
-      borderRadius: "50%",
-      backfaceVisibility: "hidden",
-      transform: "rotateY(180deg)",
-      border: `2px solid ${backColor}`,
-      background: T.surface,
-      boxShadow: `0 10px 28px ${backColor}40`,
-      display: "flex",
-      alignItems: "center",
-      justifyContent: "center",
-      color: backColor,
-      fontSize: 108,
-      fontWeight: 800,
-      transition: "border-color 0.3s ease, box-shadow 0.3s ease, color 0.3s ease"
-    }}
-  >{symbolChar}</span></div></div><div style={{ display: "flex", flexDirection: "column", gap: 10, width: "100%", maxWidth: 260 }}><button
+  ><GloobalUnlockMark testid="biometric-mark" state={markState} pin={noSensor} fill={T.gradPrimary} edge={T.accent} size={180} /><div style={{ display: "flex", flexDirection: "column", gap: 10, width: "100%", maxWidth: 260 }}><button
     onClick={onVerify}
     disabled={scanning}
     aria-label="Verify with fingerprint and Face ID"

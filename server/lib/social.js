@@ -56,6 +56,7 @@ const HellooBlock = require('../models/HellooBlock');
 const SocialLink = require('../models/SocialLink');
 const SocialComment = require('../models/SocialComment');
 const SocialCheer = require('../models/SocialCheer');
+const SocialStoryView = require('../models/SocialStoryView');
 const CreatorItem = require('../models/CreatorItem');
 
 const MEDIA_PATH = /^\/api\/social\/media\/?$/i;
@@ -620,6 +621,8 @@ function createSocial({ User, rateLimit, windowMs, publicBase = '', people = nul
         if (!h) return res.status(404).json({ success: false, message: 'Not here any more.' });
         const set = {};
         if ((req.body || {}).title !== undefined) set.title = String(req.body.title || '').replace(/[\u0000-\u001f]/g, '').trim().slice(0, 24) || 'Highlights';
+        // One more status, from the status itself ("Highlight" while watching it).
+        if ((req.body || {}).add !== undefined) { const [one] = await ownStories(u, h.side, [req.body.add]); if (!one) return res.status(400).json({ success: false, code: 'no_stories', message: 'That status is not yours.' }); if (!(h.stories || []).some((x) => sameId(x, one))) { if ((h.stories || []).length >= 100) return res.status(400).json({ success: false, code: 'too_many', message: 'A highlight keeps up to 100 statuses.' }); set.stories = [...(h.stories || []), one]; } }
         if ((req.body || {}).stories !== undefined) { const st = await ownStories(u, h.side, req.body.stories); if (!st.length) return res.status(400).json({ success: false, code: 'no_stories', message: 'Keep at least one status, or delete the highlight.' }); set.stories = st; }
         await SocialHighlight.updateOne({ _id: h._id }, { $set: set });
         const [out] = await highlightOut([Object.assign({}, h, set)]);
@@ -666,7 +669,7 @@ function createSocial({ User, rateLimit, windowMs, publicBase = '', people = nul
     // What happened to you on Social: who liked or commented on your posts
     // and who started following you. Never your own doings.
     async function activityOf(me, since, limit, meSide = 'self') {
-      const posts = await SocialPost.find({ author: me, removedAt: null }).sort({ createdAt: -1 }).limit(300).select('media caption').lean();
+      const posts = await SocialPost.find({ author: me, removedAt: null }).sort({ createdAt: -1 }).limit(300).select('media caption story').lean();
       const postIds = posts.map((p) => p._id);
       const after = since ? { createdAt: { $gt: since } } : {};
       // Posts and comments by others that mention me.
@@ -681,7 +684,7 @@ function createSocial({ User, rateLimit, windowMs, publicBase = '', people = nul
       ]);
       // The posts those mentions sit on, for their thumbnails.
       const extraIds = [...inPosts.map((p) => p._id), ...inComments.map((c) => c.post)].filter((id) => !postIds.some((x) => sameId(x, id)));
-      if (extraIds.length) posts.push(...await SocialPost.find({ _id: { $in: extraIds }, removedAt: null }).select('media caption').lean());
+      if (extraIds.length) posts.push(...await SocialPost.find({ _id: { $in: extraIds }, removedAt: null }).select('media caption story').lean());
       return { posts, rows: [
         ...likes.map((l) => ({ type: 'like', who: l.from, post: l.to, at: l.createdAt })),
         ...comments.map((c) => ({ type: 'comment', who: c.author, post: c.post, at: c.createdAt, text: c.text })),
@@ -710,7 +713,7 @@ function createSocial({ User, rateLimit, windowMs, publicBase = '', people = nul
           return {
             type: r.type, at: r.at, text: r.text || '',
             who: tied(cardOf(byId.get(String(r.who)), r.side || 'self'), actTies),
-            post: p ? { id: String(p._id), caption: (p.caption || '').slice(0, 80), media: first ? { id: String(first.id), kind: first.kind, url: mediaUrl(first.id) } : null } : null,
+            post: p ? { id: String(p._id), story: Boolean(p.story), caption: (p.caption || '').slice(0, 80), media: first ? { id: String(first.id), kind: first.kind, url: mediaUrl(first.id) } : null } : null,
             followingBack: r.type === 'follow' ? actTies.following.has(faceKey(r.who, r.side)) : undefined,
             fresh: !seenAt || new Date(r.at) > new Date(seenAt),
           };
@@ -992,6 +995,58 @@ function createSocial({ User, rateLimit, windowMs, publicBase = '', people = nul
       } catch (error) { return fail(res, 'stories', error); }
     });
 
+    // ── WHO WATCHED, LIKED AND REPLIED (15 Dec 2026, the founder) ──────
+    // A status records each person (or shop) who watches it, once. Its
+    // owner sees them, newest first, with a heart for a like and the words
+    // of any reply. Replies are private: only the owner reads them (a
+    // reply is a comment on the status, and GET comments on a status
+    // shows the owner everything and anyone else only their own).
+    const liveStoryOf = async (req, res) => {
+      const id = oid(req.params.id);
+      const st = id ? await SocialPost.findOne({ _id: id, story: true, removedAt: null, hiddenAt: null, takenBackAt: null }).lean() : null;
+      if (!st) { res.status(404).json({ success: false, message: 'That status is gone.' }); return null; }
+      return st;
+    };
+    app.post('/api/social/stories/:id/seen', socialWrite, requireAuth, async (req, res) => {
+      try {
+        const st = await liveStoryOf(req, res);
+        if (!st) return undefined;
+        const me = req.authUser;
+        if (sameId(st.author, me._id) || sameId(st.author, req.socialOwner && req.socialOwner._id)) return res.json({ success: true, own: true });
+        if (st.expiresAt && new Date(st.expiresAt) < new Date()) return res.json({ success: true, gone: true });
+        await SocialStoryView.updateOne({ story: st._id, viewer: me._id, viewerSide: req.socialFace.side }, { $setOnInsert: { story: st._id, owner: st.author, viewer: me._id, viewerSide: req.socialFace.side } }, { upsert: true });
+        return res.json({ success: true });
+      } catch (error) {
+        if (error && error.code === 11000) return res.json({ success: true });
+        return fail(res, 'story seen', error);
+      }
+    });
+    app.get('/api/social/stories/:id/viewers', socialRead, requireAuth, async (req, res) => {
+      try {
+        const st = await liveStoryOf(req, res);
+        if (!st) return undefined;
+        if (!sameId(st.author, req.authUser._id)) return res.status(403).json({ success: false, code: 'not_yours', message: 'Only you can see who watched your status.' });
+        const [views, likes, replies] = await Promise.all([
+          SocialStoryView.find({ story: st._id }).sort({ createdAt: -1 }).limit(500).lean(),
+          SocialLink.find({ kind: 'like', to: st._id }).select('from createdAt').lean(),
+          SocialComment.find({ post: st._id, removedAt: null, author: { $ne: st.author } }).sort({ createdAt: 1 }).limit(300).lean(),
+        ]);
+        const liked = new Set(likes.map((l) => String(l.from)));
+        const said = new Map();
+        for (const c of replies) { const k = faceKey(c.author, c.side || 'self'); if (!said.has(k)) said.set(k, []); said.get(k).push({ text: c.text, at: c.createdAt }); }
+        // Someone who replied or liked without a recorded view (an older
+        // copy of the app) still shows.
+        const rows = views.map((v) => ({ who: v.viewer, side: v.viewerSide || 'self', at: v.createdAt }));
+        const have = new Set(rows.map((r) => faceKey(r.who, r.side)));
+        for (const c of replies) { const k = faceKey(c.author, c.side || 'self'); if (!have.has(k)) { have.add(k); rows.push({ who: c.author, side: c.side || 'self', at: c.createdAt }); } }
+        for (const l of likes) if (![...have].some((k) => k.startsWith(String(l.from)))) { have.add(faceKey(l.from, 'self')); rows.push({ who: l.from, side: 'self', at: l.createdAt }); }
+        const byId = await cards(rows.map((r) => r.who));
+        const viewers = rows.map((r) => ({ who: cardOf(byId.get(String(r.who)), r.side), at: r.at, liked: liked.has(String(r.who)), replies: said.get(faceKey(r.who, r.side)) || [] })).filter((v) => v.who)
+          .sort((a, b) => (b.replies.length ? 1 : 0) - (a.replies.length ? 1 : 0) || Number(b.liked) - Number(a.liked) || new Date(b.at) - new Date(a.at));
+        return res.json({ success: true, count: viewers.length, likes: viewers.filter((v) => v.liked).length, replies: viewers.filter((v) => v.replies.length).length, viewers });
+      } catch (error) { return fail(res, 'story viewers', error); }
+    });
+
     // ── EXPLORE ───────────────────────────────────────────────────────
     app.get('/api/social/explore', socialRead, requireAuth, async (req, res) => {
       try {
@@ -1207,6 +1262,7 @@ function createSocial({ User, rateLimit, windowMs, publicBase = '', people = nul
             (async () => {
               const fresh = await SocialPost.findById(post._id).select('likeCount').lean();
               const t = PushText.likeText({ first: await whoName(me._id, req.socialFace.side), others: Math.max(0, ((fresh && fresh.likeCount) || 1) - 1), caption: post.caption });
+              if (post.story) { const n = Math.max(0, ((fresh && fresh.likeCount) || 1) - 1); t.title = `${await whoName(me._id, req.socialFace.side)}${n ? ` and ${n} more` : ''} liked your status`; }
               const url = `/?post=${String(post._id)}`;
               tellPhone(post.author, Object.assign({ title: t.title, body: t.body, icon: await faceFor(me._id, req.socialFace.side), image: postPicture(post), url, tag: `social-like-${String(post._id)}`, renotify: false }, pushButtons([{ id: 'see', title: 'See post', url }])));
             })().catch(() => {});
@@ -1528,7 +1584,8 @@ function createSocial({ User, rateLimit, windowMs, publicBase = '', people = nul
       try {
         const post = await livePost(req, res);
         if (!post) return undefined;
-        const list = await SocialComment.find({ post: post._id, removedAt: null }).sort({ createdAt: -1 }).limit(100).lean();
+        const ownStatus = post.story && !sameId(post.author, req.authUser._id);
+        const list = await SocialComment.find(Object.assign({ post: post._id, removedAt: null }, ownStatus ? { author: req.authUser._id } : {})).sort({ createdAt: -1 }).limit(100).lean();
         const byId = await cards(list.map((c) => c.author));
         const mentioned = await mentionsOut(list);
         return res.json({ success: true, comments: list.map((c) => commentOut(c, byId.get(String(c.author)), req.authUser._id, post.author, mentioned)).filter((c) => c.author) });
@@ -1549,7 +1606,7 @@ function createSocial({ User, rateLimit, windowMs, publicBase = '', people = nul
           const icon = await faceFor(req.authUser._id, req.socialSide);
           const url = `/?post=${String(post._id)}`;
           if (!sameId(post.author, req.authUser._id)) {
-            const t = PushText.commentText({ who, text });
+            const t = post.story ? { title: `${who} replied to your status`, body: text.slice(0, 140) } : PushText.commentText({ who, text });
             tellPhone(post.author, Object.assign({ title: t.title, body: t.body, icon, url, tag: `social-comment-${String(post._id)}` }, pushButtons([{ id: 'see', title: 'See post', url }])));
           }
           for (const m of made.mentions || []) {

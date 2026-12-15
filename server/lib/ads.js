@@ -52,6 +52,8 @@ const AdPrefs = require('../models/AdPrefs');
 const SocialMedia = require('../models/SocialMedia');
 const Notification = require('../models/Notification');
 const holds = require('./holds');
+const boostPlaces = require('./boostPlaces');
+const { accountCountryIso } = require('./accountCountry');
 
 const MANDATE_HEADER = 'x-gloobal-ad-mandate';
 const MANDATE_TTL_MS = 2 * 60 * 1000;
@@ -83,7 +85,19 @@ function kmBetween(a, b) {
 // An ad for a place is for people who are there: it needs the viewer's
 // place, and that place within its distance. The viewer's place is used for
 // this one answer and never kept.
-function inReach(campaign, where) {
+//
+// A boosted post can instead be for towns or cities (within CITY_KM of
+// one), states, or the whole country (`iso`: the viewer's country).
+const CITY_KM = 15;
+function inReach(campaign, where, iso = '') {
+  const pl = campaign.place || {};
+  if (pl.kind === 'country') return Boolean(iso) && String(iso).toUpperCase() === String(pl.country || '').toUpperCase();
+  if (pl.kind === 'city' || pl.kind === 'state') {
+    if (!where) return false;
+    const town = boostPlaces.townAt(pl.country, where);
+    if (pl.kind === 'state') return Boolean(town) && (pl.states || []).includes(`${String(pl.country).toUpperCase()}.${town.state}`);
+    return (pl.cities || []).some((id) => { const c = boostPlaces.cityOf(id); return c && (sameId(c.id, town && town.id) || kmBetween(c, where) <= CITY_KM); });
+  }
   const n = campaign.near;
   if (!n || !n.km) return true;
   return Boolean(where) && kmBetween({ lat: n.lat, lng: n.lng }, where) <= n.km;
@@ -197,7 +211,7 @@ function createAds({ User, rateLimit, windowMs, currencyOf, checkPin, people = n
     if (me.shopOwnerId) mine.push(me.shopOwnerId);
     (await User.find({ shopOwnerId: me._id }).select('_id').lean()).forEach((s) => mine.push(s._id));
     const list = await AdCampaign.find({
-      status: 'active', currency, owner: { $nin: mine }, maxPerView: { $gte: prefs.price - 1e-9 }, _id: { $nin: seen.map((v) => v.campaign) },
+      status: 'active', currency, post: null, owner: { $nin: mine }, maxPerView: { $gte: prefs.price - 1e-9 }, _id: { $nin: seen.map((v) => v.campaign) },
       $expr: { $gte: [{ $subtract: ['$budget', '$spent'] }, prefs.price - 1e-9] },
     }).sort({ maxPerView: -1, createdAt: 1 }).limit(200).lean();
     // Browsing by a hashtag: only ads that carry it. By a category: only that
@@ -297,13 +311,18 @@ function createAds({ User, rateLimit, windowMs, currencyOf, checkPin, people = n
         if (t.count >= DAILY_CAP) return res.status(429).json({ success: false, code: 'cap', message: `That is today's ${DAILY_CAP} ads. More tomorrow.` });
         const c = id ? await AdCampaign.findOne({ _id: id, status: 'active', currency }).lean() : null;
         const mineToo = c && (sameId(c.owner, me._id) || (me.shopOwnerId && sameId(c.owner, me.shopOwnerId)) || Boolean(await User.exists({ _id: c.owner, shopOwnerId: me._id })));
-        if (!c || mineToo || c.maxPerView + 1e-9 < prefs.price || c.budget - c.spent + 1e-9 < prefs.price || !openFor(c, prefs.price) || !inReach(c, placeOf(req.query.lat, req.query.lng))) return res.status(404).json({ success: false, code: 'gone', message: 'That ad is not running any more.' });
+        // A boosted post pays everyone its one fixed price; an ad pays the
+        // viewer's own.
+        const price = c && c.post ? c.maxPerView : prefs.price;
+        const where = placeOf(req.query.lat, req.query.lng);
+        if (!c || mineToo || c.maxPerView + 1e-9 < price || c.budget - c.spent + 1e-9 < price || !openFor(c, price) || !inReach(c, where, accountCountryIso(me))) return res.status(404).json({ success: false, code: 'gone', message: c && c.post ? 'That boost is not running any more.' : 'That ad is not running any more.' });
+        const town = c.post && where ? (boostPlaces.townAt((c.place && c.place.country) || accountCountryIso(me), where) || {}).name || '' : '';
         const now = new Date();
         const existing = await AdView.findOne({ campaign: c._id, viewer: me._id }).lean();
         if (existing && existing.status !== 'started') return res.status(409).json({ success: false, code: 'seen', message: 'You have already watched this ad.' });
-        if (existing) await AdView.updateOne({ _id: existing._id, status: 'started' }, { $set: { startedAt: now, price: prefs.price } });
-        else await AdView.create({ campaign: c._id, viewer: me._id, price: prefs.price, currency, startedAt: now });
-        return res.json({ success: true, seconds: c.seconds, price: prefs.price, currency });
+        if (existing) await AdView.updateOne({ _id: existing._id, status: 'started' }, { $set: { startedAt: now, price, town } });
+        else await AdView.create({ campaign: c._id, viewer: me._id, price, currency, startedAt: now, town });
+        return res.json({ success: true, seconds: c.seconds, price, currency });
       } catch (error) {
         if (error && error.code === 11000) return res.status(409).json({ success: false, code: 'seen', message: 'You have already watched this ad.' });
         return fail(res, 'start', error);
@@ -375,7 +394,7 @@ function createAds({ User, rateLimit, windowMs, currencyOf, checkPin, people = n
           const r = await fetch(`http://127.0.0.1:${deps.PORT}/api/transactions/send`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${deps.issueAuthToken(owner)}`, [MANDATE_HEADER]: makeMandateHeader(String(mine._id)), 'X-Forwarded-For': '127.0.0.1' },
-            body: JSON.stringify({ senderSymbolId: owner.symbolId, receiverSymbolId: me.symbolId, amount: mine.amount, note: `Ad watched · ${c.title}`.slice(0, 140), idempotencyKey: `ad-${String(mine._id)}`, adViewId: String(mine._id) }),
+            body: JSON.stringify({ senderSymbolId: owner.symbolId, receiverSymbolId: me.symbolId, amount: mine.amount, note: `${c.post ? 'Boosted post watched' : 'Ad watched'} · ${c.title}`.slice(0, 140), idempotencyKey: `ad-${String(mine._id)}`, adViewId: String(mine._id) }),
           });
           const j = await r.json().catch(() => ({}));
           if (r.status === 201 || (r.status === 200 && j && j.success)) { outcome = 'paid'; referenceId = (j.transaction && j.transaction.referenceId) || j.referenceId || ''; }
@@ -385,7 +404,7 @@ function createAds({ User, rateLimit, windowMs, currencyOf, checkPin, people = n
         if (outcome === 'paid') {
           await AdView.updateOne({ _id: mine._id }, { $set: { status: 'paid', paidAt: new Date(), referenceId } });
           const after = await AdCampaign.findById(c._id).select('budget spent').lean();
-          if (after && after.budget - after.spent < PRICE_MIN - 1e-9) await AdCampaign.updateOne({ _id: c._id, status: 'active' }, { $set: { status: 'ended', stopReason: 'done', endedAt: new Date() } });
+          if (after && after.budget - after.spent < (c.post ? c.maxPerView : PRICE_MIN) - 1e-9) await AdCampaign.updateOne({ _id: c._id, status: 'active' }, { $set: { status: 'ended', stopReason: 'done', endedAt: new Date() } });
           return res.json({ success: true, paid: true, full: Boolean(mine.full), amount: mine.amount, currency: mine.currency, referenceId });
         }
         if (outcome === 'short') {
@@ -393,7 +412,7 @@ function createAds({ User, rateLimit, windowMs, currencyOf, checkPin, people = n
           // once, so nobody else watches one that cannot pay, and say so.
           await giveBack('failed');
           await AdCampaign.updateOne({ _id: c._id, status: 'active' }, { $set: { status: 'paused', stopReason: 'short' } });
-          await Notification.create({ userId: owner._id, type: 'payment', title: `Ad paused · ${c.title}`, message: 'GLOOBAL Bank was short for a view, so the ad stopped. Add money, then start it again.', metadata: { adCampaignId: String(c._id) } }).catch(() => {});
+          await Notification.create({ userId: owner._id, type: 'payment', title: `${c.post ? 'Boost' : 'Ad'} paused · ${c.title}`, message: `GLOOBAL Bank was short for a view, so the ${c.post ? 'boost' : 'ad'} stopped. Add money, then start it again.`, metadata: { adCampaignId: String(c._id) } }).catch(() => {});
           return res.status(402).json({ success: false, code: 'advertiser_short', message: 'The advertiser ran out of money just now, so this one did not pay. The ad has been stopped.' });
         }
         console.error('ad payment failed:', String(mine._id), message);
@@ -415,7 +434,7 @@ function createAds({ User, rateLimit, windowMs, currencyOf, checkPin, people = n
       try {
         // An ad whose days are over has ended; what it did not spend was never taken.
         await AdCampaign.updateMany({ owner: req.authUser._id, status: { $in: ['active', 'paused'] }, days: { $gt: 0 }, endsAt: { $lte: new Date() } }, { $set: { status: 'ended', stopReason: 'time', endedAt: new Date() } });
-        const list = await AdCampaign.find({ owner: req.authUser._id }).sort({ createdAt: -1 }).limit(50).lean();
+        const list = await AdCampaign.find({ owner: req.authUser._id, post: null }).sort({ createdAt: -1 }).limit(50).lean();
         const feel = list.length ? await AdView.aggregate([{ $match: { campaign: { $in: list.map((c) => c._id) }, status: 'paid', liked: { $ne: null } } }, { $group: { _id: { c: '$campaign', l: '$liked' }, n: { $sum: 1 } } }]) : [];
         const count = (c, l) => (feel.find((f) => sameId(f._id.c, c._id) && f._id.l === l) || { n: 0 }).n;
         return res.json({ success: true, currency: await currencyOf(req.authUser), campaigns: list.map((c) => campaignOut(c, { interested: count(c, true), notForMe: count(c, false) })), allTopics: TOPICS, nearKm: NEAR_KM, daysMax: DAYS_MAX, priceMin: PRICE_MIN, priceMax: PRICE_MAX, budgetMin: BUDGET_MIN, budgetMax: BUDGET_MAX });
@@ -425,7 +444,7 @@ function createAds({ User, rateLimit, windowMs, currencyOf, checkPin, people = n
     // person can browse by.
     app.get('/api/ads/hashtags', adsRead, requireAuth, async (req, res) => {
       try {
-        const rows = await AdCampaign.find({ status: 'active', currency: await currencyOf(req.authUser) }).select('hashtags endsAt owner').limit(1000).lean();
+        const rows = await AdCampaign.find({ status: 'active', post: null, currency: await currencyOf(req.authUser) }).select('hashtags endsAt owner').limit(1000).lean();
         const n = new Map();
         for (const c of rows) if (!over(c) && !sameId(c.owner, req.authUser._id)) for (const t of c.hashtags || []) n.set(t, (n.get(t) || 0) + 1);
         return res.json({ success: true, tags: [...n.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 20).map(([tag, ads]) => ({ tag, ads })) });
@@ -506,4 +525,4 @@ function createAds({ User, rateLimit, windowMs, currencyOf, checkPin, people = n
   return { mount, pickFor };
 }
 
-module.exports = { cleanTags, kmBetween, inReach, createAds, configureAds, readAdMandate, adMandateCovers, MANDATE_HEADER, dayStart, DAILY_CAP };
+module.exports = { cleanTags, kmBetween, inReach, placeOf, openFor, over, createAds, configureAds, readAdMandate, adMandateCovers, MANDATE_HEADER, dayStart, DAILY_CAP };

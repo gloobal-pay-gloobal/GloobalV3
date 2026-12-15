@@ -57,6 +57,11 @@ const SocialLink = require('../models/SocialLink');
 const SocialComment = require('../models/SocialComment');
 const SocialCheer = require('../models/SocialCheer');
 const SocialStoryView = require('../models/SocialStoryView');
+const AdCampaign = require('../models/AdCampaign');
+const AdView = require('../models/AdView');
+const AdPrefs = require('../models/AdPrefs');
+const boostPlaces = require('./boostPlaces');
+const { accountCountryIso } = require('./accountCountry');
 const CreatorItem = require('../models/CreatorItem');
 
 const MEDIA_PATH = /^\/api\/social\/media\/?$/i;
@@ -66,6 +71,17 @@ const TOPICS = ['food', 'learn', 'shops', 'sports', 'music', 'travel', 'fun', 'w
 const HIDE_AFTER_REPORTS = 3;
 const PAGE = 15;
 const STORY_MS = 24 * 3600 * 1000;
+// Boosting a post (15 Dec 2026, the founder): one fixed price per person who
+// watches it to the end, by currency, set by GLOOBAL and shown openly. The
+// money goes to the people who watch it, straight from the poster's
+// balance, as Ads & Earn does (lib/ads.js); GLOOBAL keeps none of it.
+const BOOST_PRICE = { INR: 0.5 };
+const BOOST_MIN_PEOPLE = 100;
+const BOOST_MAX = 100000;
+const BOOST_DAYS = [1, 3, 7, 14];
+const BOOST_KM = [2, 5, 10, 25, 50];
+const BOOST_PACKS = [100, 250, 500, 1000];
+const BOOST_AUDIENCE_DAYS = 30;
 // The #words of a caption: letters and digits of any script, 2 to 30 long,
 // lower-cased, the first ten.
 function hashtagsOf(text) {
@@ -959,6 +975,12 @@ function createSocial({ User, rateLimit, windowMs, publicBase = '', people = nul
         const mine = await postsOut(own, req.socialFace);
         const merged = [...mine, ...shared].sort((a, b) => new Date(b.repostedAt || b.at) - new Date(a.repostedAt || a.at));
         const posts = [...merged, ...(await postsOut(more, req.socialFace)).map((p) => Object.assign(p, { suggested: true }))];
+        // At most one boosted post a page, after the third post.
+        // (Already on the page: it is marked there instead.)
+        const boosted = await boostFor(req, new Set()).catch(() => null);
+        const at = boosted ? posts.findIndex((p) => p.id === boosted.id) : -1;
+        if (boosted && at >= 0) posts[at] = Object.assign(posts[at], { boost: boosted.boost });
+        else if (boosted) posts.splice(Math.min(3, posts.length), 0, boosted);
         // The shop side's first page also carries the milestones of the
         // shops it follows ("turned 2", "1,000 followers").
         const extra = onShopSide(req) && !before ? { milestones: await milestonesFor(req, follows) } : {};
@@ -1051,6 +1073,176 @@ function createSocial({ User, rateLimit, windowMs, publicBase = '', people = nul
         return res.json({ success: true, count: viewers.length, likes: viewers.filter((v) => v.liked).length, replies: viewers.filter((v) => v.replies.length).length, viewers });
       } catch (error) { return fail(res, 'story viewers', error); }
     });
+
+    // ── BOOSTING A POST (15 Dec 2026) ───────────────────────────────────
+    // A boost is an Ads & Earn standing instruction (AdCampaign) that points
+    // at a post: approved once with the PIN, each person who watches it to
+    // the end is paid the fixed price by an ordinary payment from the poster
+    // to them (POST /api/ads/:id/start and /claim). It shows in For you, at
+    // most one in a page, to people in the place it is for: near a point, in
+    // towns or cities, in states, or the whole country. A viewer's place is
+    // used to answer and kept only as Ads & Earn keeps it (rounded, for the
+    // crowd counts a poster sees).
+    const boostTerms = async (u) => {
+      const currency = await currencyOf(u);
+      const price = BOOST_PRICE[currency] || 0;
+      const iso = accountCountryIso(u);
+      return { available: price > 0, currency, price, min: Math.round(price * BOOST_MIN_PEOPLE * 100) / 100, max: BOOST_MAX, packs: BOOST_PACKS.filter((n) => n >= price * BOOST_MIN_PEOPLE), days: BOOST_DAYS, km: BOOST_KM, country: iso, places: boostPlaces.hasPlaces(iso) };
+    };
+    const cleanList = (v, re, n) => [...new Set(String(v || '').split(',').map((x) => x.trim()).filter((x) => re.test(x)))].slice(0, n);
+    // What a boost is for, read from a request: { kind, near, cities, states, country, label } or an error.
+    const boostPlaceOf = (src, iso) => {
+      const kind = String(src.kind || '');
+      if (kind === 'near') {
+        const lat = Number(src.lat); const lng = Number(src.lng); const km = Number(src.km);
+        if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180 || !BOOST_KM.includes(km)) return { error: 'Pick a distance, and let the app see where you are.' };
+        return { kind, near: { lat: Math.round(lat * 1000) / 1000, lng: Math.round(lng * 1000) / 1000, km }, cities: [], states: [], country: iso, label: `within ${km} km` };
+      }
+      if (kind === 'city') {
+        const cities = (Array.isArray(src.cities) ? src.cities : cleanList(src.cities, /^[A-Z]{2}-\d{1,6}$/, 10)).map(String).filter((id) => id.startsWith(`${iso}-`) && boostPlaces.cityOf(id)).slice(0, 10);
+        if (!cities.length) return { error: 'Pick a town or city.' };
+        const names = cities.map((id) => boostPlaces.cityOf(id).name);
+        return { kind, near: { lat: null, lng: null, km: 0 }, cities, states: [], country: iso, label: `in ${names.slice(0, 2).join(', ')}${names.length > 2 ? ` +${names.length - 2}` : ''}` };
+      }
+      if (kind === 'state') {
+        const states = (Array.isArray(src.states) ? src.states : cleanList(src.states, /^[A-Z]{2}\.\d{1,3}$/, 10)).map(String).filter((id) => id.startsWith(`${iso}.`) && boostPlaces.stateName(id)).slice(0, 10);
+        if (!states.length) return { error: 'Pick a state.' };
+        const names = states.map(boostPlaces.stateName);
+        return { kind, near: { lat: null, lng: null, km: 0 }, cities: [], states, country: iso, label: `in ${names.slice(0, 2).join(', ')}${names.length > 2 ? ` +${names.length - 2}` : ''}` };
+      }
+      if (kind === 'country') return { kind, near: { lat: null, lng: null, km: 0 }, cities: [], states: [], country: iso, label: 'in your country' };
+      return { error: 'Pick who should see it.' };
+    };
+    // How many people a boost would reach: people seen on GLOOBAL lately
+    // with a place (rounded), or everyone in the country. A count, never a person.
+    async function boostAudience(u, currency, pl) {
+      if (pl.kind === 'country') {
+        const iso = pl.country;
+        const q = iso === 'IN' ? { $or: [{ countryIso: 'IN' }, { countryIso: { $in: [null, ''] } }] } : { countryIso: iso };
+        return Math.max(0, (await User.countDocuments(Object.assign({ _id: { $ne: u._id }, shopOwnerId: null }, q))));
+      }
+      const since = new Date(Date.now() - BOOST_AUDIENCE_DAYS * 864e5);
+      const rows = await AdPrefs.find({ currency, userId: { $ne: u._id }, seenAt: { $gte: since }, 'place.lat': { $ne: null } }).select('place').limit(20000).lean();
+      const ads = require('./ads');
+      const probe = { near: pl.near, place: pl };
+      return rows.filter((r) => ads.inReach(probe, { lat: r.place.lat, lng: r.place.lng }, pl.country)).length;
+    }
+    app.get('/api/social/boost/terms', socialRead, requireAuth, async (req, res) => {
+      try { return res.json(Object.assign({ success: true }, await boostTerms(req.authUser))); } catch (error) { return fail(res, 'boost terms', error); }
+    });
+    app.get('/api/social/boost/places', socialRead, requireAuth, async (req, res) => {
+      try {
+        const iso = accountCountryIso(req.authUser);
+        const kind = req.query.kind === 'state' ? 'state' : 'city';
+        return res.json({ success: true, kind, places: boostPlaces.search(iso, kind, String(req.query.q || '').slice(0, 40)) });
+      } catch (error) { return fail(res, 'boost places', error); }
+    });
+    app.get('/api/social/boost/audience', socialRead, requireAuth, async (req, res) => {
+      try {
+        const u = req.authUser;
+        const t = await boostTerms(u);
+        const pl = boostPlaceOf(req.query, t.country);
+        if (pl.error) return res.status(400).json({ success: false, code: 'bad_place', message: pl.error });
+        return res.json({ success: true, people: await boostAudience(u, t.currency, pl), label: pl.label });
+      } catch (error) { return fail(res, 'boost audience', error); }
+    });
+    const boostOut = async (c) => {
+      const views = await AdView.aggregate([{ $match: { campaign: c._id, status: 'paid' } }, { $group: { _id: '$town', n: { $sum: 1 } } }]);
+      const towns = views.filter((v) => v._id).sort((a, b) => b.n - a.n).slice(0, 5).map((v) => ({ town: v._id, people: v.n }));
+      const follows = await SocialLink.countDocuments({ kind: 'follow', to: c.owner, createdAt: { $gte: c.createdAt, ...(c.endedAt ? { $lte: c.endedAt } : {}) } });
+      const ended = c.status === 'ended' || (c.endsAt && new Date(c.endsAt) <= new Date());
+      return { id: String(c._id), post: String(c.post), status: ended ? 'ended' : c.status, stopReason: c.stopReason || (ended && c.status !== 'ended' ? 'time' : ''), currency: c.currency, price: c.maxPerView, budget: c.budget, spent: Math.round(c.spent * 100) / 100, left: Math.max(0, Math.round((c.budget - c.spent) * 100) / 100), people: c.views, follows, days: c.days, endsAt: c.endsAt, label: (c.place && c.place.label) || '', kind: (c.place && c.place.kind) || '', towns, at: c.createdAt };
+    };
+    app.post('/api/social/boost', socialWrite, requireAuth, requireOn, async (req, res) => {
+      try {
+        const u = req.authUser;
+        const body = req.body || {};
+        const t = await boostTerms(u);
+        if (!t.available) return res.status(400).json({ success: false, code: 'not_here', message: 'Boosting is not open in your country yet.' });
+        const pid = oid(body.post);
+        const post = pid ? await SocialPost.findOne(visible({ _id: pid, author: u._id })).lean() : null;
+        if (!post) return res.status(404).json({ success: false, code: 'not_yours', message: 'You can boost only your own posts.' });
+        if (!(post.media || []).length) return res.status(400).json({ success: false, code: 'no_media', message: 'Only a post with a photo or video can be boosted.' });
+        if (await AdCampaign.exists({ post: post._id, status: { $in: ['active', 'paused'] }, $or: [{ endsAt: null }, { endsAt: { $gt: new Date() } }] })) return res.status(409).json({ success: false, code: 'running', message: 'This post already has a boost. End it to start another.' });
+        const pl = boostPlaceOf(body, t.country);
+        if (pl.error) return res.status(400).json({ success: false, code: 'bad_place', message: pl.error });
+        const budget = Math.round(Number(body.budget) * 100) / 100;
+        if (!(budget >= t.min && budget <= t.max)) return res.status(400).json({ success: false, code: 'bad_budget', message: `Spend from ${t.currency} ${t.min} to ${t.max}.` });
+        const days = Number(body.days);
+        if (!BOOST_DAYS.includes(days)) return res.status(400).json({ success: false, code: 'bad_days', message: 'Pick 1, 3, 7 or 14 days.' });
+        if (budget / days + 1e-9 < t.price) return res.status(400).json({ success: false, code: 'bad_days', message: 'That is less than one person a day. Spend more or pick fewer days.' });
+        const holds = require('./holds');
+        const held = await holds.onHold(u._id, ['sending']);
+        if (held) return holds.holdRefusal(res, held.kind);
+        // The standing instruction is given with the PIN of the person (a
+        // shop's boost: its owner's), once.
+        if (typeof checkPin !== 'function') return res.status(503).json({ success: false, message: 'Not available right now.' });
+        const pin = await checkPin(req.socialOwner || u, String(body.pin || ''));
+        if (!pin.ok) return res.status(pin.status || 401).json({ success: false, code: 'bad_pin', message: pin.message || 'That PIN is not right.', retryAfterSeconds: pin.retryAfterSeconds });
+        const m = post.media[0];
+        const seconds = m.kind === 'video' ? Math.max(5, Math.min(15, Math.round(post.duration || 15))) : 5;
+        const tz = Number.isFinite(Number(req.query.tz)) ? Math.max(-840, Math.min(840, Math.round(Number(req.query.tz)))) : 0;
+        const c = await AdCampaign.create({
+          owner: u._id, title: (`Boost · ${String(post.caption || '').replace(/\s+/g, ' ').trim()}`).slice(0, 80) || 'Boost', media: { id: m.id, kind: m.kind }, seconds, topics: [],
+          near: pl.near, post: post._id, place: { kind: pl.kind, cities: pl.cities, states: pl.states, country: pl.country, label: pl.label },
+          currency: t.currency, maxPerView: t.price, budget, mandateAt: new Date(), hashtags: [], days, endsAt: new Date(Date.now() + days * 864e5), tz, dayKey: '', daySpent: 0,
+        });
+        return res.json({ success: true, boost: await boostOut(c.toObject()) });
+      } catch (error) { return fail(res, 'boost', error); }
+    });
+    app.get('/api/social/boost/post/:id', socialRead, requireAuth, async (req, res) => {
+      try {
+        const pid = oid(req.params.id);
+        const c = pid ? await AdCampaign.findOne({ post: pid, owner: req.authUser._id }).sort({ createdAt: -1 }).lean() : null;
+        return res.json({ success: true, boost: c ? await boostOut(c) : null, terms: await boostTerms(req.authUser) });
+      } catch (error) { return fail(res, 'boost of', error); }
+    });
+    app.post('/api/social/boost/:id', socialWrite, requireAuth, async (req, res) => {
+      try {
+        const id = oid(req.params.id);
+        const c = id ? await AdCampaign.findOne({ _id: id, owner: req.authUser._id, post: { $ne: null } }) : null;
+        if (!c) return res.status(404).json({ success: false, message: 'That boost is not yours.' });
+        const action = String((req.body || {}).action || '');
+        const done = c.status === 'ended' || (c.endsAt && c.endsAt <= new Date());
+        if (done && action !== 'end') return res.status(409).json({ success: false, code: 'ended', message: 'That boost has ended.' });
+        if (action === 'pause' && c.status === 'active') { c.status = 'paused'; c.stopReason = ''; }
+        else if (action === 'resume' && c.status === 'paused') {
+          if (c.budget - c.spent + 1e-9 < c.maxPerView) return res.status(409).json({ success: false, message: 'Its money is used up.' });
+          c.status = 'active'; c.stopReason = '';
+        } else if (action === 'end') { if (c.status !== 'ended') { c.status = 'ended'; c.stopReason = ''; c.endedAt = new Date(); } }
+        else return res.status(400).json({ success: false, message: 'Pick pause, resume or end.' });
+        await c.save();
+        return res.json({ success: true, boost: await boostOut(c.toObject()) });
+      } catch (error) { return fail(res, 'boost change', error); }
+    });
+    // One boosted post for this person's feed page, or null.
+    async function boostFor(req, skipIds) {
+      const me = req.authUser;
+      const ads = require('./ads');
+      const currency = await currencyOf(me);
+      if (!BOOST_PRICE[currency]) return null;
+      const where = ads.placeOf(req.query.lat, req.query.lng);
+      if (where) AdPrefs.updateOne({ userId: req.socialOwner ? req.socialOwner._id : me._id }, { $set: { currency, seenAt: new Date(), place: { lat: Math.round(where.lat * 100) / 100, lng: Math.round(where.lng * 100) / 100 } }, $setOnInsert: { userId: req.socialOwner ? req.socialOwner._id : me._id } }, { upsert: true }).catch(() => {});
+      const person = req.socialOwner || me;
+      const mine = [person._id, me._id];
+      (await User.find({ shopOwnerId: person._id }).select('_id').lean()).forEach((x) => mine.push(x._id));
+      const seen = await AdView.find({ viewer: person._id, status: { $in: ['paying', 'paid', 'skipped', 'failed'] } }).select('campaign').lean();
+      const list = await AdCampaign.find({ status: 'active', currency, post: { $ne: null }, owner: { $nin: mine }, _id: { $nin: seen.map((v) => v.campaign) }, $expr: { $gte: [{ $subtract: ['$budget', '$spent'] }, '$maxPerView'] } }).sort({ createdAt: 1 }).limit(100).lean();
+      const iso = accountCountryIso(person);
+      const fit = list.filter((c) => ads.openFor(c, c.maxPerView) && ads.inReach(c, where, iso) && !skipIds.has(String(c.post)));
+      if (!fit.length) return null;
+      // Fair turns: a random one of those that fit.
+      for (let i = fit.length - 1; i > 0; i -= 1) { const j = Math.floor(Math.random() * (i + 1)); [fit[i], fit[j]] = [fit[j], fit[i]]; }
+      for (const c of fit.slice(0, 10)) {
+        const p = await SocialPost.findOne(visible(await sideScope(req, { _id: c.post }))).lean();
+        if (!p) continue;
+        const [out] = await postsOut([p], req.socialFace);
+        if (!out || out.mine) continue;
+        const kind = (c.place && c.place.kind) || '';
+        return Object.assign(out, { boost: { id: String(c._id), price: c.maxPerView, currency: c.currency, seconds: c.seconds, label: kind === 'near' ? 'near you' : kind === 'country' ? '' : (c.place && c.place.label) || '' } });
+      }
+      return null;
+    }
 
     // ── EXPLORE ───────────────────────────────────────────────────────
     app.get('/api/social/explore', socialRead, requireAuth, async (req, res) => {

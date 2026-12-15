@@ -24,6 +24,10 @@ const adViewSchema = new mongoose.Schema(
     reserved: { type: Boolean, default: false },
     // Interested / not for me — told to the advertiser as a count only.
     liked: { type: Boolean, default: null },
+    // A boosted post: the town the viewer was nearest when they watched —
+    // a place for the poster's counts, never a point, and nothing when no
+    // place was shared.
+    town: { type: String, default: '' },
   },
   { timestamps: true }
 );

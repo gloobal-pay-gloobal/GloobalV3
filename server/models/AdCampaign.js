@@ -17,6 +17,19 @@ const adCampaignSchema = new mongoose.Schema(
     // Only for people within `km` of this point (a tea stall wants the
     // street, not the country). Empty: everyone in the currency.
     near: { lat: { type: Number, default: null }, lng: { type: Number, default: null }, km: { type: Number, default: 0 } },
+    // A boosted Soocial post (lib/social.js): the post it shows, and who it
+    // is for: people near a point (near), in towns or cities, in states, or
+    // the whole country. Its price per person is fixed (BOOST_PRICE), the
+    // same for everyone who watches it to the end. Ads & Earn never shows it.
+    post: { type: mongoose.Schema.Types.ObjectId, ref: 'SocialPost', default: null, index: true },
+    place: {
+      kind: { type: String, enum: ['', 'near', 'city', 'state', 'country'], default: '' },
+      cities: { type: [String], default: [] },
+      states: { type: [String], default: [] },
+      country: { type: String, default: '' },
+      label: { type: String, default: '' },
+    },
+    follows: { type: Number, default: 0, min: 0 },
     // Hashtags the advertiser chose (lower-case, no #): a person browsing
     // Ads by one of them is shown only ads that carry it.
     hashtags: { type: [String], default: [] },

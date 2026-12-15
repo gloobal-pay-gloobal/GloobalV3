@@ -256,6 +256,9 @@ const FRONTEND_MODULES = [
   // The blocking screen shown when a payment stops for want of a location.
   // The location note on the Send screen and the steps it shares with the modal.
   "components/dialogs/payLocation.jsx",
+  // What Near me / My location says when there is no location: phone's
+  // location off vs blocked for GLOOBAL. Needs HelpSheet (above).
+  "components/common/locationHelp.jsx",
   "components/dialogs/LocationRequiredModal.jsx",
   // The in-app notification list, read from the server. Rendered from the
   // Dashboard (below).

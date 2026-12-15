@@ -168,10 +168,18 @@ function GloobalPinMap({ at, onCancel, onConfirm, onToast }) {
     moved();
     return () => { map.off("moveend", moved); };
   }, [map]);
+  // (15 Dec) No location: a sheet says whether the phone's location is off
+  // or GLOOBAL is blocked, with the tap that fixes it. Moving the map by
+  // hand still works behind it.
+  const [locTrouble, setLocTrouble] = useState96(null);
+  const [locBusy, setLocBusy] = useState96(false);
   const here = async () => {
+    if (locBusy) return;
+    setLocBusy(true);
     const seen = await captureBrowserGeo({ timeoutMs: 12000, highAccuracy: true });
-    if (seen && seen.status === LOCATION_STATUS.AVAILABLE) { if (map) map.flyTo({ center: [seen.longitude, seen.latitude], zoom: GLOOBAL_MAP_PIN_ZOOM }); }
-    else say(seen && seen.status === LOCATION_STATUS.DENIED ? "Location is blocked for GLOOBAL. Allow it in your browser settings, or move the map by hand." : "Couldn't find your location. Move the map by hand.");
+    setLocBusy(false);
+    if (seen && seen.status === LOCATION_STATUS.AVAILABLE) { setLocTrouble(null); if (map) map.flyTo({ center: [seen.longitude, seen.latitude], zoom: GLOOBAL_MAP_PIN_ZOOM }); return; }
+    setLocTrouble(await gloobalLocationTrouble(seen));
   };
   const close = point.zoom >= GLOOBAL_MAP_PIN_MIN_ZOOM;
   const line1 = parts ? [parts.line1, parts.area].filter(Boolean).join(", ") : "";
@@ -186,6 +194,7 @@ function GloobalPinMap({ at, onCancel, onConfirm, onToast }) {
         {said ? <div role="status" data-testid="pin-said" style={{ position: "absolute", left: 14, right: 70, bottom: 40, background: T.ink, color: "#fff", fontSize: 12.5, fontWeight: 700, lineHeight: 1.4, padding: "10px 12px", borderRadius: 12 }}>{said}</div> : null}
         <div style={{ position: "absolute", right: 14, bottom: 40, display: "flex", flexDirection: "column", gap: 10, alignItems: "center" }}>
           <div style={{ borderRadius: 14, overflow: "hidden", boxShadow: T.shadowCard, display: "flex", flexDirection: "column" }}><GloobalMapButton testId="pin-zoom-in" label="Zoom in" onClick={() => map && map.zoomIn()}><MapPlus size={19} /></GloobalMapButton><GloobalMapButton testId="pin-zoom-out" label="Zoom out" onClick={() => map && map.zoomOut()} style={{ borderTop: `1px solid ${T.line}` }}><MapMinus size={19} /></GloobalMapButton></div>
+          <GloobalLocationHelp trouble={locTrouble} why="to put the pin where you are" busy={locBusy} onRetry={here} onClose={() => setLocTrouble(null)} />
           <GloobalMapButton testId="pin-here" label="My location" onClick={here} style={{ borderRadius: "50%", color: T.accent, boxShadow: T.shadowCard }}><MapLocate size={20} /></GloobalMapButton>
         </div></>}
     </div>

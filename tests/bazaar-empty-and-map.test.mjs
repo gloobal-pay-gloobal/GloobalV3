@@ -22,7 +22,7 @@ test("a circle the map switched on is switched off on leaving the map", () => {
   assert.match(fn, /setAsMap\(false\)/);
   assert.match(fn, /if \(!nearByMap\) return;/, "a distance the person chose is left alone");
   assert.match(fn, /setNearOn\(false\)/);
-  assert.match(src, /if \(!\(nearOn && here\)\) \{ setNearByMap\(true\); await toggleNear\(\); \}/);
+  assert.match(src, /if \(!\(nearOn && here\)\) \{\s+setNearByMap\(true\);[\s\S]{0,200}if \(!\(await toggleNear\(\)\)\) return;/, "the map opens only once there is a here");
   assert.match(src, /onBackToList=\{leaveMap\}/);
   assert.match(src, /setRadius\(km\);\s+setNearByMap\(false\);/, "picking a distance makes it the person's own");
 });

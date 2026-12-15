@@ -661,22 +661,36 @@ function BazaarSection({ query = "", countryIso = "", excludeSymbolId = "", owne
   // categories. They are sort orders in the filter sheet now (0184), so
   // the first view is one list.
 
-  const toggleNear = async () => {
-    if (nearOn) { setNearOn(false); return; }
-    if (here) { setNearOn(true); return; }
+  // (15 Dec) When there is no location, a sheet says what is really wrong
+  // (the phone's location is off, or GLOOBAL is blocked) with the one tap
+  // that fixes it, and carries on to the map once it works.
+  const [locTrouble, setLocTrouble] = useState62(null);
+  const afterLocate = useRef35(null);
+  const locate = async () => {
     setLocating(true);
     const seen = await captureBrowserGeo({ timeoutMs: 12000, highAccuracy: true });
     setLocating(false);
     if (seen && seen.status === LOCATION_STATUS.AVAILABLE) {
       setHere({ lat: seen.latitude, lng: seen.longitude });
       setNearOn(true);
-      return;
+      setLocTrouble(null);
+      const next = afterLocate.current;
+      afterLocate.current = null;
+      if (next) next();
+      return true;
     }
-    if (onToast) {
-      onToast(seen && seen.status === LOCATION_STATUS.DENIED
-        ? "Location is blocked for GLOOBAL. Allow it in your browser settings to use Near me."
-        : "Couldn't find your location. Try again near a window or outside.");
-    }
+    setLocTrouble(await gloobalLocationTrouble(seen));
+    return false;
+  };
+  const toggleNear = async () => {
+    if (nearOn) { setNearOn(false); return true; }
+    if (here) { setNearOn(true); return true; }
+    if (locating) return false;
+    return locate();
+  };
+  const dropLocTrouble = () => {
+    setLocTrouble(null);
+    if (afterLocate.current) { afterLocate.current = null; setNearByMap(false); }
   };
 
   const shown = (shops || []).filter((s) => s.symbolId !== excludeSymbolId);
@@ -744,7 +758,14 @@ function BazaarSection({ query = "", countryIso = "", excludeSymbolId = "", owne
   };
   const pickMap = async (on) => {
     if (!on) { leaveMap(); return; }
-    if (!(nearOn && here)) { setNearByMap(true); await toggleNear(); }
+    if (!(nearOn && here)) {
+      setNearByMap(true);
+      // Open the map only once there is a "here"; if the sheet has to help
+      // first, the map opens when the retry works.
+      afterLocate.current = () => setAsMap(true);
+      if (!(await toggleNear())) return;
+      afterLocate.current = null;
+    }
     setAsMap(true);
   };
 
@@ -766,7 +787,7 @@ function BazaarSection({ query = "", countryIso = "", excludeSymbolId = "", owne
   // a month, the kind of place and where it is, not a shop's items.
   // 0251: the "Rent" card that opened a second rent search is gone. The
   // Rent icon in Bills & Travel is the one door; the search is inside.
-  return <section aria-label="Gloobal बाज़ार">{!query && (recent.queries.length || recent.shops.length) ? <div data-bazaar-recent="" style={{ margin: "0 0 12px" }}><div style={{
+  return <section aria-label="Gloobal बाज़ार"><GloobalLocationHelp trouble={locTrouble} why="to show shops near you" busy={locating} onRetry={locate} onClose={dropLocTrouble} />{!query && (recent.queries.length || recent.shops.length) ? <div data-bazaar-recent="" style={{ margin: "0 0 12px" }}><div style={{
     display: "flex", alignItems: "center", justifyContent: "space-between", margin: "2px 2px 8px"
   }}><span style={{
     display: "inline-flex", alignItems: "center", gap: 6,

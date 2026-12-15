@@ -253,6 +253,10 @@ function createSocial({ User, rateLimit, windowMs, publicBase = '', people = nul
       const who = await cards(ans.map((x) => x.c.author));
       for (const x of ans) firstAnswers.set(String(x._id), { text: x.c.text, by: cardOf(who.get(String(x.c.author)), x.c.side) });
     }
+    // A status's numbers are its owner's alone (15 Dec 2026, the founder:
+    // "only I should see the details of like, reply"). Anyone else gets
+    // nothing but whether they liked it themselves.
+    const hush = (p) => Boolean(p.story) && !sameId(p.author, meId);
     return posts.map((p) => ({
       id: String(p._id),
       author: tied(cardOf(byId.get(String(p.author)), p.side), ties),
@@ -272,11 +276,11 @@ function createSocial({ User, rateLimit, windowMs, publicBase = '', people = nul
       tags: (p.tags || []).map((t) => ({ itemId: String(t.itemId || ''), shop: t.shopSymbolId, title: t.title, price: t.price, currency: t.currency, live: onSale.has(String(t.itemId || '')) })),
       // Selling through this post now: the pay button shows only then.
       selling: (p.tags || []).some((t) => onSale.has(String(t.itemId || ''))),
-      likes: p.likeCount || 0,
-      comments: p.commentCount || 0,
-      views: views.get(String((p.media || [])[0] && p.media[0].id)) || 0,
-      reposts: p.repostCount || 0,
-      saves: p.saveCount || 0,
+      likes: hush(p) ? 0 : p.likeCount || 0,
+      comments: hush(p) ? 0 : p.commentCount || 0,
+      views: hush(p) ? 0 : views.get(String((p.media || [])[0] && p.media[0].id)) || 0,
+      reposts: hush(p) ? 0 : p.repostCount || 0,
+      saves: hush(p) ? 0 : p.saveCount || 0,
       liked: likedSet.has(String(p._id)),
       reposted: repostedSet.has(String(p._id)),
       saved: savedSet.has(String(p._id)),
@@ -1032,6 +1036,7 @@ function createSocial({ User, rateLimit, windowMs, publicBase = '', people = nul
           SocialComment.find({ post: st._id, removedAt: null, author: { $ne: st.author } }).sort({ createdAt: 1 }).limit(300).lean(),
         ]);
         const liked = new Set(likes.map((l) => String(l.from)));
+        const likedAt = new Map(likes.map((l) => [String(l.from), l.createdAt]));
         const said = new Map();
         for (const c of replies) { const k = faceKey(c.author, c.side || 'self'); if (!said.has(k)) said.set(k, []); said.get(k).push({ text: c.text, at: c.createdAt }); }
         // Someone who replied or liked without a recorded view (an older
@@ -1041,7 +1046,7 @@ function createSocial({ User, rateLimit, windowMs, publicBase = '', people = nul
         for (const c of replies) { const k = faceKey(c.author, c.side || 'self'); if (!have.has(k)) { have.add(k); rows.push({ who: c.author, side: c.side || 'self', at: c.createdAt }); } }
         for (const l of likes) if (![...have].some((k) => k.startsWith(String(l.from)))) { have.add(faceKey(l.from, 'self')); rows.push({ who: l.from, side: 'self', at: l.createdAt }); }
         const byId = await cards(rows.map((r) => r.who));
-        const viewers = rows.map((r) => ({ who: cardOf(byId.get(String(r.who)), r.side), at: r.at, liked: liked.has(String(r.who)), replies: said.get(faceKey(r.who, r.side)) || [] })).filter((v) => v.who)
+        const viewers = rows.map((r) => ({ who: cardOf(byId.get(String(r.who)), r.side), at: r.at, liked: liked.has(String(r.who)), likedAt: likedAt.get(String(r.who)) || null, replies: said.get(faceKey(r.who, r.side)) || [] })).filter((v) => v.who)
           .sort((a, b) => (b.replies.length ? 1 : 0) - (a.replies.length ? 1 : 0) || Number(b.liked) - Number(a.liked) || new Date(b.at) - new Date(a.at));
         return res.json({ success: true, count: viewers.length, likes: viewers.filter((v) => v.liked).length, replies: viewers.filter((v) => v.replies.length).length, viewers });
       } catch (error) { return fail(res, 'story viewers', error); }
@@ -1272,7 +1277,8 @@ function createSocial({ User, rateLimit, windowMs, publicBase = '', people = nul
           if (r.deletedCount) await SocialPost.updateOne({ _id: post._id, likeCount: { $gt: 0 } }, { $inc: { likeCount: -1 } });
         }
         const fresh = await SocialPost.findById(post._id).select('likeCount').lean();
-        return res.json({ success: true, liked: on, likes: fresh ? fresh.likeCount : 0 });
+        const hushed = post.story && !sameId(post.author, me._id);
+        return res.json({ success: true, liked: on, likes: hushed ? 0 : fresh ? fresh.likeCount : 0 });
       } catch (error) { return fail(res, 'like', error); }
     });
 

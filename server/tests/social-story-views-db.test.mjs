@@ -128,6 +128,16 @@ async function run() {
   const vRow = (seen.body?.viewers || []).find((v) => v.who.name === "Vani Viewer");
   check("two watched, one liked, two replied", seen.status === 200 && seen.body.count === 2 && seen.body.likes === 1 && seen.body.replies === 2, j(seen.body && { count: seen.body.count, likes: seen.body.likes, replies: seen.body.replies }));
   check("V's row: liked, and the words", vRow && vRow.liked === true && vRow.replies[0].text === "Looks so peaceful!", j(vRow));
+  check("each like says when (for the floating hearts)", vRow && vRow.likedAt && !Number.isNaN(new Date(vRow.likedAt).getTime()), j(vRow));
+  const vList = await call("GET", "/api/social/stories", { token: tokens.V });
+  const vItem = (vList.body?.people || []).flatMap((g) => g.items).find((x) => x.id === s1);
+  check("someone else gets no numbers on a status, only their own like", vItem && vItem.likes === 0 && vItem.comments === 0 && vItem.views === 0 && vItem.liked === true, j(vItem && { likes: vItem.likes, comments: vItem.comments, liked: vItem.liked }));
+  const oList = await call("GET", "/api/social/stories", { token: tokens.O });
+  const oItem = (oList.body?.people || []).flatMap((g) => g.items).find((x) => x.id === s1);
+  check("the owner gets them", oItem && oItem.likes === 1 && oItem.comments === 2, j(oItem && { likes: oItem.likes, comments: oItem.comments }));
+  const wLike = await call("POST", `/api/social/posts/${s1}/like`, { token: tokens.W, body: { on: true } });
+  check("liking someone's status tells you no count", wLike.status === 200 && wLike.body.likes === 0, j(wLike.body));
+  await call("POST", `/api/social/posts/${s1}/like`, { token: tokens.W, body: { on: false } });
   const notYours = await call("GET", `/api/social/stories/${s1}/viewers`, { token: tokens.V });
   check("nobody else can see who watched", notYours.status === 403 && notYours.body.code === "not_yours", j(notYours.body));
   const act = await call("GET", "/api/social/activity", { token: tokens.O });

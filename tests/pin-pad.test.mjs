@@ -41,7 +41,7 @@ describe("a PIN is not printed under the pad", () => {
     assert.equal(auth.split("<PhoneDialPad").length - 1, 0, "a PIN screen is back on the phone pad, which prints its value");
     assert.ok((auth.match(/<GloobalPinPanel/g) || []).length >= 2, "the PIN screens no longer share one panel");
     const panel = strip(readSource("frontend/components/inputs/pinPanel.jsx"));
-    assert.match(panel, /\{ch \? \(revealed\s*\n?\s*\? <span/, "a digit is drawn without being asked for");
+    assert.match(panel, /\{ch \? \(revealed(?: && !shuffled)?\s*\n?\s*\? <span/, "a digit is drawn without being asked for");
   });
 
   test("the digits still show where the digits are the point", () => {

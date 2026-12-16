@@ -162,15 +162,19 @@ function BankError({ children }) {
 }
 
 // Plain digits, no letters under them — the same pad the mobile number uses.
-function BankKeypad({ onDigit, onDelete }) {
-  const keys = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "", "0", "del"];
-  return <div style={{ display: "grid", gridTemplateColumns: "repeat(3,1fr)", gap: 8, flexShrink: 0 }}>{keys.map((k, i) => k === "" ? <span key={i} /> : <button
+// With `pin`, the digits are shuffled and a pressed key doesn't light up,
+// like GLOOBAL's PIN screen (see gloobalPinShuffleOn in pinPanel.jsx).
+function BankKeypad({ onDigit, onDelete, pin = false }) {
+  const [order] = useStateBank(() => gloobalPinDigits(pin && gloobalPinShuffleOn()));
+  const still = pin && gloobalPinShuffleOn();
+  const keys = [...order.slice(0, 9), "", order[9], "del"];
+  return <div data-testid={pin ? "bank-pin-keys" : undefined} data-shuffled={still ? "yes" : "no"} style={{ display: "grid", gridTemplateColumns: "repeat(3,1fr)", gap: 8, flexShrink: 0 }}>{keys.map((k, i) => k === "" ? <span key={i} /> : <button
     key={i}
     type="button"
     aria-label={k === "del" ? "Delete" : k}
-    onClick={() => (k === "del" ? onDelete() : onDigit(k))}
-    className="v2-tap"
-    style={{ height: 52, borderRadius: 14, border: "none", cursor: "pointer", fontFamily: T.fontDisplay, fontSize: 22, fontWeight: 700, color: T.ink, display: "flex", alignItems: "center", justifyContent: "center", background: k === "del" ? "transparent" : T.surface, boxShadow: k === "del" ? "none" : T.shadowCard }}
+    onClick={(e) => { if (still) gloobalPinBuzz(); if (k === "del") onDelete(); else onDigit(k); if (still && e.currentTarget.blur) e.currentTarget.blur(); }}
+    className={still && k !== "del" ? undefined : "v2-tap"}
+    style={{ height: 52, borderRadius: 14, border: "none", cursor: "pointer", fontFamily: T.fontDisplay, fontSize: 22, fontWeight: 700, color: T.ink, display: "flex", alignItems: "center", justifyContent: "center", background: k === "del" ? "transparent" : T.surface, boxShadow: k === "del" ? "none" : T.shadowCard, WebkitTapHighlightColor: "transparent", outline: "none" }}
   >{k === "del" ? <DeleteBk size={22} color={T.inkSoft} /> : k}</button>)}</div>;
 }
 // A physical keyboard types into the same pads on a laptop.
@@ -561,7 +565,7 @@ function BankOpenFlow({ symbolId, myName = "", mobileNumber = "", dialCountry, i
       <div style={{ display: "flex", gap: 14, marginTop: 22 }} aria-label={`${pin.length} digits entered`}>{Array.from({ length: 6 }, (_, i) => <span key={i} style={{ width: 15, height: 15, borderRadius: "50%", background: i < pin.length ? T.accent : "transparent", boxShadow: i < pin.length ? "none" : `inset 0 0 0 2px ${T.line}` }} />)}</div>
       <div style={{ marginTop: 16, width: "100%" }}><BankError>{error}</BankError></div>
     </div>;
-    foot = <><BankKeypad onDigit={typePin} onDelete={deletePin} /><div style={{ height: 12 }} /><BankCta testId="bank-open" disabled={pin.length < 4} onClick={() => openAccount(pin)}>Open my account</BankCta></>;
+    foot = <><BankKeypad pin onDigit={typePin} onDelete={deletePin} /><div style={{ height: 12 }} /><BankCta testId="bank-open" disabled={pin.length < 4} onClick={() => openAccount(pin)}>Open my account</BankCta></>;
   }
 
   if (screen === "opening") {

@@ -331,6 +331,9 @@ const userSchema = new mongoose.Schema({
     // Whether the app should demand a credential when it is opened, rather
     // than restoring straight to the dashboard.
     appLock: { type: Boolean, default: false },
+    // (16 Dec) Shuffle the PIN pad's digits every time. Off unless the person
+    // turns it on; kept on the account so a new phone follows the choice.
+    pinShuffle: { type: Boolean, default: false },
     // Creator payments: a chime and the amount spoken aloud when a payment
     // to the creator side is confirmed, like a shop counter's soundbox.
     paymentSound: { type: Boolean, default: true },

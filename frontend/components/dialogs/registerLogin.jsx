@@ -570,11 +570,11 @@ function CountryPickerScreen({ topCountries, countries, search, onSearch, onSele
     }}
   ><FlagEmoji flag={c.flag} size={30} radius={9} dropShadow={`drop-shadow(0 1px 3px rgba(${T.accentDeepRgb},0.12))`} /><span style={{ flex: 1, fontSize: 14, color: T.ink, fontWeight: 600 }}>{c.name}</span><span style={{ fontSize: 13, color: T.inkFaint, fontWeight: 600 }}>{c.dialCode}</span></button>)}</div>}</div></div>;
 }
-function PinScreen({ value, length, onChange, onSubmit, onBack, revealed, onToggleReveal, busy }) {
+function PinScreen({ value, length, onChange, onSubmit, onBack, revealed, onToggleReveal, busy, error = "" }) {
   // The shared PIN screen (components/inputs/pinPanel.jsx).
   return <div
     style={{ position: "fixed", inset: 0, zIndex: 100, background: T.bg, display: "flex", flexDirection: "column", fontFamily: T.fontBody, padding: "calc(14px + env(safe-area-inset-top, 0px)) 18px calc(22px + env(safe-area-inset-bottom, 0px))", boxSizing: "border-box", overflowY: "auto" }}
-  ><GloobalPinPanel title="Choose your PIN" note="6 digits you'll use to sign in and to confirm payments. Don't share it." length={length} value={value} onChange={onChange} onSubmit={onSubmit} onBack={onBack} revealed={revealed} onToggleReveal={onToggleReveal} busy={busy} /></div>;
+  ><GloobalPinPanel title="Choose your PIN" note="6 digits you'll use to sign in and to confirm payments. Don't share it." length={length} value={value} onChange={onChange} onSubmit={onSubmit} onBack={onBack} revealed={revealed} onToggleReveal={onToggleReveal} busy={busy} error={error} /></div>;
 }
 // ── SAYING WHAT THE WAIT IS ─────────────────────────────────────────────
 //

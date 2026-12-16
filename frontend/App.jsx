@@ -2330,6 +2330,8 @@ function GloobalId() {
   // What the backend returned for this account. The whole app keys off
   // registeredUser.symbolId once past registration.
   const [registeredUser, setRegisteredUser] = useState19(null);
+  // The account's "Shuffle PIN keys" choice follows the person to every phone.
+  useEffect15(() => { gloobalPinShuffleFromAccount(registeredUser); }, [registeredUser && registeredUser.securitySettings && registeredUser.securitySettings.pinShuffle]);
   // Reconcile this account's photo with the server once per signed-in
   // session: on reaching the dashboard (after a PIN login, a passkey login or
   // a finished registration — the only ways there, and all of them leave a

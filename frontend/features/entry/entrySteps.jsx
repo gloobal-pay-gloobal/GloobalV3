@@ -445,7 +445,12 @@ function GloobalJoinFlow({ initialCountry = null, initialDigits = "", mark, back
     if (!docType || name.trim().length < 2 || photo === G_LOGO_DATA_URI) return;
     to("pin");
   };
-  const createIt = () => run(async () => {
+  const createIt = () => {
+    // (16 Dec) Turn away the PINs anyone would try first.
+    if (pin.length === 6 && gloobalPinTooEasy(pin)) { setPin(""); setError("Too easy to guess (like 123456 or 111111). Pick 6 digits without a run or repeat."); return; }
+    return createItNow();
+  };
+  const createItNow = () => run(async () => {
     if (pin.length !== 6) return;
     try {
       const made = await gloobalCreateAccount({ fullName: name, mobileNumber, symbolId, countryIso: country && country.iso, referredBy: referral, pin, photo, live });
@@ -468,7 +473,7 @@ function GloobalJoinFlow({ initialCountry = null, initialDigits = "", mark, back
   } else if (step === "profile") {
     screen = <ProfileSetupScreen onBack={back} onSubmit={finishProfile} photo={photo} onChangePhoto={setPhoto} onLiveResult={setLive} docType={docType} onSelectDocType={setDocType} name={name} onChangeName={setName} />;
   } else if (step === "pin") {
-    screen = <PinScreen value={pin} length={6} onChange={(v) => { setError(""); setPin(v); }} onSubmit={createIt} onBack={back} revealed={pinShown} onToggleReveal={() => setPinShown((s) => !s)} busy={busy} />;
+    screen = <PinScreen value={pin} length={6} onChange={(v) => { if (v) setError(""); setPin(v); }} onSubmit={createIt} onBack={back} revealed={pinShown} onToggleReveal={() => setPinShown((s) => !s)} busy={busy} error={error} />;
   }
   return <div data-testid="gloobal-join" data-step={step} style={{ position: "absolute", inset: 0, zIndex: 40, background: background || T.bg }}>
     {screen}

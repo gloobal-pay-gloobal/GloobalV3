@@ -2176,6 +2176,10 @@ function DashboardScreen({ dialCountry, onLogout, onOpenSend, onPayCreator, onPa
       setChangePinError("Your new PIN must be 4 to 6 digits.");
       return;
     }
+    if (gloobalPinTooEasy(changePinNext)) {
+      setChangePinError("Too easy to guess (like 123456 or 111111). Pick 6 digits without a run or repeat.");
+      return;
+    }
     if (changePinNext !== changePinConfirm) {
       setChangePinError("The two new PINs don't match.");
       return;
@@ -5282,7 +5286,7 @@ function DashboardScreen({ dialCountry, onLogout, onOpenSend, onPayCreator, onPa
       onClick={() => choosePaymentCheck(key)}
       style={{ width: "100%", display: "flex", alignItems: "center", gap: 12, textAlign: "left", padding: "10px 12px", marginTop: 6, borderRadius: 14, border: `1.5px solid ${on ? T.accent : T.line}`, background: on ? T.accentSoft : T.surface, cursor: "pointer", fontFamily: "inherit" }}
     ><span style={{ width: 18, height: 18, borderRadius: "50%", border: `2px solid ${on ? T.accent : T.inkFaint}`, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>{on && <span style={{ width: 8, height: 8, borderRadius: "50%", background: T.accent }} />}</span><span><span style={{ display: "block", fontSize: 13, fontWeight: 800, color: T.ink }}>{title}</span><span style={{ display: "block", fontSize: 11.5, fontWeight: 600, color: T.inkSoft, marginTop: 1 }}>{sub}</span></span></button>;
-  })}<div style={{ fontSize: 11, fontWeight: 600, color: T.inkFaint, marginTop: 10, lineHeight: 1.45 }}>₹1 lakh or more always needs your PIN and a face check. Money to an outside bank always needs your PIN.</div></div><GloobalPasskeyRow symbolId={currentSymbolId || myGloobalId} onRemoved={(r) => { if (paymentCheckNow === "device" && onUpdateSecuritySettings) onUpdateSecuritySettings({ paymentCheck: "pin" }); showToast2("Fingerprint / Face ID removed"); }} /><GloobalSignOutOthersRow symbolId={currentSymbolId || myGloobalId} /><button
+  })}<div style={{ fontSize: 11, fontWeight: 600, color: T.inkFaint, marginTop: 10, lineHeight: 1.45 }}>₹1 lakh or more always needs your PIN and a face check. Money to an outside bank always needs your PIN.</div></div><GloobalPasskeyRow symbolId={currentSymbolId || myGloobalId} onRemoved={(r) => { if (paymentCheckNow === "device" && onUpdateSecuritySettings) onUpdateSecuritySettings({ paymentCheck: "pin" }); showToast2("Fingerprint / Face ID removed"); }} /><GloobalPinShuffleRow onSave={onUpdateSecuritySettings ? (v) => onUpdateSecuritySettings({ pinShuffle: v }) : undefined} symbolId={currentSymbolId || myGloobalId} /><GloobalSignOutOthersRow symbolId={currentSymbolId || myGloobalId} /><button
     onClick={() => setShowChangePin(true)}
     className="v2-row"
     style={{ width: "100%", display: "flex", alignItems: "center", justifyContent: "space-between", padding: "15px 18px", border: "none", borderTop: `1px solid ${T.line}`, background: "none", cursor: "pointer", textAlign: "left" }}
@@ -5933,19 +5937,7 @@ function DashboardScreen({ dialCountry, onLogout, onOpenSend, onPayCreator, onPa
     ["Current PIN", changePinCurrent, setChangePinCurrent, "current-pin"],
     ["New PIN", changePinNext, setChangePinNext, "new-pin"],
     ["Confirm new PIN", changePinConfirm, setChangePinConfirm, "confirm-pin"]
-  ].map(([label, value, setValue, id], i) => <div key={id} style={{ padding: "14px 16px", borderTop: i === 0 ? "none" : `1px solid ${T.line}` }}><label htmlFor={id} style={{ display: "block", fontSize: 11, fontWeight: 800, color: T.inkFaint, textTransform: "uppercase", letterSpacing: 0.4, marginBottom: 6 }}>{label}</label><input
-    id={id}
-    type="password"
-    inputMode="numeric"
-    autoComplete={id === "current-pin" ? "current-password" : "new-password"}
-    value={value}
-    maxLength={6}
-    onChange={(e) => {
-      setChangePinError(null);
-      setValue(e.target.value.replace(/\D/g, "").slice(0, 6));
-    }}
-    style={{ width: "100%", border: "none", outline: "none", background: "none", fontSize: 18, letterSpacing: 6, color: T.ink, fontFamily: "inherit" }}
-  /></div>)}</div>{changePinError && <div role="alert" style={{ fontSize: 12.5, color: T.negative || "#DC2626", padding: "0 4px", lineHeight: 1.5 }}>{changePinError}</div>}<div style={{ fontSize: 11.5, color: T.inkFaint, lineHeight: 1.5, padding: "0 4px" }}>
+  ].map(([label, value, setValue, id], i) => <div key={id} style={{ padding: "14px 16px", borderTop: i === 0 ? "none" : `1px solid ${T.line}` }}><label htmlFor={id} style={{ display: "block", fontSize: 11, fontWeight: 800, color: T.inkFaint, textTransform: "uppercase", letterSpacing: 0.4, marginBottom: 6 }}>{label}</label><GloobalPinField testid={id} value={value} onChange={(v) => { setChangePinError(null); setValue(v); }} title={label} note={id === "new-pin" ? "6 digits. Not a run like 123456 or a repeat like 111111." : ""} /></div>)}</div>{changePinError && <div role="alert" style={{ fontSize: 12.5, color: T.negative || "#DC2626", padding: "0 4px", lineHeight: 1.5 }}>{changePinError}</div>}<div style={{ fontSize: 11.5, color: T.inkFaint, lineHeight: 1.5, padding: "0 4px" }}>
               Changing your PIN signs you out everywhere else. You'll stay signed in on this device.
             </div><button
     onClick={submitChangePin}

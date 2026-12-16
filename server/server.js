@@ -888,6 +888,7 @@ const publicUserPayload = async (user) => {
     securitySettings: {
       biometricLogin: user.securitySettings?.biometricLogin !== false,
       appLock: user.securitySettings?.appLock === true,
+      pinShuffle: user.securitySettings?.pinShuffle === true,
       // Creator payments: a chime and the amount spoken aloud. On unless
       // switched off.
       paymentSound: user.securitySettings?.paymentSound !== false,
@@ -2270,6 +2271,13 @@ app.patch(
           return res.status(400).json({ success: false, message: 'appLock must be true or false.' });
         }
         update['securitySettings.appLock'] = req.body.appLock;
+      }
+
+      if (Object.prototype.hasOwnProperty.call(req.body || {}, 'pinShuffle')) {
+        if (typeof req.body.pinShuffle !== 'boolean') {
+          return res.status(400).json({ success: false, message: 'pinShuffle must be true or false.' });
+        }
+        update['securitySettings.pinShuffle'] = req.body.pinShuffle;
       }
 
       if (Object.prototype.hasOwnProperty.call(req.body || {}, 'paymentSound')) {

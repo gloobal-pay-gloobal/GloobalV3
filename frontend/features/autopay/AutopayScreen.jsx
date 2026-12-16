@@ -209,7 +209,7 @@ function AutopayAdd({ myId, kindStart = "", onCancel, onSaved, onOpenRent, onToa
       <span>On</span><b style={{ color: T.ink, textAlign: "right" }}>the {rentOrdinal(day)}</b>
       <span>From</span><b style={{ color: T.ink, textAlign: "right" }}>Your GLOOBAL balance</b>
     </div>
-    <input data-testid="autopay-pin" type="password" inputMode="numeric" value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, "").slice(0, 6))} placeholder="••••••" aria-label="Your PIN" style={{ width: "100%", boxSizing: "border-box", border: "none", borderRadius: 16, padding: "13px 14px", fontSize: 22, letterSpacing: 8, fontWeight: 800, textAlign: "center", background: T.surface, boxShadow: T.shadowCard, color: T.ink, outline: "none", fontFamily: "inherit" }} />
+    <GloobalPinField testid="autopay-pin" value={pin} onChange={setPin} title="Approve autopay" note="Enter your PIN" />
     <div style={{ display: "flex", gap: 9, alignItems: "flex-start", background: T.surfaceAlt, borderRadius: 14, padding: "10px 12px", fontSize: 11.5, color: T.inkSoft, fontWeight: 600, lineHeight: 1.45 }}><AutopaySafeIcon size={15} color={T.accent} style={{ flexShrink: 0, marginTop: 1 }} /><span>If your balance is short on the day, nothing is sent and you get a note with a tap to pay. You can switch it to ask you first, or remove it, at any time.</span></div>
   </>, cta("Turn on autopay", save, !/^\d{4,6}$/.test(pin), "autopay-save"));
 }

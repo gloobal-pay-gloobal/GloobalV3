@@ -60,6 +60,8 @@ const SocialStoryView = require('../models/SocialStoryView');
 const AdCampaign = require('../models/AdCampaign');
 const AdView = require('../models/AdView');
 const AdPrefs = require('../models/AdPrefs');
+const Transaction = require('../models/Transaction');
+const Notification = require('../models/Notification');
 const boostPlaces = require('./boostPlaces');
 const { accountCountryIso } = require('./accountCountry');
 const CreatorItem = require('../models/CreatorItem');
@@ -1150,8 +1152,23 @@ function createSocial({ User, rateLimit, windowMs, publicBase = '', people = nul
       const views = await AdView.aggregate([{ $match: { campaign: c._id, status: 'paid' } }, { $group: { _id: '$town', n: { $sum: 1 } } }]);
       const towns = views.filter((v) => v._id).sort((a, b) => b.n - a.n).slice(0, 5).map((v) => ({ town: v._id, people: v.n }));
       const follows = await SocialLink.countDocuments({ kind: 'follow', to: c.owner, createdAt: { $gte: c.createdAt, ...(c.endedAt ? { $lte: c.endedAt } : {}) } });
+      // Bought after watching (15 Dec, the founder's loop): a payment from
+      // someone the boost paid to the poster, within 7 days of watching.
+      const watched = await AdView.find({ campaign: c._id, status: 'paid' }).select('viewer paidAt startedAt').limit(5000).lean();
+      let buyers = 0; let bought = 0;
+      if (watched.length) {
+        const pays = await Transaction.find({ fromUserId: { $in: watched.map((v) => v.viewer) }, toUserId: c.owner, status: 'success', type: { $in: ['send', 'qr_payment'] }, createdAt: { $gte: c.createdAt } }).select('fromUserId amount currency createdAt').limit(5000).lean();
+        const when = new Map(watched.map((v) => [String(v.viewer), new Date(v.paidAt || v.startedAt).getTime()]));
+        const who = new Set();
+        for (const t of pays) {
+          const at = when.get(String(t.fromUserId));
+          const tt = new Date(t.createdAt).getTime();
+          if (at && tt >= at && tt <= at + 7 * 864e5 && t.currency === c.currency) { bought += Number(t.amount) || 0; who.add(String(t.fromUserId)); }
+        }
+        buyers = who.size;
+      }
       const ended = c.status === 'ended' || (c.endsAt && new Date(c.endsAt) <= new Date());
-      return { id: String(c._id), post: String(c.post), status: ended ? 'ended' : c.status, stopReason: c.stopReason || (ended && c.status !== 'ended' ? 'time' : ''), currency: c.currency, price: c.maxPerView, budget: c.budget, spent: Math.round(c.spent * 100) / 100, left: Math.max(0, Math.round((c.budget - c.spent) * 100) / 100), people: c.views, follows, days: c.days, endsAt: c.endsAt, label: (c.place && c.place.label) || '', kind: (c.place && c.place.kind) || '', towns, at: c.createdAt };
+      return { id: String(c._id), post: String(c.post), status: ended ? 'ended' : c.status, stopReason: c.stopReason || (ended && c.status !== 'ended' ? 'time' : ''), currency: c.currency, price: c.maxPerView, budget: c.budget, spent: Math.round(c.spent * 100) / 100, left: Math.max(0, Math.round((c.budget - c.spent) * 100) / 100), people: c.views, follows, days: c.days, endsAt: c.endsAt, label: (c.place && c.place.label) || '', kind: (c.place && c.place.kind) || '', towns, buyers, bought: Math.round(bought * 100) / 100, at: c.createdAt };
     };
     app.post('/api/social/boost', socialWrite, requireAuth, requireOn, async (req, res) => {
       try {
@@ -1215,6 +1232,27 @@ function createSocial({ User, rateLimit, windowMs, publicBase = '', people = nul
         return res.json({ success: true, boost: await boostOut(c.toObject()) });
       } catch (error) { return fail(res, 'boost change', error); }
     });
+    // A boost that finished (its money used, or its days over) is told to
+    // its poster once, with what it did. Swept every few minutes.
+    async function boostsFinished() {
+      const now = new Date();
+      await AdCampaign.updateMany({ post: { $ne: null }, status: { $in: ['active', 'paused'] }, endsAt: { $ne: null, $lte: now } }, { $set: { status: 'ended', stopReason: 'time', endedAt: now } });
+      const done = await AdCampaign.find({ post: { $ne: null }, status: 'ended', doneToldAt: null, stopReason: { $in: ['done', 'time'] } }).limit(50).lean();
+      for (const c of done) {
+        const claimed = await AdCampaign.updateOne({ _id: c._id, doneToldAt: null }, { $set: { doneToldAt: now } });
+        if (!claimed.modifiedCount) continue;
+        const b = await boostOut(c);
+        const bits = [`${b.people} ${b.people === 1 ? 'person' : 'people'} watched`, `${b.follows} new ${b.follows === 1 ? 'follower' : 'followers'}`];
+        if (b.buyers) bits.push(`${b.buyers} paid you after`);
+        const title = c.stopReason === 'done' ? 'Your boost has finished: its money is used' : 'Your boost has finished';
+        const message = `${bits.join(' · ')}. ${b.currency} ${b.spent} paid to the people who watched.`;
+        await Notification.create({ userId: c.owner, type: 'system', title, message, metadata: { adCampaignId: String(c._id), socialPostId: String(c.post) } }).catch(() => {});
+        tellPhone(c.owner, { title, body: message, url: `/?social=boost&post=${String(c.post)}`, tag: `social-boost-${String(c._id)}` });
+      }
+    }
+    app.locals = app.locals || {}; app.locals.boostsFinished = boostsFinished; app.locals.boostOut = boostOut;
+    if (process.env.NODE_ENV !== 'test') { const sweep = setInterval(() => { boostsFinished().catch((e) => console.error('boost sweep:', e.message)); }, Number(process.env.BOOST_SWEEP_MS) || 5 * 60 * 1000); if (sweep.unref) sweep.unref(); }
+
     // One boosted post for this person's feed page, or null.
     async function boostFor(req, skipIds) {
       const me = req.authUser;

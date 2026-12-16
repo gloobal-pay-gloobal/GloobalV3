@@ -72,6 +72,8 @@
 
 const mongoose = require('mongoose');
 const HellooConversation = require('../models/HellooConversation');
+const AdView = require('../models/AdView');
+const AdCampaign = require('../models/AdCampaign');
 const HellooMessage = require('../models/HellooMessage');
 const HellooVoice = require('../models/HellooVoice');
 const HellooBlock = require('../models/HellooBlock');
@@ -3308,6 +3310,41 @@ function createHelloo(deps) {
       return { total, gaveBack, rows };
     }
 
+    // Money in from watching ads and boosted posts, and money out on my
+    // own boosts and ads, for one month (16 Dec: the Earned / Spent view).
+    const r2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
+    async function watchedFor(meId, from, to) {
+      const views = await AdView.find({ viewer: meId, status: 'paid', paidAt: { $gte: from, $lt: to } })
+        .sort({ paidAt: -1 }).limit(500).select('campaign amount paidAt').lean();
+      if (!views.length) return { total: 0, ads: 0, boosts: 0, rows: [] };
+      const camps = await AdCampaign.find({ _id: { $in: views.map((v) => v.campaign) } }).select('owner title post').lean();
+      const byId = new Map(camps.map((c) => [String(c._id), c]));
+      const owners = await cardsFor([...new Set(camps.map((c) => String(c.owner)))]);
+      let ads = 0; let boosts = 0;
+      const rows = views.map((v) => {
+        const c = byId.get(String(v.campaign)) || {};
+        const boost = Boolean(c.post);
+        if (boost) boosts += v.amount || 0; else ads += v.amount || 0;
+        return { amount: r2(v.amount), at: v.paidAt, boost, title: c.title || '', post: c.post ? String(c.post) : '', from: c.owner ? owners.get(String(c.owner)) || null : null };
+      });
+      return { total: r2(ads + boosts), ads: r2(ads), boosts: r2(boosts), rows: rows.slice(0, 100) };
+    }
+    async function spentFor(app, meId, from, to) {
+      const camps = await AdCampaign.find({ owner: meId, createdAt: { $lt: to }, $or: [{ endedAt: null }, { endedAt: { $gte: from } }] })
+        .sort({ createdAt: -1 }).limit(30).lean();
+      const out = app.locals && app.locals.boostOut;
+      const rows = [];
+      for (const c of camps) {
+        const base = { id: String(c._id), title: c.title || '', boost: Boolean(c.post), post: c.post ? String(c.post) : '', spent: r2(c.spent), budget: r2(c.budget), people: c.views || 0, status: c.status, at: c.createdAt };
+        if (c.post && out) {
+          const b = await out(c);
+          rows.push({ ...base, status: b.status, follows: b.follows, buyers: b.buyers, bought: b.bought, label: b.label });
+        } else rows.push({ ...base, follows: 0, buyers: 0, bought: 0, label: '' });
+      }
+      const sum = (k) => r2(rows.reduce((n, r) => n + (r[k] || 0), 0));
+      return { total: sum('spent'), people: rows.reduce((n, r) => n + r.people, 0), buyers: rows.reduce((n, r) => n + r.buyers, 0), bought: sum('bought'), rows };
+    }
+
     const monthRange = (month) => {
       const m = /^(\d{4})-(\d{2})$/.exec(String(month || ''));
       const now = new Date();
@@ -3323,7 +3360,7 @@ function createHelloo(deps) {
         const allowedIds = (reach.allowed || []).slice(-300);
         const people = await cardsFor(allowedIds);
         const [from, to] = monthRange();
-        const earned = await earningsFor(me, from, to);
+        const [earned, watched] = await Promise.all([earningsFor(me, from, to), watchedFor(me, from, to)]);
         const turnedAway = await HellooAsk.countDocuments({ to: me, status: 'declined', answeredAt: { $gte: from, $lt: to } });
         return res.json({
           success: true,
@@ -3335,7 +3372,7 @@ function createHelloo(deps) {
           hideLastSeen: Boolean(reach.hideLastSeen),
           pushText: reach.pushText !== false,
           picture: pictureOut(reach.picture),
-          month: { earned: earned.total, gaveBack: earned.gaveBack, payers: earned.rows.length, turnedAway },
+          month: { earned: earned.total, gaveBack: earned.gaveBack, payers: earned.rows.length, turnedAway, watched: watched.total },
         });
       } catch (error) {
         console.error('Helloo reach error:', error);
@@ -3585,7 +3622,8 @@ function createHelloo(deps) {
     app.get('/api/helloo/earnings', hellooRead, requireAuth, async (req, res) => {
       try {
         const [from, to] = monthRange(req.query.month);
-        const earned = await earningsFor(req.authUser._id, from, to);
+        const me = req.authUser._id;
+        const [earned, watched, spent] = await Promise.all([earningsFor(me, from, to), watchedFor(me, from, to), spentFor(req.app, me, from, to)]);
         return res.json({
           success: true,
           currency: await currencyOf(req.authUser),
@@ -3593,6 +3631,8 @@ function createHelloo(deps) {
           total: earned.total,
           gaveBack: earned.gaveBack,
           rows: earned.rows,
+          watched,
+          spent,
         });
       } catch (error) {
         console.error('Helloo earnings error:', error);

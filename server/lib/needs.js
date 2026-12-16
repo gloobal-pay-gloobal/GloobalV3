@@ -51,6 +51,26 @@ const hasPlace = (n) => Boolean(n.place && n.place.lat !== null && n.place.lat !
 // Most wanted first; between equals, the newer one.
 const byWanted = (a, b) => (b.wants.length - a.wants.length) || (new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
 
+// Shops a need is told to (15 Dec 2026, the founder's loop: what people ask
+// for nearby should reach the shops that sell it). By the need's kind, and
+// by the words in it matched against the बाज़ार's category words.
+const NEED_KIND_SHOPS = {
+  food: ['food', 'sweets', 'grocery', 'farm'], daily: ['grocery', 'home'], repair: ['repair', 'work', 'building', 'electronics'],
+  home: ['home', 'building', 'work'], health: ['health', 'beauty'], learning: ['education'], transport: ['travel'], other: [],
+};
+const NEED_SHOPS_TOLD = 30;      // at most this many shops told about one need
+const NEED_SHOP_DAY_CAP = 10;    // and a shop is told at most this many needs a day
+function needShopKinds(need, bazaar, looseKey) {
+  const out = new Set(NEED_KIND_SHOPS[need.category] || []);
+  const words = String(need.title || '').split(/[\s.,]+/).map(looseKey).filter((w) => w.length >= 4);
+  for (const [cat, list] of Object.entries(bazaar.BAZAAR_CATEGORY_WORDS)) {
+    const keys = list.concat([cat]).map(looseKey).filter((k) => k.length >= 4);
+    if (words.some((w) => keys.some((k) => k === w || (w.length >= 5 && k.startsWith(w)) || (k.length >= 5 && w.startsWith(k))))) out.add(cat);
+  }
+  out.delete('other'); out.delete('community'); out.delete('creator');
+  return [...out];
+}
+
 function createNeeds({ User, Need = require('../models/Need'), Notification = require('../models/Notification'), rateLimit, windowMs, currencyOf, now = () => Date.now() }) {
   const needsRead = rateLimit({ name: 'needs-read', max: 600, windowMs });
   const needsWrite = rateLimit({ name: 'needs-write', max: 60, windowMs });
@@ -86,6 +106,40 @@ function createNeeds({ User, Need = require('../models/Need'), Notification = re
     const gone = (res) => res.status(404).json({ success: false, code: 'gone', message: 'That is not here any more.' });
     const findOpen = async (req) => { const id = oid(req.params.id); const n = id ? await Need.findById(id) : null; return n && n.status === 'open' && new Date(n.expiresAt).getTime() > now() ? n : null; };
 
+    // A new need is told to the nearest shops that sell that kind of thing,
+    // within the same distance its asker reaches; never the asker's own.
+    async function tellShops(n, me) {
+      const bazaar = require('./bazaar');
+      const { looseKey } = require('./searchKey');
+      const kinds = needShopKinds(n, bazaar, looseKey);
+      if (!kinds.length || !n.place || n.place.lat == null) return 0;
+      const box = bazaar.bazaarBoundingBox(n.place.lat, n.place.lng, MAX_KM);
+      const rows = await User.find({
+        _id: { $ne: me._id }, shopOwnerId: { $ne: me._id },
+        'creatorProfile.addressPublic': true,
+        'creatorProfile.addressParts.lat': { $gte: box.minLat, $lte: box.maxLat }, 'creatorProfile.addressParts.lng': { $gte: box.minLng, $lte: box.maxLng },
+        $or: [{ 'creatorProfile.category': { $in: kinds } }, { 'creatorProfile.category2': { $in: kinds } }],
+      }).select('_id shopOwnerId creatorProfile.addressParts creatorProfile.handle').limit(300).lean();
+      const near = rows
+        .map((u) => ({ u, m: bazaar.bazaarDistanceM(n.place.lat, n.place.lng, u.creatorProfile.addressParts.lat, u.creatorProfile.addressParts.lng) }))
+        .filter((x) => x.m <= MAX_KM * 1000 && !(x.u.shopOwnerId && sameId(x.u.shopOwnerId, me._id)))
+        .sort((a, b) => a.m - b.m).slice(0, NEED_SHOPS_TOLD);
+      const since = new Date(now() - 864e5);
+      let told = 0;
+      for (const { u, m } of near) {
+        const today = await Notification.countDocuments({ userId: u._id, 'metadata.needForShop': true, createdAt: { $gte: since } });
+        if (today >= NEED_SHOP_DAY_CAP) continue;
+        const km = m < 1000 ? 'under 1 km' : `${Math.round(m / 100) / 10} km`;
+        await Notification.create({
+          userId: u._id, type: 'offer', title: `Needed near your shop · ${n.title}`.slice(0, 100),
+          message: `Someone ${km} away is looking for this${n.often !== 'once' ? ` (${n.often})` : ''}. If you have it, answer in GLOOBAL बाज़ार → Needed nearby.`,
+          metadata: { needId: String(n._id), needForShop: true },
+        }).catch(() => {});
+        told += 1;
+      }
+      return told;
+    }
+
     app.post('/api/needs', needsWrite, requireAuth, async (req, res) => {
       try {
         const me = req.authUser; const b = req.body || {};
@@ -102,6 +156,7 @@ function createNeeds({ User, Need = require('../models/Need'), Notification = re
           price: money(b.price), currency: await currencyOf(me), area: clean(b.area, 60), place: roundPlace(place),
           wants: [me._id], offers: [], status: 'open', expiresAt: new Date(now() + LIVE_DAYS * 864e5), reports: [],
         });
+        tellShops(n, me).catch((e) => console.error('needs → shops:', e.message));
         return res.json({ success: true, need: needOut(n, me._id, null, new Map()) });
       } catch (error) { return fail(res, 'ask', error); }
     });
@@ -214,4 +269,4 @@ function createNeeds({ User, Need = require('../models/Need'), Notification = re
   return { mount };
 }
 
-module.exports = { createNeeds, CATEGORIES, OFTEN, LIVE_DAYS, OPEN_AT_ONCE, REPORTS_TO_HIDE, MAX_KM };
+module.exports = { needShopKinds, NEED_KIND_SHOPS, createNeeds, CATEGORIES, OFTEN, LIVE_DAYS, OPEN_AT_ONCE, REPORTS_TO_HIDE, MAX_KM };

@@ -20,6 +20,7 @@ process.env.PORT = process.env.TEST_PORT || "5263";
 process.env.PROTOTYPE_TRANSACTION_MAX_AMOUNT = "50000000";
 process.env.AUTH_TOKEN_SECRET = "test-secret-not-the-production-one";
 process.env.PROTOTYPE_OTP = "123456";
+process.env.BOOST_SWEEP_MS = "700";
 
 const mongoose = require("mongoose");
 require(join(BACKEND, "server.js"));
@@ -30,6 +31,7 @@ const SocialMedia = require(join(BACKEND, "models/SocialMedia"));
 const AdCampaign = require(join(BACKEND, "models/AdCampaign"));
 const AdView = require(join(BACKEND, "models/AdView"));
 const Transaction = require(join(BACKEND, "models/Transaction"));
+const Notification = require(join(BACKEND, "models/Notification"));
 
 const BASE = `http://127.0.0.1:${process.env.PORT}`;
 const SYMBOLS = ["−", "+", "×", "=", "○", "□", "●", "■"];
@@ -173,6 +175,26 @@ async function run() {
   check("a paused boost shows to no one", !(jFeed3.body?.posts || []).some((x) => x.boost), "");
   const e = await call("POST", `/api/social/boost/${boostId}`, { token: tokens.B, body: { action: "end" } });
   check("ended; what it did not spend was never taken", e.body?.boost?.status === "ended" && (await balanceOf("B")) === 499.5, j(e.body));
+
+  console.log("\n6. paid you after, My money, and the finished notice (16 Dec)");
+  await Transaction.create({ fromUserId: userIds.J, toUserId: userIds.B, amount: 20, currency: "INR", type: "send", status: "success", referenceId: "boost-buy-1" }).catch(async (err) => { check("a payment row could be made", false, err.message); });
+  const after = await call("GET", `/api/social/boost/post/${post}`, { token: tokens.B });
+  check("Jai, who watched, paid Bina ₹20 after", after.body?.boost?.buyers === 1 && after.body.boost.bought === 20, j(after.body?.boost));
+  const jm = await call("GET", "/api/helloo/earnings", { token: tokens.J });
+  check("Jai's money: ₹0.50 earned for watching a boost", jm.status === 200 && jm.body.watched?.total === 0.5 && jm.body.watched.boosts === 0.5 && jm.body.watched.rows[0]?.boost === true, j(jm.body?.watched));
+  const bm = await call("GET", "/api/helloo/earnings", { token: tokens.B });
+  check("Bina's money: ₹0.50 spent, 1 watched, 1 paid her ₹20 after", bm.status === 200 && bm.body.spent?.total === 0.5 && bm.body.spent.rows[0]?.people === 1 && bm.body.spent.buyers === 1 && bm.body.spent.bought === 20, j(bm.body?.spent));
+  const jr = await call("GET", "/api/helloo/reach", { token: tokens.J });
+  check("Jai's Me card counts the watching", jr.body?.month?.watched === 0.5, j(jr.body?.month));
+  // A boost whose days ran out: the sweep ends it and tells its poster once.
+  const post2 = await photoPost("B", "Second post");
+  const m2 = await call("POST", "/api/social/boost", { token: tokens.B, body: { post: post2, kind: "state", states: ["IN.24"], budget: 50, days: 1, pin: PIN } });
+  await AdCampaign.updateOne({ _id: m2.body?.boost?.id }, { $set: { endsAt: new Date(Date.now() - 1000) } });
+  await sleep(2500);
+  const told = await Notification.find({ userId: userIds.B, title: /Your boost has finished/ }).lean();
+  const c2 = await AdCampaign.findById(m2.body?.boost?.id).lean();
+  check("its days over: ended by time, Bina told once", c2 && c2.status === "ended" && c2.stopReason === "time" && told.length === 1 && /people watched/.test(told[0].message), j({ status: c2 && c2.status, reason: c2 && c2.stopReason, told: told.map((n) => n.message) }));
+  check("not for a boost she ended herself", !told.some((n) => String(n.metadata?.adCampaignId || "") === String(boostId)), "");
 }
 
 run()

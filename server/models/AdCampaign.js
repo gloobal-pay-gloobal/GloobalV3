@@ -30,6 +30,8 @@ const adCampaignSchema = new mongoose.Schema(
       label: { type: String, default: '' },
     },
     follows: { type: Number, default: 0, min: 0 },
+    // When the poster was told a boost finished (lib/social.js), once.
+    doneToldAt: { type: Date, default: null },
     // Hashtags the advertiser chose (lower-case, no #): a person browsing
     // Ads by one of them is shown only ads that carry it.
     hashtags: { type: [String], default: [] },

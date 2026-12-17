@@ -75,7 +75,7 @@ const hellooMessageSchema = new mongoose.Schema(
     // A game in the chat (lib/hellooGames.js): a tic-tac-toe board, moved
     // in place, or a Phal Kaat score. Never money.
     game: {
-      type: { type: String, enum: ['', 'ttt', 'c4', 'ludo', 'fruit', 'word', 'sudoku', 'emoji', 'snakes', 'dots', 'chess', 'bingo', 'battle', 'draw', 'cup'], default: '' },
+      type: { type: String, enum: ['', 'ttt', 'c4', 'ludo', 'fruit', 'word', 'sudoku', 'emoji', 'snakes', 'dots', 'chess', 'bingo', 'battle', 'draw', 'cup', 'puzzle'], default: '' },
       score: { type: Number, default: 0 },
       board: { type: String, default: '', maxlength: 42 },
       x: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },

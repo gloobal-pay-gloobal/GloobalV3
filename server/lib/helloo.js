@@ -92,6 +92,7 @@ const hellooGames = require('./hellooGames');
 const hellooWordLib = require('./hellooWord');
 const HellooWordDay = require('../models/HellooWordDay');
 const hellooDailyLib = require('./hellooDaily');
+const hellooPuzzlesLib = require('./hellooPuzzles');
 const HellooDailyPlay = require('../models/HellooDailyPlay');
 const HellooRating = require('../models/HellooRating');
 const Compete = require('./hellooCompete');
@@ -348,6 +349,8 @@ function createHelloo(deps) {
   const hellooWord = hellooWordLib.createHellooWord({ HellooWordDay: deps.HellooWordDay || HellooWordDay });
   // Sudoku and Emoji movie (lib/hellooDaily.js), the same way.
   const hellooDaily = hellooDailyLib.createHellooDaily({ HellooDailyPlay: deps.HellooDailyPlay || HellooDailyPlay });
+  // Taara, Din Raat, Dhaaga and Sudoku 6 (lib/hellooPuzzles.js).
+  const hellooPuzzles = hellooPuzzlesLib.createHellooPuzzles({ HellooDailyPlay: deps.HellooDailyPlay || HellooDailyPlay });
 
   // ── People ────────────────────────────────────────────────────────────
   //
@@ -2432,7 +2435,7 @@ function createHelloo(deps) {
           try {
             const gType = body.game && body.game.type;
             const wordResult = gType === 'word' ? await hellooWord.resultFor(me._id, body.game.day) : null;
-            const daily = gType === 'sudoku' || gType === 'emoji' ? await hellooDaily.resultFor(me._id, gType, body.game.day, body.game.level) : null;
+            const daily = gType === 'sudoku' || gType === 'emoji' ? await hellooDaily.resultFor(me._id, gType, body.game.day, body.game.level) : gType === 'puzzle' ? await hellooPuzzles.resultFor(me._id, body.game.level, body.game.day) : null;
             doc.game = hellooGames.gameFromBody(body, { fromId: me._id, toId: inGroup ? null : otherId, inGroup, word: wordResult, daily });
           } catch (e) {
             if (e instanceof hellooGames.GameError) return res.status(e.status).json({ success: false, code: e.code, message: e.message });
@@ -3210,7 +3213,7 @@ function createHelloo(deps) {
     // Sudoku and Emoji movie, played alone (lib/hellooDaily.js). Every
     // number placed and every film chosen is checked here.
     const dailyFail = (res, e, what) => {
-      if (e instanceof hellooDailyLib.DailyError || e instanceof hellooWordLib.WordError) return res.status(e.status).json({ success: false, code: e.code, message: e.message });
+      if (e instanceof hellooDailyLib.DailyError || e instanceof hellooWordLib.WordError || e instanceof hellooPuzzlesLib.PuzzleError) return res.status(e.status).json({ success: false, code: e.code, message: e.message });
       console.error(`Helloo ${what} error:`, e);
       return res.status(500).json({ success: false, message: 'That game is not loading right now.' });
     };
@@ -3221,6 +3224,20 @@ function createHelloo(deps) {
     app.post('/api/helloo/sudoku/move', hellooWrite, requireAuth, async (req, res) => {
       try { return res.json({ success: true, sudoku: await hellooDaily.sudokuMove(req.authUser._id, req.body?.tz, req.body?.level, req.body || {}) }); }
       catch (e) { return dailyFail(res, e, 'sudoku move'); }
+    });
+    // The four daily puzzles: today's list, one puzzle, and a finished grid
+    // (checked here; the time is the server's).
+    app.get('/api/helloo/puzzles', hellooRead, requireAuth, async (req, res) => {
+      try { return res.json({ success: true, puzzles: await hellooPuzzles.today(req.authUser._id, req.query.tz) }); }
+      catch (e) { return dailyFail(res, e, 'puzzles'); }
+    });
+    app.get('/api/helloo/puzzle/:kind', hellooRead, requireAuth, async (req, res) => {
+      try { return res.json({ success: true, puzzle: await hellooPuzzles.open(req.authUser._id, req.query.tz, req.params.kind) }); }
+      catch (e) { return dailyFail(res, e, 'puzzle'); }
+    });
+    app.post('/api/helloo/puzzle/:kind/solve', hellooWrite, requireAuth, async (req, res) => {
+      try { return res.json({ success: true, puzzle: await hellooPuzzles.solve(req.authUser._id, req.body?.tz, req.params.kind, req.body?.answer) }); }
+      catch (e) { return dailyFail(res, e, 'puzzle solve'); }
     });
     app.get('/api/helloo/emoji', hellooRead, requireAuth, async (req, res) => {
       try { return res.json({ success: true, emoji: await hellooDaily.emoji(req.authUser._id, req.query.tz) }); }

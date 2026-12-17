@@ -6,7 +6,7 @@ const mongoose = require('mongoose');
 const HellooDailyPlaySchema = new mongoose.Schema(
   {
     userId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
-    game: { type: String, enum: ['sudoku', 'emoji'], required: true },
+    game: { type: String, enum: ['sudoku', 'emoji', 'puzzle'], required: true },
     day: { type: String, required: true, match: /^\d{4}-\d{2}-\d{2}$/ },
     level: { type: String, default: '' },
     data: { type: mongoose.Schema.Types.Mixed, default: {} },

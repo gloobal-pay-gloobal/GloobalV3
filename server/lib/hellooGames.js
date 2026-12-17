@@ -27,7 +27,9 @@
 // here may ever touch a balance.
 const crypto = require('crypto');
 
-const GAME_TYPES = ['ttt', 'c4', 'ludo', 'fruit', 'word', 'sudoku', 'emoji', 'snakes', 'dots', 'chess', 'bingo', 'battle', 'draw', 'cup'];
+const GAME_TYPES = ['ttt', 'c4', 'ludo', 'fruit', 'word', 'sudoku', 'emoji', 'snakes', 'dots', 'chess', 'bingo', 'battle', 'draw', 'cup', 'puzzle'];
+// The four daily puzzles (lib/hellooPuzzles.js); the kind rides in `level`.
+const PUZZLE_NAMES = { taara: 'Taara', dinraat: 'Din Raat', dhaaga: 'Dhaaga', sudoku6: 'Sudoku 6' };
 const MORE_TYPES = ['snakes', 'dots', 'chess', 'bingo', 'battle', 'draw'];
 const TTT_EMPTY = '.........';
 const TTT_LINES = [[0, 1, 2], [3, 4, 5], [6, 7, 8], [0, 3, 6], [1, 4, 7], [2, 5, 8], [0, 4, 8], [2, 4, 6]];
@@ -223,6 +225,10 @@ function gameFromBody(body, { fromId, toId, inGroup, word = null, daily = null }
   if (type === 'dots') return More.newDots(fromId);
   if (type === 'bingo') return More.newBingo(fromId);
   if (type === 'draw') return More.newDraw(fromId);
+  if (type === 'puzzle') {
+    if (!daily || !daily.done) throw new GameError('daily_not_done', 'Finish today\'s puzzle first.', 409);
+    return { type, day: daily.day, level: daily.level, won: true, seconds: Number(daily.seconds) || 0 };
+  }
   if (type === 'sudoku' || type === 'emoji') {
     if (!daily || !daily.done) throw new GameError('daily_not_done', 'Finish today\'s game first.', 409);
     if (type === 'sudoku') return { type, day: daily.day, level: daily.level, won: Boolean(daily.won), seconds: Number(daily.seconds) || 0, tries: Number(daily.mistakes) || 0, hints: Number(daily.hints) || 0 };
@@ -259,6 +265,7 @@ function gameOut(game) {
   if (game.type === 'fruit') return { type: 'fruit', score: Number(game.score) || 0 };
   if (game.type === 'word') return { type: 'word', day: game.day || '', tries: Number(game.tries) || 0, rows: Array.isArray(game.rows) ? game.rows.slice(0, 6) : [] };
   if (game.type === 'sudoku') return { type: 'sudoku', day: game.day || '', level: game.level || '', won: Boolean(game.won), seconds: Number(game.seconds) || 0, tries: Number(game.tries) || 0, hints: Number(game.hints) || 0 };
+  if (game.type === 'puzzle') return { type: 'puzzle', day: game.day || '', level: game.level || '', won: Boolean(game.won), seconds: Number(game.seconds) || 0 };
   if (game.type === 'cup') return Compete.cupOut(game);
   if (game.type === 'emoji') return { type: 'emoji', day: game.day || '', won: Boolean(game.won), tries: Number(game.tries) || 0, rows: Array.isArray(game.rows) ? game.rows.slice(0, 1) : [], seconds: Number(game.seconds) || 0 };
   const base = { type: game.type, status: game.status || 'playing', winner: game.winner || '', moves: Number(game.moves) || 0, version: Number(game.version) || 0 };
@@ -292,6 +299,7 @@ function gamePreview(game) {
   if (game.type === 'word') return game.tries ? `Word of the day · got it in ${game.tries}` : 'Word of the day · not today';
   if (game.type === 'sudoku') return game.won ? `Sudoku · solved in ${Math.floor((Number(game.seconds) || 0) / 60)}:${String((Number(game.seconds) || 0) % 60).padStart(2, '0')}` : 'Sudoku · not today';
   if (game.type === 'emoji') return `Emoji movie · ${Number(game.tries) || 0}/5`;
+  if (game.type === 'puzzle') return `${PUZZLE_NAMES[game.level] || 'Puzzle'} · solved in ${Math.floor((Number(game.seconds) || 0) / 60)}:${String((Number(game.seconds) || 0) % 60).padStart(2, '0')}`;
   if (game.type === 'cup') return Compete.cupPreview(game);
   const name = GAME_NAMES[game.type] || 'Game';
   if (game.status === 'waiting') return `${name} · join in`;

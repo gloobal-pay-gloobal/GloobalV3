@@ -519,7 +519,8 @@ function registerRentRoutes(app, { requireAuth, writeLimit, lookupLimit, verifyP
 }
 
 function startRentAutoSettle() {
-  const tick = () => runRentAutoSettle().catch((e) => console.error('rent auto-settle error:', e));
+  // One copy of the server runs it (lib/leader.js).
+  const tick = () => (require('./leader').isLeader() ? runRentAutoSettle().catch((e) => console.error('rent auto-settle error:', e)) : null);
   setTimeout(tick, 15000).unref();
   setInterval(tick, 60 * 60 * 1000).unref();
 }

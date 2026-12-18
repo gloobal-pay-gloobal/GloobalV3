@@ -94,6 +94,9 @@ const HellooWordDay = require('../models/HellooWordDay');
 const hellooDailyLib = require('./hellooDaily');
 const hellooPuzzlesLib = require('./hellooPuzzles');
 const HellooDailyPlay = require('../models/HellooDailyPlay');
+const LiveEvent = require('../models/LiveEvent');
+const { createLiveBus } = require('./liveBus');
+const leader = require('./leader');
 const HellooRating = require('../models/HellooRating');
 const Compete = require('./hellooCompete');
 const hellooGroups = require('./hellooGroups');
@@ -506,7 +509,16 @@ function createHelloo(deps) {
   // ── Live sockets ──────────────────────────────────────────────────────
   const sockets = new Map(); // accountId -> Set<WebSocket>
 
+  // Live events reach a person whichever copy of the server they are
+  // connected to (lib/liveBus.js; only with MULTI_INSTANCE=on).
+  const liveBus = createLiveBus({ LiveEvent: deps.LiveEvent || LiveEvent, deliver: (to, event) => emitHere(to, event) });
   function emit(userId, event) {
+    const n = emitHere(userId, event);
+    liveBus.publish(userId, event);
+    return n;
+  }
+  // The phones connected to THIS copy.
+  function emitHere(userId, event) {
     const set = sockets.get(String(userId));
     if (!set || set.size === 0) return 0;
     // `as` names the account the event is for: an owner's phone hears its
@@ -3922,9 +3934,12 @@ function createHelloo(deps) {
   //   → { type: "auth", token }
   //   ← { type: "ready" }            then message / read events as they happen
   // A socket that has not authenticated within 10 s is closed.
+  let liveWss = null;
   function attachLive(httpServer) {
+    liveBus.start();
     const { WebSocketServer } = require('ws');
     const wss = new WebSocketServer({ noServer: true, maxPayload: 64 * 1024 });
+    liveWss = wss;
 
     httpServer.on('upgrade', (req, socket, head) => {
       const path = String(req.url || '').split('?')[0];
@@ -3999,6 +4014,7 @@ function createHelloo(deps) {
     // closed as missed (its timer is lost when the server restarts). An
     // answered call is never closed here. See lib/hellooCallRules.js.
     const sweep = setInterval(async () => {
+      if (!leader.isLeader()) return;
       try {
         const rows = await HellooCall.find({ status: 'ringing', createdAt: { $lt: new Date(Date.now() - RING_MS) } }).select('status createdAt').limit(500).lean();
         for (const row of rows) {
@@ -4033,7 +4049,7 @@ function createHelloo(deps) {
 
   // notify: a phone notification for another part (Social), through the
   // same push and shop-owner rules; pushFaceFor: a picture for one.
-  return { mount, attachLive, VOICE_PATH, emit, cardsFor, badgeFor, notify: (userId, payload) => pushTo(userId, Object.assign({ v: 2, app: 'helloo', category: 'transactional', timestamp: Date.now() }, payload), { category: 'transactional', app: 'helloo' }), pushFaceFor, buttons, media: { takeBack: (id, me) => (takeBackMediaNow ? takeBackMediaNow(id, me) : false) }, faces: { card, faced, sideOf, nameOn, callsOut, pictureOut }, chats: { openChat, reachRule, callRule, reachFor, releaseOut } };
+  return { liveBus, liveServer: () => liveWss, mount, attachLive, VOICE_PATH, emit, cardsFor, badgeFor, notify: (userId, payload) => pushTo(userId, Object.assign({ v: 2, app: 'helloo', category: 'transactional', timestamp: Date.now() }, payload), { category: 'transactional', app: 'helloo' }), pushFaceFor, buttons, media: { takeBack: (id, me) => (takeBackMediaNow ? takeBackMediaNow(id, me) : false) }, faces: { card, faced, sideOf, nameOn, callsOut, pictureOut }, chats: { openChat, reachRule, callRule, reachFor, releaseOut } };
 }
 
 module.exports = { createHelloo, HELLOO_VOICE_PATH: VOICE_PATH, stickerMine, configureHellooMoney, replyTokenFor, readReplyToken, readCallMandate, callMandateCovers, callCost, secondsFor, CALL_MANDATE_HEADER };

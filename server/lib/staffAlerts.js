@@ -171,7 +171,9 @@ function createStaffAlerts({ staff, pushService, lookupLimit, writeLimit, adminT
   // missed — then every five minutes.
   function start() {
     if (process.env.STAFF_ALERTS === 'off') return;
-    const t1 = setTimeout(() => { runOnce().catch((e) => console.error('staff alerts:', e.message)); const t2 = setInterval(() => runOnce().catch((e) => console.error('staff alerts:', e.message)), 5 * 60000); if (t2.unref) t2.unref(); }, 30 * 1000);
+    // One copy of the server sends them (lib/leader.js), so nobody is alerted twice.
+    const once = () => (require('./leader').isLeader() ? runOnce().catch((e) => console.error('staff alerts:', e.message)) : null);
+    const t1 = setTimeout(() => { once(); const t2 = setInterval(once, 5 * 60000); if (t2.unref) t2.unref(); }, 30 * 1000);
     if (t1.unref) t1.unref();
   }
 

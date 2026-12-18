@@ -1251,7 +1251,7 @@ function createSocial({ User, rateLimit, windowMs, publicBase = '', people = nul
       }
     }
     app.locals = app.locals || {}; app.locals.boostsFinished = boostsFinished; app.locals.boostOut = boostOut;
-    if (process.env.NODE_ENV !== 'test') { const sweep = setInterval(() => { boostsFinished().catch((e) => console.error('boost sweep:', e.message)); }, Number(process.env.BOOST_SWEEP_MS) || 5 * 60 * 1000); if (sweep.unref) sweep.unref(); }
+    if (process.env.NODE_ENV !== 'test') { const sweep = setInterval(() => { if (!require('./leader').isLeader()) return; boostsFinished().catch((e) => console.error('boost sweep:', e.message)); }, Number(process.env.BOOST_SWEEP_MS) || 5 * 60 * 1000); if (sweep.unref) sweep.unref(); }
 
     // One boosted post for this person's feed page, or null.
     async function boostFor(req, skipIds) {

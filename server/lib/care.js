@@ -405,7 +405,7 @@ function createCare({
     return running;
   }
   function startChecking() {
-    const timer = setInterval(() => { runChecksNow().catch((e) => console.error('Care checks (non-fatal):', e)); }, CHECK_EVERY_MS);
+    const timer = setInterval(() => { if (!require('./leader').isLeader()) return; runChecksNow().catch((e) => console.error('Care checks (non-fatal):', e)); }, CHECK_EVERY_MS);
     if (timer.unref) timer.unref();
     return timer;
   }

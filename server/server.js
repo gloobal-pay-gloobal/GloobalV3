@@ -593,6 +593,9 @@ const mongoURI = process.env.MONGO_URI || 'YOUR_MONGODB_CONNECTION_STRING_HERE';
 mongoose.connect(mongoURI)
   .then(() => {
     console.log('Connected to MongoDB Atlas');
+    // More than one copy running (MULTI_INSTANCE=on): one runs the
+    // background jobs (lib/leader.js).
+    require('./lib/leader').start(require('./models/Lease'));
     return repairUserIndexes();
   })
   .catch((err) => console.error('MongoDB Connection Error:', err));
@@ -16277,3 +16280,34 @@ rent.startRentAutoSettle();
 // Helloo's live channel shares this port: Render exposes one, and a
 // WebSocket upgrade is just another request on it.
 if (hellooSocial.helloo) helloo.attachLive(httpServer);
+
+// ── STOPPING CLEANLY (18 Dec 2026) ─────────────────────────────────────
+//
+// Render stops a copy with SIGTERM on every deploy and restart, and gives it
+// about 30 seconds. With more than one copy (lib/instance.js) the others keep
+// answering, so this copy only has to finish what it started: stop taking
+// new requests, let the ones in flight end, tell live phones to reconnect
+// (code 1012, "service restart": Helloo reconnects at once, to another copy,
+// and reloads what it missed), hand the jobs lease over, and close the
+// database. Payments in flight finish; nothing is cut off half-way.
+let stopping = false;
+async function stopCleanly(signal) {
+  if (stopping) return;
+  stopping = true;
+  console.log(`${signal}: stopping cleanly`);
+  const hardStop = setTimeout(() => process.exit(0), 25 * 1000);
+  if (hardStop.unref) hardStop.unref();
+  try {
+    if (helloo && helloo.liveBus) helloo.liveBus.stop();
+    const closed = new Promise((resolve) => httpServer.close(() => resolve()));
+    try { const wss = helloo && helloo.liveServer && helloo.liveServer(); if (wss) for (const ws of wss.clients) ws.close(1012, 'restarting'); } catch (e) { /* no live channel */ }
+    await Promise.race([closed, new Promise((r) => setTimeout(r, 20 * 1000))]);
+    await require('./lib/leader').stop(require('./models/Lease'));
+    await mongoose.disconnect();
+  } catch (e) {
+    console.error('stopping:', e.message);
+  }
+  process.exit(0);
+}
+process.on('SIGTERM', () => { stopCleanly('SIGTERM'); });
+process.on('SIGINT', () => { stopCleanly('SIGINT'); });

@@ -17,13 +17,14 @@ export function fakeModel({ unique = [] } = {}) {
         if (op === "$nin") return !w.some((y) => eq(x, y));
         if (op === "$ne") return !eq(x, w);
         if (op === "$gte") return x != null && x >= w;
+        if (op === "$gt") return x != null && x > w;
         if (op === "$lt") return x != null && x < w;
         throw new Error("fake: " + op);
       });
     }
     return eq(x, v);
   };
-  const match = (r, q) => Object.entries(q || {}).every(([k, v]) => test1(get(r, k), v));
+  const match = (r, q) => Object.entries(q || {}).every(([k, v]) => (k === "$or" ? v.some((sub) => match(r, sub)) : test1(get(r, k), v)));
   const chain = (list) => {
     let out = list.slice();
     const c = {
@@ -58,7 +59,11 @@ export function fakeModel({ unique = [] } = {}) {
     async countDocuments(q) { return rows.filter((r) => match(r, q)).length; },
     async findOneAndUpdate(q, u, opts = {}) {
       let r = rows.find((x) => match(x, q));
-      if (!r && opts.upsert) { r = { _id: crypto.randomBytes(12).toString("hex"), createdAt: new Date(), ...q }; rows.push(r); }
+      if (!r && opts.upsert) {
+        const plain = Object.fromEntries(Object.entries(q).filter(([k, v]) => !k.startsWith("$") && !(v && typeof v === "object" && !(v instanceof Date) && Object.keys(v).some((x) => x.startsWith("$")))));
+        for (const keys of unique) if (rows.some((x) => keys.every((k) => String(x[k]) === String(plain[k])))) throw Object.assign(new Error("E11000 duplicate key"), { code: 11000 });
+        r = { _id: crypto.randomBytes(12).toString("hex"), createdAt: new Date(), ...plain }; rows.push(r);
+      }
       if (!r) return null;
       apply(r, u);
       return { ...r };

@@ -215,6 +215,7 @@ const { createMyData } = require('./lib/mydata');
 const { createViewPass } = require('./lib/viewPass');
 const { createViewCheck } = require('./lib/viewCheck');
 const { createVerifiedId } = require('./lib/verifiedId');
+const signInWithGloobalLib = require('./lib/signInWithGloobal');
 const { createBadges } = require('./lib/badges');
 const { createBadgeRules } = require('./lib/badgeRules');
 const adsLib = require('./lib/ads');
@@ -533,6 +534,10 @@ for (const origin of String(process.env.HELLOO_ORIGIN || 'https://gloobalhelloo.
 for (const origin of require('./lib/admin').adminConfig().origins) {
   if (!ALLOWED_ORIGINS.includes(origin)) ALLOWED_ORIGINS.push(origin);
 }
+
+// Sign in with GLOOBAL's standard endpoints are called by other apps, from
+// anywhere (lib/signInWithGloobal.js): open CORS, before the allowlist.
+app.use(signInWithGloobalLib.openCors);
 
 app.use(
   cors({
@@ -7504,6 +7509,20 @@ const viewCheck = createViewCheck({
 });
 viewCheck.mount(app, requireAuth);
 viewCheckUntil = (id) => viewCheck.checkedUntil(id);
+
+// Sign in with GLOOBAL (lib/signInWithGloobal.js): GLOOBAL as the identity
+// layer for other apps — OpenID Connect, no password, a private ID per app.
+const signInWithGloobal = signInWithGloobalLib.createSignInWithGloobal({
+  ToolApp: require('./models/ToolApp'), ToolGrant: require('./models/ToolGrant'), ToolAuth: require('./models/ToolAuth'),
+  ToolToken: require('./models/ToolToken'), SigningKey: require('./models/SigningKey'), ToolSubject: require('./models/ToolSubject'), User,
+  secret: AUTH_TOKEN_SECRET,
+  issuer: process.env.OIDC_ISSUER || PUSH_PUBLIC_API || 'https://gloobal-pay.onrender.com',
+  appUrl: process.env.GLOOBAL_APP_URL || 'https://gloobalv3.netlify.app',
+  hostProblem: verifiedId.hostProblem,
+  personCheckedUntil: (id) => viewCheck.checkedUntil(id),
+  rateLimit, windowMs: WINDOW_MS,
+});
+signInWithGloobal.mount(app, requireAuth, { urlencoded: express.urlencoded({ extended: false, limit: '8kb' }) });
 
 app.post('/api/passkey/status', lookupLimit, requireAuth, requireSelf('symbolId'), async (req, res) => {
   try {

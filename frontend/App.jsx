@@ -1999,6 +1999,20 @@ function GloobalId() {
       // The case still opens.
     }
   }, [stage]);
+  // Sign in with GLOOBAL (?signin=<id>): another app sent the person here
+  // to say yes. Shown over everything once they're in.
+  const [signinReq, setSigninReq] = useState19(() => readSigninFromUrl());
+  useEffect15(() => {
+    if (!signinReq) return;
+    try {
+      const url = new URL(window.location.href);
+      if (!url.searchParams.has("signin")) return;
+      url.searchParams.delete("signin");
+      window.history.replaceState({}, "", url.toString());
+    } catch (e) {
+      // The screen still opens.
+    }
+  }, [signinReq]);
   // A rent request link (?rent=) opens Rent on that request (0239).
   const rentLinkRef = useRef29(readRentFromUrl());
   useEffect15(() => {
@@ -4708,7 +4722,7 @@ function GloobalId() {
   })()}{
     /* A shared receipt link, opened on a payment in this account's own
        history. The same read-only document History shows. */
-  }{stage === "dashboard" && linkedReceipt && <ReceiptModal receipt={linkedReceipt} onClose={requestCloseLinkedReceipt} />}{
+  }{stage === "dashboard" && linkedReceipt && <ReceiptModal receipt={linkedReceipt} onClose={requestCloseLinkedReceipt} />}{stage === "dashboard" && signinReq && <GloobalSignInAllow reqId={signinReq} userName={(registeredUser && registeredUser.fullName) || ""} onClose={() => setSigninReq("")} />}{
     /* The server-held notification list. Tapping a payment row hands the
        transaction reference straight to the shared-receipt state above, so
        it opens through the same lookup a "?txn=" link uses rather than a

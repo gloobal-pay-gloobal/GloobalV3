@@ -174,7 +174,9 @@ function adMandateCovers(mandate, { senderId, receiverId, amount, senderCurrency
     && String(senderCurrency || '') === mandate.campaign.currency;
 }
 
-function createAds({ User, rateLimit, windowMs, currencyOf, checkPin, people = null }) {
+// toolOffers: an app's offer (AdCampaign.toolClient, lib/toolMessages.js) is
+// paid only to someone who allowed that app's offers and was sent it.
+function createAds({ User, rateLimit, windowMs, currencyOf, checkPin, people = null, toolOffers = null }) {
   const adsRead = rateLimit({ name: 'ads-read', max: 300, windowMs });
   const adsWrite = rateLimit({ name: 'ads-write', max: 90, windowMs });
   const mediaUrl = (id) => `/api/social/media/${id}`;
@@ -211,7 +213,7 @@ function createAds({ User, rateLimit, windowMs, currencyOf, checkPin, people = n
     if (me.shopOwnerId) mine.push(me.shopOwnerId);
     (await User.find({ shopOwnerId: me._id }).select('_id').lean()).forEach((s) => mine.push(s._id));
     const list = await AdCampaign.find({
-      status: 'active', currency, post: null, owner: { $nin: mine }, maxPerView: { $gte: prefs.price - 1e-9 }, _id: { $nin: seen.map((v) => v.campaign) },
+      status: 'active', currency, post: null, toolClient: { $in: ['', null] }, owner: { $nin: mine }, maxPerView: { $gte: prefs.price - 1e-9 }, _id: { $nin: seen.map((v) => v.campaign) },
       $expr: { $gte: [{ $subtract: ['$budget', '$spent'] }, prefs.price - 1e-9] },
     }).sort({ maxPerView: -1, createdAt: 1 }).limit(200).lean();
     // Browsing by a hashtag: only ads that carry it. By a category: only that
@@ -311,9 +313,12 @@ function createAds({ User, rateLimit, windowMs, currencyOf, checkPin, people = n
         if (t.count >= DAILY_CAP) return res.status(429).json({ success: false, code: 'cap', message: `That is today's ${DAILY_CAP} ads. More tomorrow.` });
         const c = id ? await AdCampaign.findOne({ _id: id, status: 'active', currency }).lean() : null;
         const mineToo = c && (sameId(c.owner, me._id) || (me.shopOwnerId && sameId(c.owner, me.shopOwnerId)) || Boolean(await User.exists({ _id: c.owner, shopOwnerId: me._id })));
-        // A boosted post pays everyone its one fixed price; an ad pays the
-        // viewer's own.
-        const price = c && c.post ? c.maxPerView : prefs.price;
+        // A boosted post or an app's offer pays everyone its one fixed price;
+        // an ad pays the viewer's own.
+        const price = c && (c.post || c.toolClient) ? c.maxPerView : prefs.price;
+        // An app's offer: only for someone who allowed that app's offers and
+        // was sent this one.
+        if (c && c.toolClient && !(toolOffers && await toolOffers.allowed(c, me._id))) return res.status(404).json({ success: false, code: 'gone', message: 'That offer is not for you any more.' });
         const where = placeOf(req.query.lat, req.query.lng);
         if (!c || mineToo || c.maxPerView + 1e-9 < price || c.budget - c.spent + 1e-9 < price || !openFor(c, price) || !inReach(c, where, accountCountryIso(me))) return res.status(404).json({ success: false, code: 'gone', message: c && c.post ? 'That boost is not running any more.' : 'That ad is not running any more.' });
         const town = c.post && where ? (boostPlaces.townAt((c.place && c.place.country) || accountCountryIso(me), where) || {}).name || '' : '';
@@ -394,7 +399,7 @@ function createAds({ User, rateLimit, windowMs, currencyOf, checkPin, people = n
           const r = await fetch(`http://127.0.0.1:${deps.PORT}/api/transactions/send`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${deps.issueAuthToken(owner)}`, [MANDATE_HEADER]: makeMandateHeader(String(mine._id)), 'X-Forwarded-For': '127.0.0.1' },
-            body: JSON.stringify({ senderSymbolId: owner.symbolId, receiverSymbolId: me.symbolId, amount: mine.amount, note: `${c.post ? 'Boosted post watched' : 'Ad watched'} · ${c.title}`.slice(0, 140), idempotencyKey: `ad-${String(mine._id)}`, adViewId: String(mine._id) }),
+            body: JSON.stringify({ senderSymbolId: owner.symbolId, receiverSymbolId: me.symbolId, amount: mine.amount, note: `${c.post ? 'Boosted post watched' : c.toolClient ? 'Offer read' : 'Ad watched'} · ${c.title}`.slice(0, 140), idempotencyKey: `ad-${String(mine._id)}`, adViewId: String(mine._id) }),
           });
           const j = await r.json().catch(() => ({}));
           if (r.status === 201 || (r.status === 200 && j && j.success)) { outcome = 'paid'; referenceId = (j.transaction && j.transaction.referenceId) || j.referenceId || ''; }
@@ -404,7 +409,7 @@ function createAds({ User, rateLimit, windowMs, currencyOf, checkPin, people = n
         if (outcome === 'paid') {
           await AdView.updateOne({ _id: mine._id }, { $set: { status: 'paid', paidAt: new Date(), referenceId } });
           const after = await AdCampaign.findById(c._id).select('budget spent').lean();
-          if (after && after.budget - after.spent < (c.post ? c.maxPerView : PRICE_MIN) - 1e-9) await AdCampaign.updateOne({ _id: c._id, status: 'active' }, { $set: { status: 'ended', stopReason: 'done', endedAt: new Date() } });
+          if (after && after.budget - after.spent < (c.post || c.toolClient ? c.maxPerView : PRICE_MIN) - 1e-9) await AdCampaign.updateOne({ _id: c._id, status: 'active' }, { $set: { status: 'ended', stopReason: 'done', endedAt: new Date() } });
           return res.json({ success: true, paid: true, full: Boolean(mine.full), amount: mine.amount, currency: mine.currency, referenceId });
         }
         if (outcome === 'short') {
@@ -434,7 +439,7 @@ function createAds({ User, rateLimit, windowMs, currencyOf, checkPin, people = n
       try {
         // An ad whose days are over has ended; what it did not spend was never taken.
         await AdCampaign.updateMany({ owner: req.authUser._id, status: { $in: ['active', 'paused'] }, days: { $gt: 0 }, endsAt: { $lte: new Date() } }, { $set: { status: 'ended', stopReason: 'time', endedAt: new Date() } });
-        const list = await AdCampaign.find({ owner: req.authUser._id, post: null }).sort({ createdAt: -1 }).limit(50).lean();
+        const list = await AdCampaign.find({ owner: req.authUser._id, post: null, toolClient: { $in: ['', null] } }).sort({ createdAt: -1 }).limit(50).lean();
         const feel = list.length ? await AdView.aggregate([{ $match: { campaign: { $in: list.map((c) => c._id) }, status: 'paid', liked: { $ne: null } } }, { $group: { _id: { c: '$campaign', l: '$liked' }, n: { $sum: 1 } } }]) : [];
         const count = (c, l) => (feel.find((f) => sameId(f._id.c, c._id) && f._id.l === l) || { n: 0 }).n;
         return res.json({ success: true, currency: await currencyOf(req.authUser), campaigns: list.map((c) => campaignOut(c, { interested: count(c, true), notForMe: count(c, false) })), allTopics: TOPICS, nearKm: NEAR_KM, daysMax: DAYS_MAX, priceMin: PRICE_MIN, priceMax: PRICE_MAX, budgetMin: BUDGET_MIN, budgetMax: BUDGET_MAX });
@@ -444,7 +449,7 @@ function createAds({ User, rateLimit, windowMs, currencyOf, checkPin, people = n
     // person can browse by.
     app.get('/api/ads/hashtags', adsRead, requireAuth, async (req, res) => {
       try {
-        const rows = await AdCampaign.find({ status: 'active', post: null, currency: await currencyOf(req.authUser) }).select('hashtags endsAt owner').limit(1000).lean();
+        const rows = await AdCampaign.find({ status: 'active', post: null, toolClient: { $in: ['', null] }, currency: await currencyOf(req.authUser) }).select('hashtags endsAt owner').limit(1000).lean();
         const n = new Map();
         for (const c of rows) if (!over(c) && !sameId(c.owner, req.authUser._id)) for (const t of c.hashtags || []) n.set(t, (n.get(t) || 0) + 1);
         return res.json({ success: true, tags: [...n.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 20).map(([tag, ads]) => ({ tag, ads })) });

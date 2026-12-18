@@ -8,6 +8,12 @@ const ToolGrantSchema = new mongoose.Schema(
     clientId: { type: String, required: true },
     scopes: { type: [String], default: [] },
     lastUsedAt: { type: Date, default: null },
+    // May this app message them on Helloo (lib/toolMessages.js)? Both off
+    // unless the person turns them on.
+    messages: {
+      needed: { type: Boolean, default: false },
+      offers: { type: Boolean, default: false },
+    },
   },
   { timestamps: true }
 );

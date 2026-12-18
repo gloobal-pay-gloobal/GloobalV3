@@ -9,7 +9,7 @@
 //   - GloobalBuildRow: Security → "Build with GLOOBAL": a verified GLOOBAL
 //     ID registers an app and gets its client ID (and secret, shown once).
 import { useState as useStateSw, useEffect as useEffectSw, useRef as useRefSw } from "react";
-import { ShieldCheck as SwShield, Fingerprint as SwPrint, X as SwX, Copy as SwCopy, Plus as SwPlus, ChevronRight as SwRight, Code2 as SwCode, AppWindow as SwApp, Check as SwCheck } from "lucide-react";
+import { ShieldCheck as SwShield, Fingerprint as SwPrint, X as SwX, Copy as SwCopy, Plus as SwPlus, ChevronRight as SwRight, Code2 as SwCode, AppWindow as SwApp, Check as SwCheck, MessageCircle as SwMsg, BadgePercent as SwOffer } from "lucide-react";
 
 var gloobalToolsHttp = () => (typeof gloobalApiClient !== "undefined" ? gloobalApiClient : null);
 var gloobalToolsMsg = (e, fallback) => (e && e.body && e.body.message) || (e && e.message) || fallback;
@@ -93,6 +93,8 @@ function GloobalToolsSheet({ title, onClose, children, testid }) {
 function GloobalSignInAllow({ reqId, userName = "", onClose }) {
   const [info, setInfo] = useStateSw(null);   // details, or { error }
   const [pick, setPick] = useStateSw({});
+  // May it message them on Helloo? Both off unless they turn them on.
+  const [msgs, setMsgs] = useStateSw({ needed: false, offers: false });
   const [busy, setBusy] = useStateSw("");
   const [msg, setMsg] = useStateSw(null);
   useEffectSw(() => {
@@ -110,6 +112,7 @@ function GloobalSignInAllow({ reqId, userName = "", onClose }) {
         const p = {};
         for (const s of r.asks || []) if (GLOOBAL_SIGNIN_SCOPE_WORDS[s]) p[s] = before ? before.includes(s) : s === "profile";
         setPick(p);
+        if (r.messages) setMsgs({ needed: Boolean(r.messages.needed), offers: Boolean(r.messages.offers) });
       })
       .catch((e) => { if (live) setInfo({ error: gloobalToolsMsg(e, "Couldn't open this sign-in. Go back to the app and try again.") }); });
     return () => { live = false; };
@@ -127,7 +130,7 @@ function GloobalSignInAllow({ reqId, userName = "", onClose }) {
     }
     setBusy("allow");
     try {
-      const r = await http.post(`/api/tools/signin/${encodeURIComponent(reqId)}/allow`, { scopes: Object.keys(pick).filter((k) => pick[k]) });
+      const r = await http.post(`/api/tools/signin/${encodeURIComponent(reqId)}/allow`, { scopes: Object.keys(pick).filter((k) => pick[k]), messages: msgs });
       setBusy("going");
       leave(r.redirect);
     } catch (e) {
@@ -183,6 +186,11 @@ function GloobalSignInAllow({ reqId, userName = "", onClose }) {
             `signin-asks-${s}`
           ))}
         </div>
+        <div data-testid="signin-messages" style={{ background: T.surface, borderRadius: 18, boxShadow: T.shadowCard, padding: "6px 16px 4px", marginTop: 12 }}>
+          <div style={{ fontSize: 11.5, fontWeight: 800, letterSpacing: 0.4, textTransform: "uppercase", color: T.inkFaint, padding: "10px 0 6px" }}>Messages on Helloo</div>
+          {row(<SwMsg size={17} />, "Messages you need", "Receipts, alerts and replies. It never gets your number", <GloobalToolsSwitch on={msgs.needed} label="Let it send messages you need" testid="signin-msg-needed" onFlip={() => setMsgs((m) => Object.assign({}, m, { needed: !m.needed }))} />, "signin-msg-needed-row")}
+          {row(<SwOffer size={17} />, "Offers, paid to read", "It pays you for each offer you read. Nothing else gets through", <GloobalToolsSwitch on={msgs.offers} label="Let it send offers it pays you to read" testid="signin-msg-offers" onFlip={() => setMsgs((m) => Object.assign({}, m, { offers: !m.offers }))} />, "signin-msg-offers-row")}
+        </div>
         <div data-testid="signin-never" style={{ fontSize: 12, color: T.inkFaint, lineHeight: 1.5, margin: "12px 4px 0", textAlign: "center" }}>Never shared: your PIN, your phone number or your money. There is no password to give: GLOOBAL doesn't use one.</div>
         {msg ? <div data-testid="signin-msg" style={{ marginTop: 12, fontSize: 12.5, color: T.inkSoft, textAlign: "center", lineHeight: 1.45 }}>{msg.reason}{msg.setup ? <> <button type="button" onClick={turnOn} style={{ border: "none", background: "none", padding: 0, color: T.accent, fontWeight: 800, fontSize: 12.5, cursor: "pointer", fontFamily: T.fontBody }}>Turn it on</button></> : null}</div> : null}
         <button type="button" data-testid="signin-allow-go" onClick={allow} disabled={!!busy} style={{ marginTop: 16, width: "100%", height: 50, borderRadius: 16, border: "none", background: T.gradButton || T.accent, color: "#fff", fontSize: 15, fontWeight: 800, display: "flex", alignItems: "center", justifyContent: "center", gap: 8, cursor: busy ? "default" : "pointer", opacity: busy && busy !== "going" ? 0.75 : 1, fontFamily: T.fontBody }}>
@@ -234,11 +242,80 @@ function GloobalConnectedAppsRow() {
             <span style={{ display: "block", fontSize: 11.5, color: T.inkFaint, marginTop: 1, overflowWrap: "anywhere" }}>{a.home}{a.lastUsedAt ? ` · last used ${gloobalToolsDate(a.lastUsedAt)}` : ""}</span>
             <span style={{ display: "block", fontSize: 11.5, color: T.inkSoft, marginTop: 2 }}>Knows: {knows(a.scopes || [])}</span>
             {a.appId ? <GloobalAppIdText testid="connected-app-id" symbols={a.appId} style={{ fontSize: 12.5, letterSpacing: 1.2, color: T.ink, marginTop: 4 }} /> : null}
+            <GloobalAppMessageSwitches app={a} onChange={(m) => setApps((list) => (list || []).map((x) => (x.clientId === a.clientId ? Object.assign({}, x, { messages: m }) : x)))} />
           </span>
           <button type="button" data-testid="connected-app-remove" onClick={() => remove(a.clientId)} style={{ flexShrink: 0, height: 34, padding: "0 12px", borderRadius: 11, border: `1px solid ${sure === a.clientId ? (T.danger || T.ink) : T.line}`, background: sure === a.clientId ? (T.danger || T.ink) : "none", color: sure === a.clientId ? "#fff" : T.ink, fontSize: 12.5, fontWeight: 800, cursor: "pointer", fontFamily: T.fontBody, whiteSpace: "nowrap" }}>{sure === a.clientId ? "Tap to remove" : "Remove"}</button>
         </div>)}</div>}
     </GloobalToolsSheet> : null}
   </>;
+}
+
+// An app's two Helloo switches, in "Apps you signed in to".
+function GloobalAppMessageSwitches({ app, onChange }) {
+  const m = app.messages || { needed: false, offers: false };
+  const [busy, setBusy] = useStateSw(false);
+  const flip = async (k) => {
+    const http = gloobalToolsHttp();
+    if (!http || busy) return;
+    setBusy(true);
+    try { const r = await http.post(`/api/tools/inbox/${encodeURIComponent(app.clientId)}/settings`, { [k]: !m[k] }); if (onChange) onChange(r.settings); } catch (e) { /* stays as it was */ }
+    setBusy(false);
+  };
+  const line = (k, label) => <span style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 8 }}><span style={{ flex: 1, minWidth: 0, fontSize: 12, color: T.inkSoft }}>{label}</span><GloobalToolsSwitch on={!!m[k]} label={label} testid={`connected-app-${k}`} onFlip={() => flip(k)} /></span>;
+  return <span style={{ display: "block", marginTop: 4 }}>{line("needed", "Messages on Helloo")}{line("offers", "Offers, paid to read")}</span>;
+}
+
+// Build with GLOOBAL → an app → offers: sent to the people who allowed
+// them, each paid to read it, approved with the PIN.
+function GloobalOffersPanel({ app }) {
+  const http = gloobalToolsHttp();
+  const [data, setData] = useStateSw(null);
+  const [form, setForm] = useStateSw(null);
+  const [busy, setBusy] = useStateSw(false);
+  const [err, setErr] = useStateSw("");
+  const [note, setNote] = useStateSw("");
+  const load = () => { if (http) http.get(`/api/tools/apps/${encodeURIComponent(app.clientId)}/offers`).then(setData).catch((e) => setErr(gloobalToolsMsg(e, ""))); };
+  useEffectSw(load, [app.clientId]);
+  const t = data && data.terms;
+  // Both names of the money, as everywhere in GLOOBAL (the CEL lens).
+  const lens = typeof useGeuLens === "function" ? useGeuLens() : null;
+  const money = (v) => (t ? geuLensBarMoney(v, t.currency, lens, t.currency) : "");
+  const send = async () => {
+    setBusy(true); setErr(""); setNote("");
+    try {
+      const r = await http.post(`/api/tools/apps/${encodeURIComponent(app.clientId)}/offers`, { title: form.title, text: form.text, link: form.link, budget: Number(form.budget), pin: form.pin });
+      setForm(null); setNote(`Sent to ${r.sentTo} ${r.sentTo === 1 ? "person" : "people"}. Each is paid ${money(r.offer.price)} when they read it.`); load();
+    } catch (e) { setErr(gloobalToolsMsg(e, "Couldn't send the offer.")); setForm((f) => Object.assign({}, f, { pin: "" })); }
+    setBusy(false);
+  };
+  const stop = async (o) => { try { await http.post(`/api/tools/apps/${encodeURIComponent(app.clientId)}/offers/${o.id}/stop`, {}); load(); } catch (e) { setErr(gloobalToolsMsg(e, "")); } };
+  const set = (k) => (e) => setForm((f) => Object.assign({}, f, { [k]: e && e.target ? e.target.value : e }));
+  return <div data-testid="tools-offers" style={{ marginTop: 10, paddingTop: 10, borderTop: `1px dashed ${T.line}` }}>
+    <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+      <SwOffer size={16} color={T.accent} />
+      <span style={{ flex: 1, fontSize: 13, fontWeight: 800 }}>Offers on Helloo</span>
+      {!form && t ? <button type="button" data-testid="tools-offer-new" onClick={() => { setForm({ title: "", text: "", link: "", budget: "", pin: "" }); setNote(""); setErr(""); }} style={{ height: 32, padding: "0 12px", borderRadius: 10, border: "none", background: T.accentSoft, color: T.accent, fontWeight: 800, fontSize: 12.5, cursor: "pointer", fontFamily: T.fontBody }}>Send an offer</button> : null}
+    </div>
+    {t ? <div data-testid="tools-offer-terms" style={{ fontSize: 12, color: T.inkSoft, marginTop: 6, lineHeight: 1.45 }}>{t.people} {t.people === 1 ? "person allows" : "people allow"} offers from this app. Each reader is paid {money(t.price)} from your GLOOBAL balance, only when they read it for {t.seconds} seconds.</div> : null}
+    {note ? <div data-testid="tools-offer-note" style={{ fontSize: 12.5, color: T.accent, fontWeight: 700, marginTop: 8 }}>{note}</div> : null}
+    {err ? <div data-testid="tools-offer-error" style={{ fontSize: 12.5, color: T.danger || T.ink, marginTop: 8 }}>{err}</div> : null}
+    {form ? <div data-testid="tools-offer-form" style={{ marginTop: 10 }}>
+      <GloobalToolsField label="Offer title"><input data-testid="tools-offer-title" value={form.title} onChange={set("title")} maxLength={80} placeholder="e.g. 20% off this week" style={gloobalToolsInput()} /></GloobalToolsField>
+      <GloobalToolsField label="Details"><textarea data-testid="tools-offer-text" value={form.text} onChange={set("text")} rows={3} maxLength={1000} style={Object.assign(gloobalToolsInput(), { resize: "vertical" })} /></GloobalToolsField>
+      <GloobalToolsField label="Link (optional)"><input data-testid="tools-offer-link" value={form.link} onChange={set("link")} placeholder="https://" inputMode="url" style={gloobalToolsInput()} /></GloobalToolsField>
+      <GloobalToolsField label={`Budget (${t ? t.currency : ""}, at least ${t ? t.budgetMin : 10})`}><input data-testid="tools-offer-budget" value={form.budget} onChange={set("budget")} inputMode="decimal" placeholder={String(t ? t.budgetMin : 10)} style={gloobalToolsInput()} /></GloobalToolsField>
+      {t && Number(form.budget) > 0 ? <div style={{ fontSize: 12, color: T.inkSoft, margin: "-4px 0 10px" }}>Reaches up to {Math.min(t.people, Math.floor(Number(form.budget) / t.price))} of the {t.people} who allow offers. Only what readers are paid is taken.</div> : null}
+      <GloobalToolsField label="Approve with your PIN">{typeof GloobalPinField === "function" ? <GloobalPinField testid="tools-offer-pin" value={form.pin} onChange={set("pin")} title="Approve this offer with your PIN" /> : null}</GloobalToolsField>
+      <div style={{ display: "flex", gap: 8 }}>
+        <button type="button" data-testid="tools-offer-send" onClick={send} disabled={busy || !form.title.trim() || !(Number(form.budget) > 0) || String(form.pin).length < 6} style={{ flex: 1, height: 46, borderRadius: 14, border: "none", background: T.gradButton || T.accent, color: "#fff", fontWeight: 800, fontSize: 14.5, cursor: "pointer", opacity: busy || !form.title.trim() || !(Number(form.budget) > 0) || String(form.pin).length < 6 ? 0.55 : 1, fontFamily: T.fontBody }}>{busy ? "Sending…" : "Send offer"}</button>
+        <button type="button" onClick={() => { setForm(null); setErr(""); }} style={{ height: 46, padding: "0 16px", borderRadius: 14, border: `1px solid ${T.line}`, background: "none", color: T.ink, fontWeight: 700, fontSize: 14, cursor: "pointer", fontFamily: T.fontBody }}>Cancel</button>
+      </div>
+    </div> : null}
+    {data && data.offers && data.offers.length ? <div style={{ marginTop: 10 }}>{data.offers.map((o) => <div key={o.id} data-testid="tools-offer-row" style={{ display: "flex", alignItems: "center", gap: 8, padding: "8px 0", borderTop: `1px solid ${T.line}` }}>
+      <span style={{ flex: 1, minWidth: 0 }}><span style={{ display: "block", fontSize: 13, fontWeight: 700, overflowWrap: "anywhere" }}>{o.title}</span><span style={{ display: "block", fontSize: 11.5, color: T.inkFaint }}>{o.readers} of {o.sentTo} read · {money(o.spent)} of {money(o.budget)} paid · {o.status === "active" ? "running" : "ended"}</span></span>
+      {o.status === "active" ? <button type="button" onClick={() => stop(o)} style={{ height: 30, padding: "0 10px", borderRadius: 9, border: `1px solid ${T.line}`, background: "none", color: T.ink, fontWeight: 700, fontSize: 12, cursor: "pointer", fontFamily: T.fontBody }}>Stop</button> : null}
+    </div>)}</div> : null}
+  </div>;
 }
 
 // ── Security: Build with GLOOBAL ────────────────────────────────────────
@@ -262,6 +339,7 @@ function GloobalBuildRow() {
   const http = gloobalToolsHttp();
   const load = () => { if (http) http.get("/api/tools/apps").then((r) => setApps(r.apps || [])).catch((e) => { setApps([]); setErr(gloobalToolsMsg(e, "")); }); };
   const conf = typeof gloobalApiUrl === "function" ? gloobalApiUrl("/.well-known/openid-configuration") : "/.well-known/openid-configuration";
+  const msgsUrl = typeof gloobalApiUrl === "function" ? gloobalApiUrl("/api/tools/v1/messages") : "/api/tools/v1/messages";
   const save = async () => {
     setBusy(true); setErr("");
     try {
@@ -310,12 +388,15 @@ function GloobalBuildRow() {
           <GloobalToolsCopy value={a.clientId} />
         </div>
         <div style={{ fontSize: 11.5, color: T.inkSoft, marginTop: 8, lineHeight: 1.45, overflowWrap: "anywhere" }}>Returns to: {(a.redirectUris || []).join(", ")}</div>
+        {!a.publicClient ? <GloobalOffersPanel app={a} /> : null}
         {!a.publicClient ? <button type="button" onClick={() => renew(a)} style={{ marginTop: 8, height: 32, padding: "0 12px", borderRadius: 10, border: `1px solid ${T.line}`, background: "none", color: T.ink, fontWeight: 700, fontSize: 12, cursor: "pointer", fontFamily: T.fontBody }}>Renew secret</button> : null}
       </div>)}</div> : null}
       <div style={{ background: T.surfaceSunk || T.surface, borderRadius: 16, padding: 14 }}>
         <div style={{ fontSize: 12.5, fontWeight: 800, marginBottom: 6 }}>For your developer</div>
         <div style={{ fontSize: 12, color: T.inkSoft, lineHeight: 1.5 }}>Any OpenID Connect library works. Point it at this address, use the client ID above, scopes "openid" (plus "profile" for the name), and PKCE (S256):</div>
         <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 8 }}><span data-testid="tools-build-conf" style={mono}>{conf}</span><GloobalToolsCopy value={conf} /></div>
+        <div style={{ fontSize: 12, color: T.inkSoft, lineHeight: 1.5, marginTop: 10 }}>To message people on Helloo (only those who allowed it), your server sends POST with your client ID and secret, and "to" set to the person's ID in your app:</div>
+        <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 8 }}><span data-testid="tools-build-messages" style={mono}>{msgsUrl}</span><GloobalToolsCopy value={msgsUrl} /></div>
       </div>
     </GloobalToolsSheet> : null}
   </>;

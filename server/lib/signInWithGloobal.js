@@ -281,12 +281,15 @@ function createSignInWithGloobal({
       app: { name: app.name, about: app.about || '', home: hostOf(app.homeUrl) || hostOf(a.redirectUri), backTo: hostOf(a.redirectUri), by: (owner && owner.fullName) || '' },
       asks: a.scopes,
       before: grant ? grant.scopes : null,
+      messages: { needed: Boolean(grant && grant.messages && grant.messages.needed), offers: Boolean(grant && grant.messages && grant.messages.offers) },
       verified: !(await hostProblem(userId)),
       checked: !!until,
     };
   }
 
-  async function allow(userId, reqId, chosen) {
+  // messages: { needed, offers } — may it message them on Helloo
+  // (lib/toolMessages.js)? Off unless turned on.
+  async function allow(userId, reqId, chosen, messages) {
     const a = await authFor(reqId);
     if (!(await personCheckedUntil(userId))) throw new SignInError(403, 'person_check', 'Confirm it\'s you with fingerprint / Face ID first.');
     const pick = Array.isArray(chosen) ? chosen.map(String) : [];
@@ -300,7 +303,7 @@ function createSignInWithGloobal({
     if (!done) throw new SignInError(409, 'answered', 'This sign-in was already answered.');
     await ToolGrant.findOneAndUpdate(
       { userId, clientId: a.clientId },
-      { $set: { scopes: granted, lastUsedAt: date(now()) } },
+      { $set: Object.assign({ scopes: granted, lastUsedAt: date(now()) }, messages && typeof messages === 'object' ? { 'messages.needed': Boolean(messages.needed), 'messages.offers': Boolean(messages.offers) } : {}) },
       { upsert: true, returnDocument: 'after' }
     );
     await subjectFor(userId, a.clientId);
@@ -452,7 +455,7 @@ function createSignInWithGloobal({
     for (const g of grants || []) {
       const app = await ToolApp.findOne({ clientId: g.clientId }).lean();
       const id = await ToolSubject.findOne({ clientId: g.clientId, userId }).lean();
-      out.push({ clientId: g.clientId, appId: id ? id.symbols : null, name: app ? app.name : 'Removed app', home: app ? hostOf(app.homeUrl) || hostOf((app.redirectUris || [])[0]) : '', scopes: g.scopes || [], since: g.createdAt || null, lastUsedAt: g.lastUsedAt || null });
+      out.push({ clientId: g.clientId, appId: id ? id.symbols : null, name: app ? app.name : 'Removed app', home: app ? hostOf(app.homeUrl) || hostOf((app.redirectUris || [])[0]) : '', scopes: g.scopes || [], messages: { needed: Boolean(g.messages && g.messages.needed), offers: Boolean(g.messages && g.messages.offers) }, since: g.createdAt || null, lastUsedAt: g.lastUsedAt || null });
     }
     return out;
   }
@@ -517,7 +520,7 @@ function createSignInWithGloobal({
       try { return res.json(Object.assign({ success: true }, await details(req.authUser._id, req.params.reqId))); } catch (e) { return fail(res, e); }
     });
     app.post('/api/tools/signin/:reqId/allow', personLimit, requireAuth, notHelper, async (req, res) => {
-      try { return res.json(Object.assign({ success: true }, await allow(req.authUser._id, req.params.reqId, req.body && req.body.scopes))); } catch (e) { return fail(res, e); }
+      try { return res.json(Object.assign({ success: true }, await allow(req.authUser._id, req.params.reqId, req.body && req.body.scopes, req.body && req.body.messages))); } catch (e) { return fail(res, e); }
     });
     app.post('/api/tools/signin/:reqId/deny', personLimit, requireAuth, notHelper, async (req, res) => {
       try { return res.json(Object.assign({ success: true }, await deny(req.authUser._id, req.params.reqId))); } catch (e) { return fail(res, e); }
@@ -547,4 +550,4 @@ function createSignInWithGloobal({
   return { discovery, authorize, details, allow, deny, token, userinfo, makeApp, myApps, editApp, newSecret, connected, disconnect, jwks: () => keys.jwks(), subjectFor, openCors, mount };
 }
 
-module.exports = { createSignInWithGloobal, openCors, SignInError, SCOPES, goodRedirect, GLOOBAL_SYMBOLS, symbolsToDigits, groupSymbols };
+module.exports = { sha256, createSignInWithGloobal, openCors, SignInError, SCOPES, goodRedirect, GLOOBAL_SYMBOLS, symbolsToDigits, groupSymbols };

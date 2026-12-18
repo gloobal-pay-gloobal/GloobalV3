@@ -7,7 +7,23 @@ import crypto from "node:crypto";
 export function fakeModel({ unique = [] } = {}) {
   const rows = [];
   let n = 0;
-  const match = (r, q) => Object.entries(q || {}).every(([k, v]) => (v === null ? r[k] == null : String(r[k]) === String(v)));
+  // Dotted paths ("messages.offers") and the few operators the libs use.
+  const get = (r, k) => k.split(".").reduce((o, p) => (o == null ? undefined : o[p]), r);
+  const eq = (x, v) => (v === null ? x == null : String(x) === String(v));
+  const test1 = (x, v) => {
+    if (v && typeof v === "object" && !(v instanceof Date) && !Array.isArray(v) && Object.keys(v).some((k) => k.startsWith("$"))) {
+      return Object.entries(v).every(([op, w]) => {
+        if (op === "$in") return w.some((y) => eq(x, y));
+        if (op === "$nin") return !w.some((y) => eq(x, y));
+        if (op === "$ne") return !eq(x, w);
+        if (op === "$gte") return x != null && x >= w;
+        if (op === "$lt") return x != null && x < w;
+        throw new Error("fake: " + op);
+      });
+    }
+    return eq(x, v);
+  };
+  const match = (r, q) => Object.entries(q || {}).every(([k, v]) => test1(get(r, k), v));
   const chain = (list) => {
     let out = list.slice();
     const c = {
@@ -20,7 +36,12 @@ export function fakeModel({ unique = [] } = {}) {
     return c;
   };
   const single = (r) => ({ select() { return this; }, lean: () => Promise.resolve(r ? { ...r } : null), then(f, g) { return this.lean().then(f, g); } });
-  const apply = (r, u) => { Object.assign(r, (u && u.$set) || {}); r.updatedAt = new Date(Date.now() + n++); };
+  const setPath = (r, k, v) => { const parts = k.split("."); let o = r; for (const p of parts.slice(0, -1)) { if (o[p] == null || typeof o[p] !== "object") o[p] = {}; o = o[p]; } o[parts[parts.length - 1]] = v; };
+  const apply = (r, u) => {
+    for (const [k, v] of Object.entries((u && u.$set) || {})) setPath(r, k, v);
+    for (const [k, v] of Object.entries((u && u.$inc) || {})) setPath(r, k, (Number(get(r, k)) || 0) + v);
+    r.updatedAt = new Date(Date.now() + n++);
+  };
   return {
     rows,
     async create(doc) {
@@ -42,6 +63,7 @@ export function fakeModel({ unique = [] } = {}) {
       apply(r, u);
       return { ...r };
     },
+    async updateMany(q, u) { const hit = rows.filter((x) => match(x, q)); hit.forEach((r) => apply(r, u)); return { matchedCount: hit.length }; },
     async updateOne(q, u) { const r = rows.find((x) => match(x, q)); if (r) apply(r, u); return { matchedCount: r ? 1 : 0 }; },
     async deleteOne(q) { const i = rows.findIndex((r) => match(r, q)); if (i >= 0) rows.splice(i, 1); },
     async deleteMany(q) { for (let i = rows.length - 1; i >= 0; i--) if (match(rows[i], q)) rows.splice(i, 1); },

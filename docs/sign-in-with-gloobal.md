@@ -59,6 +59,45 @@ checking the ID token's signature in the browser.
 
 Use GLOOBAL's real logo (the white "g" on its Royal Purple square, `examples/sign-in-demo/gloobal-logo.svg`) and the words **Sign in with GLOOBAL**. Don't redraw, recolour or stretch the logo.
 
+## 4. Message people on Helloo (only if they allowed it)
+
+People choose on the Allow screen, and can change it any time in GLOOBAL
+(Security → Apps you signed in to) or in Helloo (Apps → your app). Both
+switches are **off** unless they turn them on:
+
+- **Messages you need**: receipts, alerts, replies to something they did.
+- **Offers, paid to read**: promotions. Each reader is paid a fixed price
+  (₹0.50 in India) for reading it for 5 seconds.
+
+You never get their phone number. You write to their ID in your app.
+
+**Needed messages** come from your server, with your client ID and secret
+(a page-only app has no secret, so it can't send):
+
+```
+POST https://gloobal-pay.onrender.com/api/tools/v1/messages
+Authorization: Basic base64(client_id:client_secret)
+Content-Type: application/json
+
+{ "to": "<sub, or gloobal_app_id>", "title": "Your order shipped",
+  "body": "Arriving Friday.", "link": "https://yourapp.com/orders/42" }
+```
+
+- `403 not_allowed`: they haven't allowed messages from you (or turned them off).
+- `429 too_many`: up to 30 messages a day to one person.
+- Titles up to 80 letters, bodies up to 1,000; links must be `https://`.
+
+**Offers** move money, so they are never sent from your server. Send one in
+GLOOBAL: Security → Build with GLOOBAL → your app → Send an offer, with a
+title, details, an optional link and a budget, approved with your PIN.
+It goes only to people who allowed offers, as many as the budget pays for.
+Each reader is paid from your GLOOBAL balance when they read it; nothing is
+taken for people who don't. You can stop an offer any time.
+
+Don't send offers as needed messages. People can report any message: a
+report stops your app for that person at once, and after 5 people report
+it, your app can't message anyone.
+
 ## For the person
 
 Every app they said yes to is listed under Security → **Apps you signed

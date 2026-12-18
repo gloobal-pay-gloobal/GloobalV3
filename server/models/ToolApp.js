@@ -15,6 +15,10 @@ const ToolAppSchema = new mongoose.Schema(
     publicClient: { type: Boolean, default: false },
     secretHash: { type: String, default: '' },
     status: { type: String, enum: ['active', 'off'], default: 'active' },
+    // People who reported its Helloo messages; at REPORTS_STOP its
+    // messaging is stopped (lib/toolMessages.js).
+    reports: { type: Number, default: 0, min: 0 },
+    messagingStopped: { type: Boolean, default: false },
   },
   { timestamps: true }
 );

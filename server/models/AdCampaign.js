@@ -10,7 +10,18 @@ const adCampaignSchema = new mongoose.Schema(
   {
     owner: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, index: true },
     title: { type: String, required: true, trim: true, maxlength: 80 },
-    media: { id: { type: mongoose.Schema.Types.ObjectId, ref: 'SocialMedia', required: true }, kind: { type: String, enum: ['photo', 'video'], required: true } },
+    // An app's offer (below) is words, not a picture: no media.
+    media: {
+      id: { type: mongoose.Schema.Types.ObjectId, ref: 'SocialMedia', required: function needsMedia() { return !this.toolClient; } },
+      kind: { type: String, enum: ['photo', 'video'], required: function needsMedia() { return !this.toolClient; } },
+    },
+    // An offer from an app people signed in to with GLOOBAL
+    // (lib/toolMessages.js): delivered in Helloo only to people who allowed
+    // that app's offers, each paid the fixed price for reading it. Ads & Earn
+    // and Soocial never show it.
+    toolClient: { type: String, default: '' },
+    text: { type: String, default: '', maxlength: 1000 },
+    link: { type: String, default: '' },
     // How long it must be watched to count, in seconds.
     seconds: { type: Number, required: true, min: 5, max: 60 },
     topics: { type: [String], default: [] },

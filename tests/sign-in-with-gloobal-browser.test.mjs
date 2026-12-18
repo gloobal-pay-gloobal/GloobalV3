@@ -25,7 +25,8 @@ async function withTools(opened) {
   const { context } = opened;
   const calls = [];
   const state = {
-    connected: [{ clientId: "gt_quiz", appId: "●■○=−+×□■●○=+−×□●■○=", name: "Daily Quiz", home: "quiz.example", scopes: ["openid", "profile"], since: "2026-12-01T10:00:00Z", lastUsedAt: "2026-12-17T09:00:00Z" }],
+    connected: [{ clientId: "gt_quiz", appId: "●■○=−+×□■●○=+−×□●■○=", name: "Daily Quiz", home: "quiz.example", scopes: ["openid", "profile"], messages: { needed: true, offers: false }, since: "2026-12-01T10:00:00Z", lastUsedAt: "2026-12-17T09:00:00Z" }],
+    offers: [],
     apps: [],
   };
   await context.route(`${API_ORIGIN}/api/tools/**`, async (route) => {
@@ -34,11 +35,25 @@ async function withTools(opened) {
     const body = req.method() === "GET" || req.method() === "DELETE" ? null : req.postDataJSON();
     calls.push({ method: req.method(), path: url.pathname, body });
     if (url.pathname === `/api/tools/signin/${REQ}`) {
-      return json(route, 200, { success: true, app: { name: "Daily Quiz", about: "A five-minute quiz every morning.", home: "quiz.example", backTo: "quiz.example", by: "Ravi Kumar" }, asks: ["openid", "profile", "gloobal_id"], before: null, verified: true, checked: true });
+      return json(route, 200, { success: true, app: { name: "Daily Quiz", about: "A five-minute quiz every morning.", home: "quiz.example", backTo: "quiz.example", by: "Ravi Kumar" }, asks: ["openid", "profile", "gloobal_id"], before: null, messages: { needed: false, offers: false }, verified: true, checked: true });
     }
     if (url.pathname === `/api/tools/signin/${REQ}/allow`) return json(route, 200, { success: true, redirect: "https://quiz.example/cb?code=c0de&state=s1" });
     if (url.pathname === `/api/tools/signin/${REQ}/deny`) return json(route, 200, { success: true, redirect: "https://quiz.example/cb?error=access_denied&state=s1" });
     if (url.pathname === "/api/tools/connected") return json(route, 200, { success: true, apps: state.connected });
+    const settings = url.pathname.match(/^\/api\/tools\/inbox\/([^/]+)\/settings$/);
+    if (settings) {
+      const a = state.connected.find((x) => x.clientId === settings[1]);
+      a.messages = Object.assign({}, a.messages, body);
+      return json(route, 200, { success: true, settings: a.messages });
+    }
+    const offers = url.pathname.match(/^\/api\/tools\/apps\/([^/]+)\/offers$/);
+    if (offers && req.method() === "GET") return json(route, 200, { success: true, terms: { currency: "INR", price: 0.5, seconds: 5, budgetMin: 10, budgetMax: 100000, people: 42 }, offers: state.offers });
+    if (offers && req.method() === "POST") {
+      if (body.pin !== A.pin) return json(route, 401, { success: false, code: "bad_pin", message: "That PIN is not right." });
+      const o = { id: "of1", title: body.title, text: body.text, link: body.link, currency: "INR", price: 0.5, budget: body.budget, spent: 0, readers: 0, status: "active", sentTo: 20 };
+      state.offers.unshift(o);
+      return json(route, 200, { success: true, offer: o, sentTo: 20 });
+    }
     if (url.pathname.startsWith("/api/tools/connected/") && req.method() === "DELETE") {
       state.connected = state.connected.filter((a) => a.clientId !== url.pathname.split("/").pop());
       return json(route, 200, { success: true, ok: true });
@@ -78,11 +93,16 @@ test("an app sends the person to GLOOBAL: who made it, what it will know, allow,
     assert.equal(await page.getByTestId("signin-share-gloobal_id").getAttribute("aria-checked"), "true");
     await tap(page.getByTestId("signin-share-gloobal_id"));
     assert.equal(await page.getByTestId("signin-share-gloobal_id").getAttribute("aria-checked"), "false");
-    if (SHOT) await page.screenshot({ path: `${SHOT}/1-allow.png` });
+    // Messages on Helloo: both off until turned on; she allows the needed ones.
+    assert.equal(await page.getByTestId("signin-msg-needed").getAttribute("aria-checked"), "false");
+    assert.equal(await page.getByTestId("signin-msg-offers").getAttribute("aria-checked"), "false");
+    await tap(page.getByTestId("signin-msg-needed"));
+    if (SHOT) await page.screenshot({ path: `${SHOT}/1-allow.png`, fullPage: true });
+    if (SHOT) { await page.getByTestId("signin-messages").scrollIntoViewIfNeeded(); await page.screenshot({ path: `${SHOT}/1b-allow-messages.png` }); }
     await tap(page.getByTestId("signin-allow-go"));
     await page.waitForURL(/quiz\.example\/cb\?code=c0de/, { timeout: 15000 });
     const allowCall = calls.find((c) => c.path.endsWith("/allow"));
-    assert.deepEqual(allowCall.body, { scopes: ["profile"] }, "only what was left on is shared");
+    assert.deepEqual(allowCall.body, { scopes: ["profile"], messages: { needed: true, offers: false } }, "only what was left on is shared, and only the messages she allowed");
     assert.deepEqual(errors, []);
   } finally { await opened.context.close(); }
 });
@@ -104,6 +124,11 @@ test("Security: the apps you signed in to, one taken back; Build with GLOOBAL ma
     await page.getByTestId("connected-app").waitFor();
     assert.match(await page.getByTestId("connected-app").innerText(), /Knows: a verified person, your name/);
     assert.equal(await page.getByTestId("connected-app-id").getAttribute("aria-label"), "●■○= −+×□ ■●○= +−×□ ●■○=", "the ID in fours, like a transaction ID");
+    // Her Helloo switches for the app, turned here too.
+    assert.equal(await page.getByTestId("connected-app-needed").getAttribute("aria-checked"), "true");
+    await tap(page.getByTestId("connected-app-offers"));
+    await page.waitForFunction(() => document.querySelector('[data-testid="connected-app-offers"]')?.getAttribute("aria-checked") === "true");
+    assert.ok(calls.some((c) => c.path === "/api/tools/inbox/gt_quiz/settings" && c.body.offers === true));
     if (SHOT) await page.screenshot({ path: `${SHOT}/3-connected.png` });
     await tap(page.getByTestId("connected-app-remove"));
     assert.equal(await page.getByTestId("connected-app-remove").innerText(), "Tap to remove");
@@ -184,4 +209,36 @@ test("an expired sign-in says so plainly, with a way out", async () => {
     await tap(page.getByTestId("signin-error-close"));
     await page.getByTestId("signin-allow").waitFor({ state: "detached", timeout: 10000 });
   } finally { await context.close(); }
+});
+
+test("Build with GLOOBAL: an app's offer, approved with the PIN, sent to the people who allow offers", async () => {
+  const opened = await openPage({ account: A, deviceScaleFactor: SHOT ? 2 : 1 });
+  const { page, errors } = opened;
+  const { calls, state } = await withTools(opened);
+  state.apps = [{ clientId: "gt_9f3a1c0b7e2d4a6b8c10", name: "Daily Quiz", about: "", homeUrl: "https://quiz.example", redirectUris: ["https://quiz.example/cb"], publicClient: false, status: "active" }];
+  try {
+    await login(page, A);
+    await page.getByRole("button", { name: "Profile", exact: true }).click({ force: true });
+    await page.getByRole("button", { name: "Security", exact: true }).click({ force: true });
+    await tap(page.getByTestId("security-build"));
+    await page.getByTestId("tools-offer-terms").waitFor({ timeout: 15000 });
+    assert.match(await page.getByTestId("tools-offer-terms").innerText(), /42 people allow offers/);
+    await tap(page.getByTestId("tools-offer-new"));
+    await page.getByTestId("tools-offer-title").fill("20% off this week");
+    await page.getByTestId("tools-offer-text").fill("Premium quizzes, a fifth off until Sunday.");
+    await page.getByTestId("tools-offer-budget").fill("10");
+    await tap(page.getByTestId("tools-offer-pin"));
+    for (const d of A.pin) await tap(page.getByTestId(`pin-key-${d}`));
+    await page.getByTestId("tools-offer-pin-sheet").waitFor({ state: "detached", timeout: 10000 });
+    await page.getByTestId("tools-offer-form").scrollIntoViewIfNeeded();
+    if (SHOT) await page.screenshot({ path: `${SHOT}/9-offer-form.png` });
+    await tap(page.getByTestId("tools-offer-send"));
+    await page.getByTestId("tools-offer-note").waitFor();
+    assert.match(await page.getByTestId("tools-offer-note").innerText(), /Sent to 20 people/);
+    const sent = calls.find((c) => c.method === "POST" && c.path.endsWith("/offers"));
+    assert.deepEqual([sent.body.title, sent.body.budget, sent.body.pin], ["20% off this week", 10, A.pin]);
+    await page.getByTestId("tools-offer-row").waitFor();
+    if (SHOT) await page.screenshot({ path: `${SHOT}/10-offer-sent.png` });
+    assert.deepEqual(errors, []);
+  } finally { await opened.context.close(); }
 });

@@ -1659,6 +1659,7 @@ createMyData({ User, rateLimit, windowMs: WINDOW_MS, takeBackHelloo: (id, me) =>
 // level needs — Social reach, GLOOBAL payments, give back, Work.
 createBadgeRules({ User, Transaction, SocialPost: require('./models/SocialPost'), WorkCard: require('./models/WorkCard'), badges, getRate, accountCountryIso }).mount(app, requireAuth, rateLimit, WINDOW_MS);
 
+let toolOffersAllowed = async () => false;
 // GLOOBAL Ads & Earn (lib/ads.js): each full view is one ordinary payment,
 // advertiser → viewer, through the send route below, under a standing
 // instruction the advertiser gave with their PIN.
@@ -1667,6 +1668,8 @@ adsLib.createAds({
   currencyOf: async (user) => (await localCurrencyFor(accountCountryIso(user))) || 'INR',
   checkPin: (user, pin) => livePhotoCheckPin(user, pin),
   people: { cardsFor: helloo.cardsFor },
+  // An app's offer is paid only to someone who allowed it (lib/toolMessages.js, set below).
+  toolOffers: { allowed: (c, userId) => toolOffersAllowed(c, userId) },
 }).mount(app, requireAuth);
 
 app.post('/api/otp/send', otpLimit, otpAccountLimit, async (req, res) => {
@@ -7523,6 +7526,19 @@ const signInWithGloobal = signInWithGloobalLib.createSignInWithGloobal({
   rateLimit, windowMs: WINDOW_MS,
 });
 signInWithGloobal.mount(app, requireAuth, { urlencoded: express.urlencoded({ extended: false, limit: '8kb' }) });
+// Apps that message people on Helloo (lib/toolMessages.js): only with the
+// person's yes; offers pay the reader through Ads & Earn.
+const toolMessages = require('./lib/toolMessages').createToolMessages({
+  ToolApp: require('./models/ToolApp'), ToolGrant: require('./models/ToolGrant'), ToolSubject: require('./models/ToolSubject'),
+  ToolMessage: require('./models/ToolMessage'), AdCampaign: require('./models/AdCampaign'), AdView: require('./models/AdView'), User,
+  checkPin: (user, pin) => livePhotoCheckPin(user, pin),
+  currencyOf: async (user) => (await localCurrencyFor(accountCountryIso(user))) || 'INR',
+  hostProblem: verifiedId.hostProblem,
+  notify: helloo.notify, emit: helloo.emit,
+  rateLimit, windowMs: WINDOW_MS, hashSecret: signInWithGloobalLib.sha256,
+});
+toolMessages.mount(app, requireAuth);
+toolOffersAllowed = (c, userId) => toolMessages.offerAllowed(c, userId);
 
 app.post('/api/passkey/status', lookupLimit, requireAuth, requireSelf('symbolId'), async (req, res) => {
   try {

@@ -50,9 +50,9 @@ test("the signed instruction covers exactly one payment", () => {
 
 test("the send route takes the video's instruction in place of a PIN, and never uses PayLater for it", () => {
   assert.match(server, /watchMandate = rentMandate \|\| adMandate \|\| callMandate \? null : await require\('\.\/lib\/socialPay'\)\.readWatchMandate\(req\)/);
-  assert.match(server, /const standing = rentMandate \|\| adMandate \|\| callMandate \|\| watchMandate;/);
+  assert.match(server, /const standing = rentMandate \|\| adMandate \|\| callMandate \|\| watchMandate( \|\| offlineMandate)?;/);
   assert.match(server, /watchMandateCovers\(watchMandate,/);
-  assert.match(server, /!callMandate && !watchMandate\) \{/);
+  assert.match(server, /!callMandate && !watchMandate( && !offlineMandate)?\) \{/);
   assert.match(server, /configureSocialMoney\(\{ AUTH_TOKEN_SECRET, PORT, issueAuthToken \}\)/);
 });
 

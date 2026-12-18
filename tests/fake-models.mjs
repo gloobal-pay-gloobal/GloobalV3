@@ -24,7 +24,22 @@ export function fakeModel({ unique = [] } = {}) {
     }
     return eq(x, v);
   };
-  const match = (r, q) => Object.entries(q || {}).every(([k, v]) => (k === "$or" ? v.some((sub) => match(r, sub)) : test1(get(r, k), v)));
+  // $expr: the arithmetic the libs use ($add, $lte, $gte, $and, "$field").
+  const ev = (x, r) => {
+    if (typeof x === "string" && x.startsWith("$")) return Number(get(r, x.slice(1))) || 0;
+    if (x && typeof x === "object" && !Array.isArray(x)) {
+      const [[op, args]] = Object.entries(x);
+      const v = (Array.isArray(args) ? args : [args]).map((a) => ev(a, r));
+      if (op === "$add") return v.reduce((s, y) => s + y, 0);
+      if (op === "$subtract") return v[0] - v[1];
+      if (op === "$lte") return v[0] <= v[1];
+      if (op === "$gte") return v[0] >= v[1];
+      if (op === "$and") return v.every(Boolean);
+      throw new Error("fake: " + op);
+    }
+    return x;
+  };
+  const match = (r, q) => Object.entries(q || {}).every(([k, v]) => (k === "$or" ? v.some((sub) => match(r, sub)) : k === "$expr" ? Boolean(ev(v, r)) : test1(get(r, k), v)));
   const chain = (list) => {
     let out = list.slice();
     const c = {

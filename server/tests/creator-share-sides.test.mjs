@@ -68,7 +68,7 @@ test("User model: hoomanShareRate (null default, 0–0.07) and the one-time noti
 });
 
 test("send: the payee rate comes from payeeShareFor, and the side is recorded and returned", () => {
-  assert.match(src, /const payeeShare = require\('\.\/lib\/creatorShare'\)\.payeeShareFor\(receiver, \{ toCreator, hasCreatorName: hasCreatorName\(receiver\) \}\);\s*const payeeCashbackRate = payeeShare\.rate;/);
+  assert.match(src, /const payeeShare = require\('\.\/lib\/creatorShare'\)\.payeeShareFor\(receiver, \{ toCreator, hasCreatorName: hasCreatorName\(receiver\) \}\);\s*const payeeCashbackRate = (?:offlineMandate \? 0 : )?payeeShare\.rate;/);
   assert.doesNotMatch(src, /const payeeCashbackRate = Number\(receiver\.cashbackRate\)/);
   assert.match(src, /shareSide: payeeShare\.side,\s*\/\/ What it was for/);
   assert.match(src, /cashbackRate: payeeCashbackRate,\s*\/\/ Update 84[^\n]*\n\s*shareSide: payeeShare\.side,/);

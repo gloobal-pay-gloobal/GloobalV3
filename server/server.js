@@ -1663,6 +1663,8 @@ createMyData({ User, rateLimit, windowMs: WINDOW_MS, takeBackHelloo: (id, me) =>
 createBadgeRules({ User, Transaction, SocialPost: require('./models/SocialPost'), WorkCard: require('./models/WorkCard'), badges, getRate, accountCountryIso }).mount(app, requireAuth, rateLimit, WINDOW_MS);
 
 let toolOffersAllowed = async () => false;
+let offlinePay = { readMandate: async () => null, mandateCovers: () => false };
+let offlineLoopback = async () => ({ ok: false, message: 'not ready' });
 // GLOOBAL Ads & Earn (lib/ads.js): each full view is one ordinary payment,
 // advertiser → viewer, through the send route below, under a standing
 // instruction the advertiser gave with their PIN.
@@ -7543,6 +7545,18 @@ const toolMessages = require('./lib/toolMessages').createToolMessages({
 toolMessages.mount(app, requireAuth);
 toolOffersAllowed = (c, userId) => toolMessages.offerAllowed(c, userId);
 
+// Paying with no internet (lib/offlinePay.js): offline pockets and signed
+// notes. Off unless OFFLINE_PAY=on.
+offlinePay = require('./lib/offlinePay').createOfflinePay({
+  User, OfflinePocket: require('./models/OfflinePocket'), OfflineNote: require('./models/OfflineNote'),
+  SystemAccount: require('./models/SystemAccount'), SigningKey: require('./models/SigningKey'),
+  secret: AUTH_TOKEN_SECRET, rateLimit, windowMs: WINDOW_MS,
+  currencyOf: async (user) => (await localCurrencyFor(accountCountryIso(user))) || 'INR',
+  notify: (userId, p) => helloo.notify(userId, Object.assign({ type: 'offline' }, p)),
+  pay: (args) => offlineLoopback(args),
+});
+offlinePay.mount(app, requireAuth);
+
 app.post('/api/passkey/status', lookupLimit, requireAuth, requireSelf('symbolId'), async (req, res) => {
   try {
     const { symbolId } = req.body;
@@ -11415,7 +11429,16 @@ app.post('/api/transactions/send', writeLimit, requireAuth, requireSelf('senderS
     } catch (mandateError) {
       return res.status(403).json({ success: false, message: `The video could not pay: ${mandateError.message}.` });
     }
-    const standing = rentMandate || adMandate || callMandate || watchMandate;
+    // The fifth: a payment made with no internet (lib/offlinePay.js) —
+    // signed by the payer's phone, checked by the shop's, and brought in
+    // when one of them was back online. Or an offline pocket being emptied.
+    let offlineMandate = null;
+    try {
+      offlineMandate = rentMandate || adMandate || callMandate || watchMandate ? null : await offlinePay.readMandate(req);
+    } catch (mandateError) {
+      return res.status(403).json({ success: false, message: `The offline payment could not be paid: ${mandateError.message}.` });
+    }
+    const standing = rentMandate || adMandate || callMandate || watchMandate || offlineMandate;
 
     const senderIdentifier = String(senderSymbolId || fromSymbolId || symbolId || '').trim();
     const receiverIdentifier = String(receiverSymbolId || toSymbolId || to || '').trim();
@@ -11588,6 +11611,12 @@ app.post('/api/transactions/send', writeLimit, requireAuth, requireSelf('senderS
       const [fromCur, toCur] = await Promise.all([localCurrencyFor(accountCountryIso(sender)), localCurrencyFor(accountCountryIso(receiver))]);
       if (!hellooLib.callMandateCovers(callMandate, { senderId: sender._id, receiverId: receiver._id, amount: amountForMandate, senderCurrency: fromCur, receiverCurrency: toCur })) {
         return res.status(403).json({ success: false, message: 'The call could not pay: the instruction does not match this payment.' });
+      }
+    } else if (offlineMandate) {
+      const amountForMandate = Number(hasSourceAmount ? sourceAmount : amount);
+      const [fromCur, toCur] = await Promise.all([localCurrencyFor(accountCountryIso(sender)), localCurrencyFor(accountCountryIso(receiver))]);
+      if (!offlinePay.mandateCovers(offlineMandate, { senderId: sender._id, receiverId: receiver._id, amount: amountForMandate, senderCurrency: fromCur, receiverCurrency: toCur })) {
+        return res.status(403).json({ success: false, message: 'The offline payment could not be paid: the note does not match this payment.' });
       }
     } else if (watchMandate) {
       const amountForMandate = Number(hasSourceAmount ? sourceAmount : amount);
@@ -11847,8 +11876,10 @@ app.post('/api/transactions/send', writeLimit, requireAuth, requireSelf('senderS
     // Update 84: each side has its own Creator Share. A payment to the
     // creator name/QR (or to a shop's own account) uses cashbackRate; every
     // other payment lands on the person and uses their hooman-side rate.
+    // Offline payments (and pockets) carry no Creator Share yet: the payment
+    // comes out of the Offline Pockets account, which must not earn it.
     const payeeShare = require('./lib/creatorShare').payeeShareFor(receiver, { toCreator, hasCreatorName: hasCreatorName(receiver) });
-    const payeeCashbackRate = payeeShare.rate;
+    const payeeCashbackRate = offlineMandate ? 0 : payeeShare.rate;
     // Rounded to each leg's own currency precision (audit fix — see
     // toMinorUnit's header comment): cashback/payeeReceives are the
     // receiver-currency face split, debitAmount/cashbackCredit are the
@@ -11983,7 +12014,7 @@ app.post('/api/transactions/send', writeLimit, requireAuth, requireSelf('senderS
       if (!paylaterPart || !paylaterPart.useId || paylaterPart.replay) return;
       try { await paylater.returnUse(paylaterPart.useId); } catch (returnError) { console.error('PayLater return (non-fatal):', returnError); }
     };
-    if (/paylater/i.test(cleanPayMethod) && !rentMandate && !adMandate && !callMandate && !watchMandate) {
+    if (/paylater/i.test(cleanPayMethod) && !rentMandate && !adMandate && !callMandate && !watchMandate && !offlineMandate) {
       try {
         paylaterPart = await paylater.useForPayment(sender, debitAmount, cleanIdempotencyKey || `ref-${crypto.randomBytes(9).toString('hex')}`);
         if (paylaterPart.used > 0 && !paylaterPart.replay) {
@@ -16273,6 +16304,7 @@ const httpServer = app.listen(PORT, () => {
 });
 // Rent that pays by itself: once an hour, through the send route.
 rent.configureRent({ AUTH_TOKEN_SECRET, PORT, issueAuthToken });
+offlineLoopback = require('./lib/offlinePay').loopbackPay({ PORT, issueAuthToken });
 adsLib.configureAds({ AUTH_TOKEN_SECRET, PORT, issueAuthToken });
 hellooLib.configureHellooMoney({ AUTH_TOKEN_SECRET, PORT, issueAuthToken });
 require('./lib/socialPay').configureSocialMoney({ AUTH_TOKEN_SECRET, PORT, issueAuthToken });

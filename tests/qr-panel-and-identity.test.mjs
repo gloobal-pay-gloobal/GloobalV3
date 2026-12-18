@@ -52,7 +52,7 @@ describe("one identity, both roles", () => {
 
   test("Creator Share still works, because it lives on the payee's account", () => {
     // Update 84: still the payee's account — now the side of it being paid.
-    assert.match(server, /payeeShareFor\(receiver, \{ toCreator, hasCreatorName: hasCreatorName\(receiver\) \}\);\s*const payeeCashbackRate = payeeShare\.rate;/);
+    assert.match(server, /payeeShareFor\(receiver, \{ toCreator, hasCreatorName: hasCreatorName\(receiver\) \}\);\s*const payeeCashbackRate = (?:offlineMandate \? 0 : )?payeeShare\.rate;/);
   });
 
   test("both roles share and display the same id", () => {

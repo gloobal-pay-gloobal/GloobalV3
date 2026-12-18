@@ -9955,12 +9955,22 @@ if (process.env.NODE_ENV !== 'test') care.startChecking();
 // history of both, and "Report a problem" on each. Test mode until a payment
 // partner is connected — see lib/bankTransfers.js.
 // Several shops on one account (0210). See lib/shops.js.
+// The money core (lib/moneyCore.js): the one small place that changes
+// balances, with its sealed journal and the tripwire that checks it every
+// minute on the leading copy. Money paths move behind it one at a time;
+// tests/money-core-ratchet.test.mjs stops new ones growing elsewhere.
+const moneyCore = require('./lib/moneyCore').createMoneyCore({
+  User, PlatformAccount, MoneyMove: require('./models/MoneyMove'), MoneyCounter: require('./models/MoneyCounter'),
+});
+moneyCore.start();
+
 const shops = require('./lib/shops').createShops({
   User, Transaction, LedgerEntry, Notification, CreatorLogo, requireAuth, writeLimit, lookupLimit,
   withAtomicSession: (work) => withAtomicSession(work),
   mintSymbolId: () => mintShopSymbolId(),
   // Money is swept from a shop to its owner only within one currency.
   currencyOfAccount: async (u) => localCurrencyFor(accountCountryIso(u)),
+  moneyCore,
 });
 shops.mount(app);
 

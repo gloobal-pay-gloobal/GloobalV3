@@ -24,7 +24,7 @@ const { accountCountryIso } = require('./accountCountry');
 const MAX_SHOPS = 5; // including the account's own
 const round2 = (n) => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
 
-function createShops({ User, Transaction, LedgerEntry, Notification, CreatorLogo, requireAuth, writeLimit, lookupLimit, withAtomicSession, mintSymbolId, currencyOfAccount = null }) {
+function createShops({ User, Transaction, LedgerEntry, Notification, CreatorLogo, requireAuth, writeLimit, lookupLimit, withAtomicSession, mintSymbolId, currencyOfAccount = null, moneyCore }) {
   const idsOf = async (ownerId) => (await User.find({ shopOwnerId: ownerId }, '_id').lean()).map((u) => u._id);
 
   // Move whatever a shop holds to the account that runs it.
@@ -32,7 +32,9 @@ function createShops({ User, Transaction, LedgerEntry, Notification, CreatorLogo
     return withAtomicSession(async (session) => {
       const shop = await User.findById(shopId).session(session);
       if (!shop || !shop.shopOwnerId) return { moved: 0 };
-      const amount = round2(Number(shop.balance) || 0);
+      // Whole paise only, rounded DOWN: rounding up could ask for a fraction
+      // of a paisa more than the shop holds, which the money core refuses.
+      const amount = Math.floor(((Number(shop.balance) || 0) + 1e-9) * 100) / 100;
       if (!(amount > 0.004)) return { moved: 0 };
       const owner = await User.findById(shop.shopOwnerId).session(session);
       if (!owner) return { moved: 0 };
@@ -52,13 +54,19 @@ function createShops({ User, Transaction, LedgerEntry, Notification, CreatorLogo
       }
       const last = await Transaction.findOne({ toUserId: shop._id }).sort({ createdAt: -1 }).select('_id currency').session(session).lean();
       const transactionId = last ? last._id : new mongoose.Types.ObjectId();
-      const ownerBefore = Number(owner.balance) || 0;
-      await User.updateOne({ _id: shop._id }, { $inc: { balance: -amount } }, { session });
-      await User.updateOne({ _id: owner._id }, { $inc: { balance: amount } }, { session });
       const currency = (last && last.currency) || undefined;
+      // The money itself moves through the money core (lib/moneyCore.js):
+      // both sides in this one transaction, the shop never below zero, and
+      // a sealed journal row. This file only writes the history people read.
+      const moved = await moneyCore.move(session, {
+        reason: 'shop_sweep',
+        currency: currency || null,
+        legs: [{ kind: 'user', id: String(shop._id), amount: -amount }, { kind: 'user', id: String(owner._id), amount }],
+      });
+      const [shopAfter, ownerAfter] = moved.legs.map((l) => round2(l.after));
       await LedgerEntry.create([
-        { transactionId, userId: shop._id, source: 'shop_sweep', entryType: 'debit', amount, balanceBefore: amount, balanceAfter: 0, currency, note: 'Moved to the account that runs this shop' },
-        { transactionId, userId: owner._id, source: 'shop_sweep', entryType: 'credit', amount, balanceBefore: ownerBefore, balanceAfter: round2(ownerBefore + amount), currency, note: 'From your shop' },
+        { transactionId, userId: shop._id, source: 'shop_sweep', entryType: 'debit', amount, balanceBefore: round2(shopAfter + amount), balanceAfter: shopAfter, currency, note: 'Moved to the account that runs this shop' },
+        { transactionId, userId: owner._id, source: 'shop_sweep', entryType: 'credit', amount, balanceBefore: round2(ownerAfter - amount), balanceAfter: ownerAfter, currency, note: 'From your shop' },
       ], { session, ordered: true });
       // The shop's notices are the owner's: nobody reads the shop's own.
       await Notification.updateMany({ userId: shop._id }, { $set: { userId: owner._id } }, { session });

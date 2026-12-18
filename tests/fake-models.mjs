@@ -60,7 +60,9 @@ export function fakeModel({ unique = [] } = {}) {
   };
   return {
     rows,
-    async create(doc) {
+    async create(doc, opts) {
+      // Model.create([docs], { session }) as well as Model.create(doc).
+      if (Array.isArray(doc)) { const out = []; for (const d of doc) out.push(await this.create(d, opts)); return out; }
       if (doc.clientId && rows.some((r) => r.clientId === doc.clientId && "secretHash" in doc)) throw new Error("dup");
       // Like a unique index: an E11000 when every listed field matches a row.
       for (const keys of unique) if (rows.some((r) => keys.every((k) => String(r[k]) === String(doc[k])))) throw Object.assign(new Error("E11000 duplicate key"), { code: 11000 });

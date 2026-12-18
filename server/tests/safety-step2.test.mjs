@@ -76,6 +76,8 @@ test("if the payer's currency changed since the place was made, nothing is sent 
 
 // ── Shops (lib/shops.js) ───────────────────────────────────────────────────
 const { createShops } = require("../lib/shops");
+const { createMoneyCore } = require("../lib/moneyCore");
+const { fakeModel } = await import("../../tests/fake-models.mjs");
 
 function shopWorld({ shop, owner }) {
   const users = new Map([[String(shop._id), { ...shop }], [String(owner._id), { ...owner }]]);
@@ -88,7 +90,16 @@ function shopWorld({ shop, owner }) {
       for (const [k, v] of Object.entries(update.$inc || {})) u[k] = (u[k] || 0) + v;
       return { modifiedCount: 1 };
     },
+    // What the money core (lib/moneyCore.js) uses to move the money.
+    async findOneAndUpdate(filter, update) {
+      const u = users.get(String(filter._id));
+      if (!u || (filter.balance && !((u.balance || 0) >= filter.balance.$gte))) return null;
+      for (const [k, v] of Object.entries(update.$inc || {})) u[k] = (u[k] || 0) + v;
+      return { ...u };
+    },
+    findOne: (filter) => q(users.get(String(filter._id)) || null),
   };
+  const moneyCore = createMoneyCore({ User: FakeUser, PlatformAccount: fakeModel(), MoneyMove: fakeModel(), MoneyCounter: fakeModel(), log: { error() {} } });
   const deps = {
     User: FakeUser,
     Transaction: { findOne: () => q({ _id: "tx-1", currency: "INR" }) },
@@ -96,10 +107,11 @@ function shopWorld({ shop, owner }) {
     Notification: { updateMany: async () => ({}) },
     CreatorLogo: {},
     requireAuth: () => {}, writeLimit: () => {}, lookupLimit: () => {},
-    withAtomicSession: (work) => work({}),
+    withAtomicSession: (work) => work({ inTransaction: () => true }),
     mintSymbolId: () => "SHOP-NEW",
+    moneyCore,
   };
-  return { users, ledger, deps };
+  return { users, ledger, deps, moneyCore };
 }
 
 const CURRENCY_OF = { IN: "INR", US: "USD", GB: "GBP" };
@@ -116,6 +128,8 @@ test("a shop in its owner's currency is swept to the owner as before", async () 
   assert.equal(w.users.get("s1").balance, 0);
   assert.equal(w.users.get("o1").balance, 600);
   assert.equal(w.ledger.length, 2);
+  assert.equal((await w.moneyCore.status()).moves, 1, "the sweep is one sealed row in the money core's journal");
+  assert.equal((await w.moneyCore.verify()).ok, true);
 });
 
 test("a shop in rupees is not swept to an owner in dollars: the shop keeps it", async () => {

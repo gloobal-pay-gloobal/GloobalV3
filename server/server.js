@@ -7543,6 +7543,14 @@ const toolMessages = require('./lib/toolMessages').createToolMessages({
   rateLimit, windowMs: WINDOW_MS, hashSecret: signInWithGloobalLib.sha256,
 });
 toolMessages.mount(app, requireAuth);
+
+// GLOOBAL School, part 1: the Question Centre in Helloo (lib/questionCentre.js)
+// — children added by a parent, today's set, practice, challenges, the
+// weekly contest and leaderboards. No chats, ads or payments for children.
+const questionCentre = require('./lib/questionCentre').createQuestionCentre({
+  SchoolKid: require('./models/SchoolKid'), SchoolRound: require('./models/SchoolRound'),
+});
+questionCentre.mount(app, { requireAuth, writeLimit, lookupLimit });
 toolOffersAllowed = (c, userId) => toolMessages.offerAllowed(c, userId);
 
 // Paying with no internet (lib/offlinePay.js): offline pockets and signed

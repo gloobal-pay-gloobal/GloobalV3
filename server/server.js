@@ -1634,7 +1634,10 @@ helloo.mount(app, requireAuth);
 const viewPass = createViewPass({ secret: AUTH_TOKEN_SECRET });
 // Set below, once the passkey helpers exist (lib/viewCheck.js).
 let viewCheckUntil = async () => null;
-createSocial({ User, rateLimit, windowMs: WINDOW_MS, viewPass, setPhoto: socialSetPhoto,
+// Clips of paid films (lib/filmClips.js): filled in below, once the money
+// core exists; the social routes call it when a video is posted or bought.
+const filmClipsHook = {};
+createSocial({ User, rateLimit, windowMs: WINDOW_MS, viewPass, setPhoto: socialSetPhoto, clips: filmClipsHook,
   // Likes, comments, mentions and follows on the phone, through Helloo's pushes.
   notify: { send: helloo.notify, faceFor: helloo.pushFaceFor, buttons: helloo.buttons, links: pushLinks, publicApi: PUSH_PUBLIC_API }, verifiedHost: verifiedId.requireVerifiedHost, personCheckedUntil: (id) => viewCheckUntil(id), people: { cardsFor: helloo.cardsFor, faced: helloo.faces.faced },
   // Paying to watch a long video (lib/socialPay.js): the same money helpers
@@ -9971,6 +9974,18 @@ const moneyCore = require('./lib/moneyCore').createMoneyCore({
   User, PlatformAccount, MoneyMove: require('./models/MoneyMove'), MoneyCounter: require('./models/MoneyCounter'),
 });
 moneyCore.start();
+
+// Clips of paid films: copies refused, allowed clips link to the film, and a
+// share of each sale through a clip paid to its poster through the core.
+const filmClips = require('./lib/filmClips').createFilmClips({
+  SocialPost: require('./models/SocialPost'), SocialMedia: require('./models/SocialMedia'), VideoPrint: require('./models/VideoPrint'), ClipShare: require('./models/ClipShare'),
+  Transaction, User, moneyCore, withAtomicSession: (work) => withAtomicSession(work), newReference: () => resolveTransactionReference(),
+  currencyOf: async (user) => (await localCurrencyFor(accountCountryIso(user))) || 'INR',
+  checkPin: (user, pin) => livePhotoCheckPin(user, pin),
+});
+Object.assign(filmClipsHook, filmClips);
+filmClips.mount(app, { requireAuth, writeLimit, lookupLimit });
+filmClips.start();
 
 const shops = require('./lib/shops').createShops({
   User, Transaction, LedgerEntry, Notification, CreatorLogo, requireAuth, writeLimit, lookupLimit,

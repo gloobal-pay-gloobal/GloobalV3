@@ -109,7 +109,7 @@ function sniff(buf) {
   return null;
 }
 
-function createSocial({ User, rateLimit, windowMs, publicBase = '', people = null, viewPass = null, personCheckedUntil = null, verifiedHost = (req, res, next) => next(), setPhoto = null, currencyOf = async () => 'INR', checkPin = null, balanceOf = undefined, notify = null }) {
+function createSocial({ User, rateLimit, windowMs, publicBase = '', people = null, viewPass = null, personCheckedUntil = null, verifiedHost = (req, res, next) => next(), setPhoto = null, currencyOf = async () => 'INR', checkPin = null, balanceOf = undefined, notify = null, clips = null }) {
   // ── ON THE PHONE (11 Dec 2026) ─────────────────────────────────────────
   // Likes (together, per post, with the post's photo), comments, mentions
   // and new followers become Helloo notifications (lib/hellooPushText.js).
@@ -127,7 +127,7 @@ function createSocial({ User, rateLimit, windowMs, publicBase = '', people = nul
   const faceFor = async (id, side) => (notify && notify.faceFor ? notify.faceFor(id, side === 'shop' ? 'shop' : 'self') : '');
   // Paying to watch a long video (lib/socialPay.js).
   const socialPayLib = require('./socialPay');
-  const socialPay = socialPayLib.createSocialPay({ User, SocialPost, currencyOf, checkPin: checkPin || (async () => ({ ok: false, message: 'Paying is not set up here.' })), balanceOf });
+  const socialPay = socialPayLib.createSocialPay({ User, SocialPost, currencyOf, checkPin: checkPin || (async () => ({ ok: false, message: 'Paying is not set up here.' })), balanceOf, clips });
   // No open links (lib/viewPass.js): post and ad media opens only with a
   // signed-in account's pass.
   const sealed = viewPass ? require('./viewPass').requireViewPass(viewPass, User) : (req, res, next) => next();
@@ -275,6 +275,8 @@ function createSocial({ User, rateLimit, windowMs, publicBase = '', people = nul
     // "only I should see the details of like, reply"). Anyone else gets
     // nothing but whether they liked it themselves.
     const hush = (p) => Boolean(p.story) && !sameId(p.author, meId);
+    // A clip of someone's paid film: the film it links to.
+    const filmLink = clips && clips.linksFor ? await clips.linksFor(posts) : () => null;
     return posts.map((p) => ({
       id: String(p._id),
       author: tied(cardOf(byId.get(String(p.author)), p.side), ties),
@@ -287,6 +289,7 @@ function createSocial({ User, rateLimit, windowMs, publicBase = '', people = nul
       format: p.format || ((p.media || [])[0] && p.media[0].kind === 'video' ? 'video' : 'post'),
       answer: p.format === 'ask' ? (firstAnswers.get(String(p._id)) || null) : undefined,
       fullVideo: p.fullVideo && fullLive.has(String(p.fullVideo)) ? String(p.fullVideo) : null,
+      clipOf: filmLink(p),
       // Its price (free, per second, or once) and how long it runs.
       pay: socialPayLib.payOut(p),
       duration: Math.round(p.duration || 0),
@@ -901,6 +904,14 @@ function createSocial({ User, rateLimit, windowMs, publicBase = '', people = nul
           pay = cleaned.pay;
         }
         const duration = videos ? Math.max(0, Math.min(socialPayLib.WATCH_MAX_SECONDS, Math.round(Number(body.duration) || 0))) : 0;
+        // A video is checked against paid films' fingerprints first
+        // (lib/filmClips.js): a copy of one is refused; an allowed clip
+        // gets its "Watch the full film" link.
+        let clipVerdict = null;
+        if (videos && clips && clips.check) {
+          clipVerdict = await clips.check({ mediaId: media.find((m) => m.kind === 'video')._id, author: me._id, format });
+          if (!clipVerdict.ok) return res.status(409).json({ success: false, code: clipVerdict.code, message: clipVerdict.message, film: clipVerdict.film || null });
+        }
         const post = await SocialPost.create({
           fullVideo,
           pay,
@@ -918,7 +929,8 @@ function createSocial({ User, rateLimit, windowMs, publicBase = '', people = nul
           tags: items.map((it) => ({ itemId: it._id, shopSymbolId: it.ownerSymbolId, title: it.title, price: it.price, currency: it.currency })),
         });
         await SocialMedia.updateMany({ _id: { $in: ids }, owner: me._id }, { $set: { post: post._id } });
-        const [out] = await postsOut([post.toObject()], req.socialFace);
+        if (clipVerdict && clips.attach) await clips.attach(post, clipVerdict).catch((e) => console.error('Keeping a video fingerprint failed:', e && e.message));
+        const [out] = await postsOut([clipVerdict && clipVerdict.clipOf ? Object.assign(post.toObject(), { clipOf: clipVerdict.clipOf }) : post.toObject()], req.socialFace);
         return res.json({ success: true, post: out });
       } catch (error) { return fail(res, 'post', error); }
     });

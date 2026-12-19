@@ -53,6 +53,29 @@ const socialPostSchema = new mongoose.Schema(
       accessHours: { type: Number, default: 0 },
       currency: { type: String, maxlength: 3, default: '' },
     },
+    // (19 Dec 2026) A paid film's rules for clips other people post of it
+    // (lib/filmClips.js). Off until the maker turns them on; a clip
+    // carries a "Watch the full film" link, and `share` percent of each
+    // sale through a clip goes to the clip's poster, which the maker agreed
+    // to with their PIN (`agreedAt`).
+    clips: {
+      _id: false,
+      allowed: { type: Boolean, default: false },
+      maxSeconds: { type: Number, default: 30 },
+      blockLastMinutes: { type: Number, default: 10 },
+      maxCoverage: { type: Number, default: 25 },
+      perPage: { type: Number, default: 3 },
+      share: { type: Number, default: 10 },
+      agreedAt: { type: Date, default: null },
+    },
+    // A clip of someone else's paid film, found by its fingerprint: which
+    // film, and which part of it (seconds).
+    clipOf: {
+      _id: false,
+      film: { type: mongoose.Schema.Types.ObjectId, ref: 'SocialPost', default: null },
+      start: { type: Number, default: 0 },
+      end: { type: Number, default: 0 },
+    },
     // How long the video runs, as the maker's phone read it (seconds).
     duration: { type: Number, default: 0 },
     // People mentioned as "@Name" in the text: who each one is, so the name
@@ -77,5 +100,7 @@ socialPostSchema.index({ 'mentions.account': 1, createdAt: -1 });
 socialPostSchema.index({ createdAt: -1 });
 socialPostSchema.index({ author: 1, createdAt: -1 });
 socialPostSchema.index({ topic: 1, createdAt: -1 });
+
+socialPostSchema.index({ 'clipOf.film': 1 }, { partialFilterExpression: { 'clipOf.film': { $type: 'objectId' } } });
 
 module.exports = mongoose.model('SocialPost', socialPostSchema);

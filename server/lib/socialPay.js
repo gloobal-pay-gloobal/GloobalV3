@@ -127,7 +127,7 @@ function watchMandateCovers(mandate, { senderId, receiverId, amount, senderCurre
 }
 
 // ── Sessions ──────────────────────────────────────────────────────────────
-function createSocialPay({ User, SocialPost, currencyOf, checkPin, balanceOf = (u) => Math.max(0, Number(u && u.balance) || 0) }) {
+function createSocialPay({ User, SocialPost, currencyOf, checkPin, balanceOf = (u) => Math.max(0, Number(u && u.balance) || 0), clips = null }) {
   const SocialWatch = require('../models/SocialWatch');
   const sameId = (a, b) => String(a) === String(b);
   // The maker: the author, or the person who runs the shop that posted it.
@@ -220,6 +220,8 @@ function createSocialPay({ User, SocialPost, currencyOf, checkPin, balanceOf = (
       const set = { settledSeconds: mine.payingSeconds || 0, paying: 0, payingAt: null };
       if (w.mode === 'once') { set.paidAt = new Date(); set.until = w.until || null; }
       await SocialWatch.updateOne({ _id: w._id }, { $inc: { charged: owed }, $set: set, $push: referenceId ? { refs: referenceId } : {} });
+      // Bought through someone's clip: their share (lib/filmClips.js).
+      if (w.viaClip && clips && clips.payShare) await clips.payShare(w, owed).catch((e) => console.error('Clip share:', e && e.message));
       return 'paid';
     }
     await SocialWatch.updateOne({ _id: w._id }, Object.assign({ $set: Object.assign({ paying: 0, payingAt: null }, outcome === 'short' ? { short: true } : {}) }, outcome === 'failed' ? { $inc: { tries: 1 } } : {}));
@@ -301,13 +303,14 @@ function createSocialPay({ User, SocialPost, currencyOf, checkPin, balanceOf = (
         const pinOk = await checkPin(me, String((req.body && req.body.pin) || '')).catch(() => null);
         if (!pinOk || pinOk.ok === false) return res.status(401).json({ success: false, code: 'pin_wrong', message: (pinOk && pinOk.message) || 'That PIN is not right.' });
         const now = new Date();
+        const viaClip = clips && clips.validVia ? await clips.validVia(post, req.body && req.body.viaClip) : null;
         if (post.pay.mode === 'once') {
           const hours = post.pay.accessHours || 0;
           // One key per purchase (this viewer, this video, their nth buy), so
           // two taps at once make one payment.
           const bought = await SocialWatch.countDocuments({ post: post._id, viewer: me._id, mode: 'once', paidAt: { $ne: null } });
           const key = `watch-once-${String(post._id)}-${String(me._id)}-${bought}`;
-          const w = await SocialWatch.create({ post: post._id, viewer: me._id, payee: post.author, mode: 'once', price: post.pay.price, currency: post.pay.currency, approvedAt: now, lastBeatAt: now, status: 'closed', closedAt: now, key, until: hours ? new Date(now.getTime() + hours * 3600 * 1000) : null });
+          const w = await SocialWatch.create({ post: post._id, viewer: me._id, payee: post.author, mode: 'once', price: post.pay.price, currency: post.pay.currency, approvedAt: now, lastBeatAt: now, status: 'closed', closedAt: now, key, viaClip, until: hours ? new Date(now.getTime() + hours * 3600 * 1000) : null });
           const r = await settleWatch(w._id);
           if (r !== 'paid') {
             await SocialWatch.deleteOne({ _id: w._id, charged: { $lte: 0 } });
@@ -322,7 +325,7 @@ function createSocialPay({ User, SocialPost, currencyOf, checkPin, balanceOf = (
         // Per second. One open session per viewer and video.
         for (const old of await SocialWatch.find({ post: post._id, viewer: me._id, mode: 'second', status: 'open' }).lean()) await closeWatch(old).catch(() => {});
         const capLeft = Math.max(0, cents2(post.pay.cap - (await paidBefore(post._id, me._id)).charged));
-        const w = await SocialWatch.create({ post: post._id, viewer: me._id, payee: post.author, mode: 'second', perMinute: post.pay.perMinute, cap: capLeft, currency: post.pay.currency, maxSeconds: quote.wallet.seconds, approvedAt: now, lastBeatAt: now, status: 'open' });
+        const w = await SocialWatch.create({ post: post._id, viewer: me._id, payee: post.author, mode: 'second', perMinute: post.pay.perMinute, cap: capLeft, currency: post.pay.currency, maxSeconds: quote.wallet.seconds, approvedAt: now, lastBeatAt: now, status: 'open', viaClip });
         return res.json({ success: true, access: { ok: true, why: 'watching', watchId: String(w._id) }, watch: sessionOut(w.toObject(), post) });
       } catch (error) { return fail(res, 'watch', error); }
     });

@@ -40,6 +40,7 @@ const crypto = require('crypto');
 // path moves behind the core.
 const REASONS = new Set([
   'shop_sweep', // a shop's takings to the account that runs it (lib/shops.js)
+  'clip_share', // a film's maker to the poster of the clip a sale came through (lib/filmClips.js)
 ]);
 
 // Where money may sit. A person never goes below zero; GLOOBAL's own

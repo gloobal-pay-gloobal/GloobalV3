@@ -23,6 +23,9 @@ const socialWatchSchema = new mongoose.Schema(
     seconds: { type: Number, default: 0 },
     lastBeatAt: { type: Date, default: null },
     status: { type: String, enum: ['open', 'closed'], default: 'open' },
+    // Bought through someone's clip of this film (lib/filmClips.js): they
+    // get the film's clip share of each payment.
+    viaClip: { type: mongoose.Schema.Types.ObjectId, ref: 'SocialPost', default: null },
     closedAt: { type: Date, default: null },
     // Money: paid so far, and one payment at a time.
     charged: { type: Number, default: 0 },

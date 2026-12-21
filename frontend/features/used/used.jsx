@@ -153,7 +153,7 @@ function UsedMarket({ here, onHere, onClose, onPay, onChat }) {
     if (!k) { setKm(0); return; }
     if (here) { setKm(k); return; }
     setLocating(true);
-    const seen = typeof captureBrowserGeo === "function" ? await captureBrowserGeo({ timeoutMs: 12000, highAccuracy: true }).catch(() => null) : null;
+    const seen = typeof captureBrowserGeoSure === "function" ? await captureBrowserGeoSure({ timeoutMs: 12000, preferHighAccuracy: true }).catch(() => null) : null;
     setLocating(false);
     if (seen && seen.status === LOCATION_STATUS.AVAILABLE) { onHere({ lat: seen.latitude, lng: seen.longitude }); setKm(k); return; }
     say(seen && seen.status === LOCATION_STATUS.DENIED ? "Location is blocked. Allow it in your browser settings to see what is near you." : "Couldn't find your location. Try again near a window or outside.");
@@ -298,7 +298,7 @@ function UsedSell({ here, onHere, onBack, onDone, say }) {
   };
   const locate = async () => {
     setBusy("place");
-    const seen = typeof captureBrowserGeo === "function" ? await captureBrowserGeo({ timeoutMs: 12000, highAccuracy: true }).catch(() => null) : null;
+    const seen = typeof captureBrowserGeoSure === "function" ? await captureBrowserGeoSure({ timeoutMs: 12000, preferHighAccuracy: true }).catch(() => null) : null;
     setBusy("");
     if (seen && seen.status === LOCATION_STATUS.AVAILABLE) { onHere({ lat: seen.latitude, lng: seen.longitude }); return; }
     say(seen && seen.status === LOCATION_STATUS.DENIED ? "Location is blocked. Allow it in your browser settings." : "Couldn't find your location. Try again near a window or outside.");

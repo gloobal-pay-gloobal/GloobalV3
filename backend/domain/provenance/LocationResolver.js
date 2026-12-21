@@ -71,7 +71,7 @@ function resolveLocationLabel(observation) {
 // address uses it: placing a shop on the right side of a road needs metres,
 // and the person is standing there waiting for it, whereas a payment's
 // provenance needs only the city and must not hold up a payment.
-function captureBrowserGeo({ timeoutMs = 4000, highAccuracy = false } = {}) {
+function captureBrowserGeo({ timeoutMs = 4000, highAccuracy = false, maximumAge = 0 } = {}) {
   return new Promise((resolve) => {
     if (typeof navigator === "undefined" || !navigator.geolocation) {
       resolve(new LocationObservation({ status: LOCATION_STATUS.UNAVAILABLE }));
@@ -92,9 +92,43 @@ function captureBrowserGeo({ timeoutMs = 4000, highAccuracy = false } = {}) {
         observedAt: /* @__PURE__ */ new Date()
       })),
       (err) => done(new LocationObservation({ status: err && err.code === 1 ? LOCATION_STATUS.DENIED : err && err.code === 3 ? LOCATION_STATUS.TIMEOUT : LOCATION_STATUS.UNAVAILABLE })),
-      { timeout: timeoutMs, maximumAge: 0, enableHighAccuracy: Boolean(highAccuracy) }
+      { timeout: timeoutMs, maximumAge: Math.max(0, Number(maximumAge) || 0), enableHighAccuracy: Boolean(highAccuracy) }
     );
     setTimeout(() => done(new LocationObservation({ status: LOCATION_STATUS.TIMEOUT })), timeoutMs + 250);
   });
+}
+
+// "Payment and Bazaar still report location as unavailable even when
+// location is enabled" (reviewer, 21 Dec 2026). Every caller asked ONE way,
+// once, and refused any saved fix (maximumAge 0):
+//   - payments asked for a network fix only. On Android with "Google
+//     Location Accuracy" off, or a laptop whose system location is off,
+//     that fails (code 2) or never answers, though GPS would work;
+//   - the Bazaar map asked for GPS only, which indoors often never answers,
+//     though a network fix would.
+// This asks the quick way first (network, or a fix the phone already has
+// from the last minute), and if that does not answer, the other way, before
+// calling location unavailable. A "no" from the person (code 1) is final:
+// asking again would only fail again.
+var GLOOBAL_GEO_SAVED_FIX_MS = 60000;
+var GLOOBAL_GEO_QUICK_TRY_MS = 6000;
+async function captureBrowserGeoSure({ timeoutMs = 8000, preferHighAccuracy = false } = {}) {
+  // preferHighAccuracy: screens that place a pin on a map ask for GPS
+  // first and fall back to the network fix; everything else the reverse.
+  const first = await captureBrowserGeo({
+    timeoutMs: preferHighAccuracy ? timeoutMs : Math.min(GLOOBAL_GEO_QUICK_TRY_MS, timeoutMs),
+    highAccuracy: preferHighAccuracy,
+    maximumAge: GLOOBAL_GEO_SAVED_FIX_MS
+  });
+  if (first.status === LOCATION_STATUS.AVAILABLE || first.status === LOCATION_STATUS.DENIED) return first;
+  const second = await captureBrowserGeo({
+    timeoutMs: preferHighAccuracy ? Math.min(GLOOBAL_GEO_QUICK_TRY_MS, timeoutMs) : timeoutMs,
+    highAccuracy: !preferHighAccuracy,
+    maximumAge: GLOOBAL_GEO_SAVED_FIX_MS
+  });
+  if (second.status === LOCATION_STATUS.AVAILABLE || second.status === LOCATION_STATUS.DENIED) return second;
+  // Neither answered. "Unavailable" (the phone has no fix to give, usually
+  // its location switched off) says more than "timed out", so it wins.
+  return first.status === LOCATION_STATUS.UNAVAILABLE ? first : second;
 }
 

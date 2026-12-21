@@ -81,7 +81,7 @@ function createPaymentLocationGate() {
       if (reusable) return { ok: true, observation: reusable, reason: null };
     }
 
-    const observation = await captureBrowserGeo({
+    const observation = await captureBrowserGeoSure({
       timeoutMs: retry ? PAYMENT_LOCATION_RETRY_TIMEOUT_MS : PAYMENT_LOCATION_TIMEOUT_MS
     }).catch(
       // captureBrowserGeo documents that it never rejects. This is a belt

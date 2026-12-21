@@ -363,6 +363,32 @@ describe("E. the location gate is a real precondition of paying", () => {
     assert.ok(sendCall, "an allowed location must not block the payment");
     await context.close();
   });
+
+  // Reviewer, 21 Dec 2026: "Payment still reports location as unavailable
+  // even when location is enabled." An Android phone with Google Location
+  // Accuracy off: location allowed, but a network fix fails (code 2) and
+  // only GPS answers. The payment asked for a network fix only, so it was
+  // blocked. It must now go through.
+  for (const [label, works] of [["only GPS answers (network fix off)", true], ["only the network fix answers (GPS indoors)", false]]) {
+    test(`location allowed, ${label}: the payment goes through`, async () => {
+      const { page, context, api } = await openPage({
+        account: ACCOUNTS.india,
+        permissions: ["geolocation"],
+        initScript: `(() => {
+          const works = ${works};
+          navigator.geolocation.getCurrentPosition = (ok, fail, opts) => setTimeout(() => {
+            if (Boolean(opts && opts.enableHighAccuracy) === works) ok({ coords: { latitude: 19.076, longitude: 72.8777, accuracy: 15 }, timestamp: Date.now() });
+            else fail({ code: 2, message: "Position unavailable" });
+          }, 50);
+        })();`
+      });
+      await login(page, ACCOUNTS.india);
+      await sendPayment(page, { sender: ACCOUNTS.india, receiver: ACCOUNTS.japan, sends: 500 });
+      const sendCall = api.calls.find((c) => c.path === "/api/transactions/send");
+      assert.ok(sendCall, "location was allowed and findable one way: the payment must not be blocked");
+      await context.close();
+    });
+  }
 });
 
 describe("F. permissions are asked for at the moment they are used", () => {

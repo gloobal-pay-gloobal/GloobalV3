@@ -192,7 +192,7 @@ function ProjectSiteCard({ site, busy, onSave }) {
   const locate = async () => {
     setErr(""); setLocating(true);
     try {
-      const seen = await captureBrowserGeo({ timeoutMs: 12000, highAccuracy: true });
+      const seen = await captureBrowserGeoSure({ timeoutMs: 12000, preferHighAccuracy: true });
       if (seen && seen.status === LOCATION_STATUS.AVAILABLE) setPin({ lat: Math.round(seen.latitude * 1e6) / 1e6, lng: Math.round(seen.longitude * 1e6) / 1e6 });
       else setErr("Location is off. Turn it on at the site, or paste a map link.");
     } finally { setLocating(false); }

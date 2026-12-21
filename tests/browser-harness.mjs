@@ -1544,6 +1544,9 @@ export async function openPage(options = {}) {
   });
   const api = await installApi(context, options);
   if (options.account) await seedSession(context, options.account, options);
+  // A script that runs before the app, for a device the browser cannot
+  // otherwise imitate (a phone that finds itself only by GPS, say).
+  if (options.initScript) await context.addInitScript(options.initScript);
 
   const page = await context.newPage();
   const errors = [];

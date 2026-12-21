@@ -177,7 +177,7 @@ function RentListingEditor({ listing, onBack, onSaved }) {
   };
   const locate = async () => {
     setErr("");
-    const seen = await captureBrowserGeo({ timeoutMs: 12000, highAccuracy: true });
+    const seen = await captureBrowserGeoSure({ timeoutMs: 12000, preferHighAccuracy: true });
     if (seen && seen.status === LOCATION_STATUS.AVAILABLE) setPin({ lat: seen.latitude, lng: seen.longitude });
     else setErr("Location is off. Turn it on, or tap the map where the place is.");
   };
@@ -303,7 +303,7 @@ function RentFilterSheet({ filters, count, onChange, onClose, onToast }) {
     if (f.km === km && f.here) { set({ km: 0 }); return; }
     if (f.here) { set({ km }); return; }
     setBusy(true);
-    const seen = await captureBrowserGeo({ timeoutMs: 12000, highAccuracy: true });
+    const seen = await captureBrowserGeoSure({ timeoutMs: 12000, preferHighAccuracy: true });
     setBusy(false);
     if (seen && seen.status === LOCATION_STATUS.AVAILABLE) set({ km, here: { lat: seen.latitude, lng: seen.longitude } });
     else if (onToast) onToast("Location is off, so Near me can't work.");

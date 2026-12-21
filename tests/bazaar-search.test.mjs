@@ -88,7 +88,9 @@ test("the category and the listing switch are the creator's to set", () => {
 });
 
 test("Near me asks for location through the one place that may", () => {
-  assert.match(client(), /captureBrowserGeo\(\{ timeoutMs: 12000, highAccuracy: true \}\)/);
+  // Through captureBrowserGeoSure since 21 Dec: the network fix and GPS,
+  // one after the other, so one of them being off is not "no location".
+  assert.match(client(), /captureBrowserGeoSure\(\{ timeoutMs: 12000 \}\)/);
   assert.ok(!/geolocation\.getCurrentPosition/.test(client()));
   // 0184: rows are one line and carry no rank number at all, so Near me
   // (nearest first) can never show a "1" that reads as a top seller.

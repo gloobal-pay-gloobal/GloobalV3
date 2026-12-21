@@ -93,7 +93,7 @@ function NeedAsk({ here, onHere, onBack, onDone, say, initialTitle = "" }) {
     setBusy(true);
     let place = here;
     if (!place && typeof captureBrowserGeo === "function") {
-      const seen = await captureBrowserGeo({ timeoutMs: 12000, highAccuracy: true }).catch(() => null);
+      const seen = await captureBrowserGeoSure({ timeoutMs: 12000, preferHighAccuracy: true }).catch(() => null);
       if (seen && seen.status === LOCATION_STATUS.AVAILABLE) { place = { lat: seen.latitude, lng: seen.longitude }; onHere(place); }
     }
     // No place, no ask: it could not be shown to anybody near.
@@ -153,7 +153,7 @@ function NeedsMarket({ here, onHere, onClose, onChat, startAsk = "" }) {
   const findPlace = async () => {
     if (here || locating) return;
     setLocating(true); setPlaceState("");
-    const seen = typeof captureBrowserGeo === "function" ? await captureBrowserGeo({ timeoutMs: 12000, highAccuracy: true }).catch(() => null) : null;
+    const seen = typeof captureBrowserGeoSure === "function" ? await captureBrowserGeoSure({ timeoutMs: 12000, preferHighAccuracy: true }).catch(() => null) : null;
     setLocating(false);
     if (seen && seen.status === LOCATION_STATUS.AVAILABLE) { onHere({ lat: seen.latitude, lng: seen.longitude }); return; }
     setPlaceState(seen && seen.status === LOCATION_STATUS.DENIED ? "blocked" : "lost");

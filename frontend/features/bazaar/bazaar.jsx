@@ -534,7 +534,7 @@ function BazaarSection({ query = "", countryIso = "", excludeSymbolId = "", owne
         if (typeof navigator === "undefined" || !navigator.permissions || !navigator.permissions.query) return;
         const p = await navigator.permissions.query({ name: "geolocation" });
         if (!p || p.state !== "granted") return;
-        const seen = await captureBrowserGeo({ timeoutMs: 8000, highAccuracy: false });
+        const seen = await captureBrowserGeoSure({ timeoutMs: 8000 });
         if (live && seen && seen.status === LOCATION_STATUS.AVAILABLE) setQuietHere({ lat: seen.latitude, lng: seen.longitude });
       } catch (e) { /* no location is not an error: the order is most paid */ }
     })();
@@ -668,7 +668,7 @@ function BazaarSection({ query = "", countryIso = "", excludeSymbolId = "", owne
   const afterLocate = useRef35(null);
   const locate = async () => {
     setLocating(true);
-    const seen = await captureBrowserGeo({ timeoutMs: 12000, highAccuracy: true });
+    const seen = await captureBrowserGeoSure({ timeoutMs: 12000 });
     setLocating(false);
     if (seen && seen.status === LOCATION_STATUS.AVAILABLE) {
       setHere({ lat: seen.latitude, lng: seen.longitude });

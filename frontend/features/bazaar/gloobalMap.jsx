@@ -122,7 +122,7 @@ function GloobalPinScreen({ start, typed, countryIso, onCancel, onConfirm, onToa
     if (at) return undefined;
     let live = true;
     (async () => {
-      const seen = await captureBrowserGeo({ timeoutMs: 12000, highAccuracy: true });
+      const seen = await captureBrowserGeoSure({ timeoutMs: 12000, preferHighAccuracy: true });
       if (!live) return;
       if (seen && seen.status === LOCATION_STATUS.AVAILABLE) { setAt({ lat: seen.latitude, lng: seen.longitude, zoom: GLOOBAL_MAP_PIN_ZOOM }); return; }
       const places = typed ? await GloobalApi.geoSearch(typed) : [];
@@ -176,7 +176,7 @@ function GloobalPinMap({ at, onCancel, onConfirm, onToast }) {
   const here = async () => {
     if (locBusy) return;
     setLocBusy(true);
-    const seen = await captureBrowserGeo({ timeoutMs: 12000, highAccuracy: true });
+    const seen = await captureBrowserGeoSure({ timeoutMs: 12000, preferHighAccuracy: true });
     setLocBusy(false);
     if (seen && seen.status === LOCATION_STATUS.AVAILABLE) { setLocTrouble(null); if (map) map.flyTo({ center: [seen.longitude, seen.latitude], zoom: GLOOBAL_MAP_PIN_ZOOM }); return; }
     setLocTrouble(await gloobalLocationTrouble(seen));

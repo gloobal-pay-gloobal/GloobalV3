@@ -199,8 +199,23 @@ describe("pinch-zoom is disabled", () => {
     // iOS Safari has ignored user-scalable=no since iOS 10, so the meta tag
     // above does nothing there. These non-standard WebKit events are the
     // only lever that works.
+    //
+    // In public/no-zoom.js, loaded by src, because the site's CSP
+    // (script-src 'self') blocks inline scripts: inline, it never ran.
+    assert.match(html, /<script src="\/no-zoom\.js"><\/script>/, "index.html must load no-zoom.js");
+    const noZoom = fs.readFileSync(path.join(PREVIEW, "public", "no-zoom.js"), "utf8");
     for (const evt of ["gesturestart", "gesturechange", "gestureend"]) {
-      assert.match(html, new RegExp(evt), `missing handler for ${evt}`);
+      assert.match(noZoom, new RegExp(evt), `missing handler for ${evt}`);
     }
+  });
+
+  test("no inline script for the CSP to block", () => {
+    // netlify.toml sends script-src 'self' with no 'unsafe-inline', so any
+    // <script> with a body is refused by the browser and logs a CSP error.
+    const inline = [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/g)]
+      .filter((m) => !/\bsrc=/.test(m[1]) && m[2].trim());
+    assert.equal(inline.length, 0, "index.html has an inline script the CSP will block");
+    const toml = fs.readFileSync(path.join(PREVIEW, "..", "netlify.toml"), "utf8");
+    assert.match(toml, /script-src 'self';/, "the CSP this test guards is the one in netlify.toml");
   });
 });

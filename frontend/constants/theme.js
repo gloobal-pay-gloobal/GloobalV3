@@ -68,7 +68,13 @@ function gloobalPalette(p) {
     cardTexture: GLOOBAL_CARD_TEXTURE[p.side === "creator" ? "creator" : "personal"],
     dark: false,
     side: "personal"
-  }, p.dark ? GLOOBAL_MONEY_DARK : GLOOBAL_MONEY_LIGHT, p);
+  }, p.dark ? GLOOBAL_MONEY_DARK : GLOOBAL_MONEY_LIGHT, p, p.dark ? {} : {
+    // (21 Dec 2026) The founder: "White background is better than the one
+    // we are following with themes, so keep all background white." Every
+    // light theme keeps its colours (accent, cards, tints) on pure white
+    // paper; dark themes stay dark.
+    bg: "#FFFFFF"
+  });
 }
 
 // The themes. Each is { key, name, tagline, personal, creator }.
@@ -483,7 +489,8 @@ var POSITION_COLORS = [
 // How much slower every flip in the app turns and waits than it was
 // built at. The founder asked for slower flips everywhere; one number so
 // the marks keep turning in step with each other.
-var FLIP_SLOW = 1.6;
+// 1.6 -> 2.2 (21 Dec 2026): the founder found the flips still too quick.
+var FLIP_SLOW = 2.2;
 var LOGO_FLIP_COLORS = ["#7C3AED", "#DB2777", "#2563EB", "#059669", "#EA580C", "#0891B2", "#DC2626", "#9333EA"];
 var DIAL_SYMBOLS = ["\u2212", "+", "\xD7", "=", "\u25CB", "\u25A1", "\u25CF", "\u25A0"];
 var DIAL_PAD_SYMBOLS = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "\u2212", "+", "\xD7", "=", "\u25CB", "\u25A1", "\u25CF", "\u25A0"];

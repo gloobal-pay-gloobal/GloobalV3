@@ -3142,8 +3142,12 @@ const liquidityRankCache = new Map();
 async function liquidityRanked(currency) {
   const hit = liquidityRankCache.get(currency);
   if (hit && Date.now() - hit.at < 30000) return hit.ranked;
-  const docs = await User.find({}, { fullName: 1, countryIso: 1, balance: 1, liquidityHidden: 1 }).lean();
-  const users = docs.map((d) => ({ id: String(d._id), fullName: d.fullName, countryIso: d.countryIso, balance: d.balance, hidden: d.liquidityHidden === true }));
+  // countryIso through accountCountryIso, as every other money path reads it:
+  // an older account stored as the default 'IN' with a +63 number is a
+  // Philippine account, and showing its balance in rupees was the "Indian
+  // currency in the Philippine experience" a reviewer saw (21 Dec 2026).
+  const docs = await User.find({}, { fullName: 1, countryIso: 1, mobileNumber: 1, balance: 1, liquidityHidden: 1 }).lean();
+  const users = docs.map((d) => ({ id: String(d._id), fullName: d.fullName, countryIso: accountCountryIso(d), balance: d.balance, hidden: d.liquidityHidden === true }));
   // One rate per currency on the board. A currency with no rate is left
   // out and counted, never guessed (the rule lib/fxRates.js keeps).
   const rates = {};
@@ -3163,7 +3167,7 @@ async function liquidityRanked(currency) {
 const liquidityPhotoKey = (id) => crypto.createHmac('sha256', AUTH_TOKEN_SECRET).update(`liquidity-photo:${id}`).digest('hex').slice(0, 20);
 app.get('/api/coverage/liquidity', lookupLimit, requireAuth, async (req, res) => {
   try {
-    const mine = liquidityBoard.currencyOf(req.authUser.countryIso) || 'INR';
+    const mine = liquidityBoard.currencyOf(accountCountryIso(req.authUser)) || 'INR';
     const currency = String(req.query.currency || mine).toUpperCase().replace(/[^A-Z]/g, '').slice(0, 3) || mine;
     const ranked = await liquidityRanked(currency);
     return res.json(liquidityBoard.pageLiquidity(ranked, { meId: String(req.authUser._id), offset: req.query.offset, limit: req.query.limit, photoKey: liquidityPhotoKey }));
@@ -3178,7 +3182,7 @@ app.get('/api/coverage/liquidity', lookupLimit, requireAuth, async (req, res) =>
 //   a hidden member's key gets nothing. { photos: { key: dataUrl | null } }
 app.get('/api/coverage/liquidity/photos', lookupLimit, requireAuth, async (req, res) => {
   try {
-    const mine = liquidityBoard.currencyOf(req.authUser.countryIso) || 'INR';
+    const mine = liquidityBoard.currencyOf(accountCountryIso(req.authUser)) || 'INR';
     const currency = String(req.query.currency || mine).toUpperCase().replace(/[^A-Z]/g, '').slice(0, 3) || mine;
     const keys = String(req.query.keys || '').split(',');
     const ranked = await liquidityRanked(currency);

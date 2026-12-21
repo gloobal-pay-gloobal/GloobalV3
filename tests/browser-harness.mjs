@@ -258,6 +258,18 @@ export const ACCOUNTS = {
     balance: 20000000,
     pin: "567890"
   },
+  // (21 Dec 2026) A reviewer reported INR-to-PHP not working, so the
+  // corridor is walked like the others.
+  philippines: {
+    symbolId: "============",
+    fullName: "Maria Santos",
+    mobileNumber: "639170000008",
+    country: "PH",
+    countryIso: "PH",
+    currency: "PHP",
+    balance: 30000,
+    pin: "246813"
+  },
   mexico: {
     symbolId: "××××××××××××",
     fullName: "Lucia Ortiz",
@@ -295,6 +307,8 @@ const RATE = {
   "JPY:MXN": 0.1111,
   "GBP:MXN": 22,
   "MXN:GBP": 0.0455,
+  "INR:PHP": 0.66,
+  "PHP:INR": 1.515,
   "INR:INR": 1
 };
 

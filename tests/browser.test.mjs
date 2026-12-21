@@ -135,7 +135,9 @@ describe("D. a cross-border payment shows what the server actually did", () => {
     { from: "india", to: "japan", sends: 5000, note: "2-decimal payer, 0-decimal payee" },
     { from: "japan", to: "india", sends: 5000, note: "0-decimal payer, 2-decimal payee" },
     { from: "britain", to: "mexico", sends: 1000, note: "2-decimal both sides" },
-    { from: "mexico", to: "india", sends: 500, note: "the corridor production settled first" }
+    { from: "mexico", to: "india", sends: 500, note: "the corridor production settled first" },
+    { from: "india", to: "philippines", sends: 1000, note: "the corridor a reviewer reported broken", expectPaid: [1200, 2000] },
+    { from: "philippines", to: "india", sends: 1000, note: "and back", expectPaid: [450, 800] }
   ];
 
   for (const corridor of corridors) {

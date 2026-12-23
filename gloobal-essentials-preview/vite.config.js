@@ -96,7 +96,7 @@ export default defineConfig({
         // white suits all ten (none is dark). The status bar at the top
         // still follows the theme live, through <meta name="theme-color">.
         theme_color: "#FFFFFF",
-        background_color: "#F6F5FC",
+        background_color: "#FFFFFF",
         display: "standalone",
         orientation: "portrait",
         start_url: "/",

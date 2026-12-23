@@ -517,6 +517,21 @@ function createHelloo(deps) {
     liveBus.publish(userId, event);
     return n;
   }
+  // Is anybody LOOKING at Helloo for this account? (23 Dec 2026.) A socket
+  // being open is not enough: a phone keeps it for minutes after Helloo goes
+  // to the background or the screen locks, and while it did, no notification
+  // was ever sent — the founder never saw one. Each socket says "here" or
+  // "away" as Helloo comes on and off screen; only a socket on screen counts.
+  // A socket from an older Helloo that never says counts as watching, as
+  // before. (With MULTI_INSTANCE, a socket on another copy of the server is
+  // not seen here: that copy's phone gets a notification as well as the live
+  // event, never neither.)
+  function watching(userId) {
+    const set = sockets.get(String(userId));
+    if (!set || set.size === 0) return false;
+    for (const ws of set) if (ws.readyState === 1 && ws.seen !== 'away') return true;
+    return false;
+  }
   // The phones connected to THIS copy.
   function emitHere(userId, event) {
     const set = sockets.get(String(userId));
@@ -1198,7 +1213,7 @@ function createHelloo(deps) {
     }
     emit(done.callerId, { type: 'call-update', call: callOut(done, done.callerId, people, chat) });
     emit(done.calleeId, { type: 'call-update', call: callOut(done, done.calleeId, people, chat) });
-    if (status === 'missed' && pushService.isPushEnabled() && !sockets.has(String(done.calleeId)) && !(await hellooIsPrivateFor(done.calleeId, chat || done.conversationId))) {
+    if (status === 'missed' && pushService.isPushEnabled() && !watching(done.calleeId) && !(await hellooIsPrivateFor(done.calleeId, chat || done.conversationId))) {
       const caller = personIn(chat, done.callerId, people);
       // Same tag as the ringing one: it turns into "missed" in its place.
       (async () => {
@@ -1257,8 +1272,8 @@ function createHelloo(deps) {
     const out = messageOut(message);
     const offline = [];
     for (const m of conversation.members || []) {
-      const live = emit(m, { type: 'message', message: out });
-      if (!sameId(m, sender._id) && live === 0) offline.push(m);
+      emit(m, { type: 'message', message: out });
+      if (!sameId(m, sender._id) && !watching(m)) offline.push(m);
     }
     if (!offline.length || !pushService.isPushEnabled() || message.kind === 'note') return;
     const g = conversation.group || {};
@@ -1309,8 +1324,8 @@ function createHelloo(deps) {
     if (!otherId) return;
     const out = messageOut(message);
     emit(sender._id, { type: 'message', message: out });
-    const live = emit(otherId, { type: 'message', message: out });
-    if (live > 0 || !pushService.isPushEnabled()) return;
+    emit(otherId, { type: 'message', message: out });
+    if (watching(otherId) || !pushService.isPushEnabled()) return;
     // A muted chat sends no notification — and a PRIVATE one never does:
     // "no notification or any kind of disturbance" is what private means.
     const theirs = stateOf(conversation, otherId);
@@ -3086,7 +3101,7 @@ function createHelloo(deps) {
       const g = message.game || {};
       if (!TURN_GAMES.includes(g.type) || !pushService.isPushEnabled()) return;
       const next = nextPlayer(g);
-      if (!next || sameId(next, moverId) || sockets.has(String(next)) || quietFor(conversation, next)) return;
+      if (!next || sameId(next, moverId) || watching(next) || quietFor(conversation, next)) return;
       const mover = await User.findById(moverId).select('fullName creatorProfile shopOwnerId').lean();
       const name = String(stateOf(conversation, next).savedName || nameOn(mover, storedSide(conversation, moverId)) || 'They').split(' ')[0];
       const o = hellooGames.gameOut(g);
@@ -3109,7 +3124,7 @@ function createHelloo(deps) {
       const firstName = (id) => { const u = people.find((x) => sameId(x._id, id)); return String((u && nameOn(u, 'self')) || 'Player').split(' ')[0]; };
       const cupUrl = `/?chat=${encodeURIComponent(String(conversation._id))}&as=self&game=${encodeURIComponent(String(cup._id))}`;
       const tell = async (userId, text, url) => {
-        if (!userId || sockets.has(String(userId)) || quietFor(conversation, userId)) return;
+        if (!userId || watching(userId) || quietFor(conversation, userId)) return;
         await pushTo(userId, Object.assign({
           v: 2, app: 'helloo', category: 'transactional', type: 'helloo_game', chatId: String(conversation._id),
           title: text.title, body: text.body, url, tag: `helloo-cup-${String(cup._id)}-${round}`, timestamp: Date.now(),
@@ -3549,8 +3564,8 @@ function createHelloo(deps) {
         }
         const people = await cardsFor([me]);
         const out = { id: String(ask._id), person: people.get(String(me)), kind, text, at: ask.createdAt };
-        const live = emit(other, { type: 'ask', ask: out });
-        if (!live && pushService.isPushEnabled()) {
+        emit(other, { type: 'ask', ask: out });
+        if (!watching(other) && pushService.isPushEnabled()) {
           (async () => {
             // Answered from the notification: Allow · free, or Decline.
             const otherIsShop = Boolean(await User.exists({ _id: other, shopOwnerId: { $ne: null } }));
@@ -3630,7 +3645,7 @@ function createHelloo(deps) {
         emit(me, { type: 'message', message: out });
         emit(ask.from, { type: 'message', message: out });
         emit(ask.from, { type: 'ask-answer', to: String(me), allowed: true, chatId: String(conversation._id) });
-        if (!sockets.has(String(ask.from)) && pushService.isPushEnabled()) {
+        if (!watching(ask.from) && pushService.isPushEnabled()) {
           (async () => {
             const t = PushText.allowedText({ name: req.hellooName || 'Helloo' });
             const chatUrl = `/?chat=${String(conversation._id)}`;
@@ -3960,6 +3975,8 @@ function createHelloo(deps) {
         let frame;
         try { frame = JSON.parse(String(raw)); } catch { return; }
         if (frame?.type === 'ping') { ws.send('{"type":"pong"}'); return; }
+        // On screen or not (watching() above).
+        if (frame?.type === 'here' || frame?.type === 'away') { ws.seen = frame.type; return; }
         if (frame?.type === 'typing' && userId) {
           // At most one relay per second per socket.
           const now = Date.now();

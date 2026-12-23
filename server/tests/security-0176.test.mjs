@@ -222,7 +222,9 @@ async function run() {
   console.log("\nF-07 · a session token alone cannot replace a PIN");
   {
     const owner = await register(2301, "+919000002301", "Owner Seven");
-    const second = await call("POST", "/api/login", { body: { symbolId: owner.id, pin: PIN } });
+    // The other session is Helloo's (one device per app, 23 Dec 2026): a
+    // second GLOOBAL sign-in would replace owner.token.
+    const second = await call("POST", "/api/login", { body: { symbolId: owner.id, pin: PIN, app: "helloo" } });
     const other = second.body?.token;
 
     const overwrite = await call("POST", "/api/pin/set", { token: owner.token, body: { symbolId: owner.id, pin: "111222" } });

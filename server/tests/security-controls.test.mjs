@@ -155,7 +155,10 @@ async function run() {
     typeof wrongCurrent.body?.attemptsRemaining === "number",
     `attemptsRemaining=${wrongCurrent.body?.attemptsRemaining}`);
 
-  const stillOld = await post("/api/pin/verify", { symbolId: ALICE, pin: OLD_PIN });
+  // With the session's own token, as the app sends it: a PIN check from the
+  // device that holds the session keeps that session (one device per app,
+  // 23 Dec 2026 — a PIN check with no token is a sign-in of its own).
+  const stillOld = await post("/api/pin/verify", { symbolId: ALICE, pin: OLD_PIN }, aliceToken);
   check("after all of that the PIN is still the old one", stillOld.body?.verified === true,
     JSON.stringify(stillOld.body?.message));
 
@@ -190,7 +193,9 @@ async function run() {
   // for: a second device, still signed in, that should not stay signed in
   // through a PIN change.
   console.log("\n3. a real change: old PIN stops working, new one works");
-  const secondDevice = await post("/api/login", { symbolId: ALICE, pin: OLD_PIN });
+  // The second device signs in to Helloo: one device per app (23 Dec
+  // 2026), so a second GLOOBAL sign-in would itself replace aliceToken.
+  const secondDevice = await post("/api/login", { symbolId: ALICE, pin: OLD_PIN, app: "helloo" });
   const secondDeviceToken = secondDevice.body?.token;
   check("a second device signed in", Boolean(secondDeviceToken), `status=${secondDevice.status}`);
   check("that second token works before the change",
@@ -202,11 +207,12 @@ async function run() {
   check("a replacement token comes back", Boolean(changed.body?.token));
 
   check("the old PIN no longer verifies",
-    (await post("/api/pin/verify", { symbolId: ALICE, pin: OLD_PIN })).body?.verified !== true);
-  const newWorks = await post("/api/pin/verify", { symbolId: ALICE, pin: NEW_PIN });
+    (await post("/api/pin/verify", { symbolId: ALICE, pin: OLD_PIN }, changed.body?.token)).body?.verified !== true);
+  const newWorks = await post("/api/pin/verify", { symbolId: ALICE, pin: NEW_PIN }, changed.body?.token);
   check("the new PIN verifies", newWorks.body?.verified === true, JSON.stringify(newWorks.body?.message));
+  // In Helloo, so it does not replace the GLOOBAL session checked below.
   check("login with the new PIN works",
-    (await post("/api/login", { symbolId: ALICE, pin: NEW_PIN })).status === 200);
+    (await post("/api/login", { symbolId: ALICE, pin: NEW_PIN, app: "helloo" })).status === 200);
 
   // ── 4 ──────────────────────────────────────────────────────────────────
   console.log("\n4. other sessions are revoked, and the one that made the change is not");

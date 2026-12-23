@@ -131,8 +131,10 @@ async function run() {
   {
     const alice = await register(1001, "+919000001001", "Alice Reset");
 
-    // Two independent sessions, as a person with a phone and a laptop has.
-    const second = await call("POST", "/api/login", { body: { symbolId: alice.id, pin: PIN } });
+    // Two independent sessions. Since 23 Dec 2026 one ID is open on one
+    // device per app, so the second is a Helloo sign-in (Helloo counts
+    // separately); a second GLOOBAL sign-in would replace the first.
+    const second = await call("POST", "/api/login", { body: { symbolId: alice.id, pin: PIN, app: "helloo" } });
     const laptop = second.body?.token;
     check("a second session can be opened", Boolean(laptop), `status ${second.status}`);
     check("both sessions work before the reset",
@@ -177,7 +179,8 @@ async function run() {
   console.log("\nPIN change still behaves as it did");
   {
     const dave = await register(1004, "+919000001004", "Dave Changer");
-    const second = await call("POST", "/api/login", { body: { symbolId: dave.id, pin: PIN } });
+    // The other session is Helloo's (one device per app, 23 Dec 2026).
+    const second = await call("POST", "/api/login", { body: { symbolId: dave.id, pin: PIN, app: "helloo" } });
     const other = second.body?.token;
 
     const wrongCurrent = await call("POST", "/api/pin/change", {

@@ -121,7 +121,12 @@ async function run() {
   check("login by mobile number succeeds, behind the PIN",
     byMobile.status === 200 && byMobile.body?.user?.symbolId === victim.id, `status=${byMobile.status}`);
 
-  const token = loggedIn.body.token;
+  // One ID, one device (23 Dec 2026): each sign-in replaces the one before,
+  // so the newest token is the session and the earlier one is refused.
+  const token = byMobile.body.token;
+  const earlier = await call("GET", `/api/profile/${encodeURIComponent(victim.id)}`, { token: loggedIn.body.token });
+  check("the earlier sign-in's token is refused once a newer sign-in exists",
+    earlier.status === 401 && earlier.body?.reason === "replaced", `status=${earlier.status} reason=${earlier.body?.reason}`);
   check("own profile is readable with a token", (await call("GET", `/api/profile/${encodeURIComponent(victim.id)}`, { token })).status === 200);
 
   await User.updateOne({ symbolId: victim.id }, { $set: { balance: 1000 } });

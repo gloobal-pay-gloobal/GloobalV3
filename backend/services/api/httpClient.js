@@ -104,6 +104,11 @@ class GloobalApiError extends Error {
 // can recover from on its own — the whole app is signed out at that point,
 // whether or not any particular screen realizes it yet.
 var GLOOBAL_SESSION_EXPIRED_EVENT = "gloobal:sessionExpired";
+// Why the last sign-out happened, kept until a screen has said it: a phone
+// opened fresh after a sign-in somewhere else (one device per app, 23 Dec
+// 2026) is refused before any screen is listening for the event.
+var GLOOBAL_SIGNED_OUT_WHY_KEY = "gloobal.signedOutWhy.v1";
+var GLOOBAL_REPLACED_WORDS = "Your GLOOBAL ID was opened on another phone or browser, so this one was signed out. One ID works on one device at a time.";
 
 // status 0 means the request never got an answer at all — a timeout, an
 // offline moment, or a cold start still booting. Callers treat that very
@@ -272,6 +277,7 @@ async function gloobalApiRequestNetwork(method, path, body, options) {
       if (tokenRejected && authToken && refusedIsCurrent && typeof gloobalAuthTokenClear === "function") {
         gloobalAuthTokenClear();
         if (typeof gloobalLocalCopyClear === "function") gloobalLocalCopyClear();
+        try { if (parsed && parsed.reason === "replaced") localStorage.setItem(GLOOBAL_SIGNED_OUT_WHY_KEY, "replaced"); } catch (e) { /* private mode */ }
         if (typeof window !== "undefined") {
           // `detail` says which call was refused and why the server says so
           // (requireAuth's `reason`), so a sign-out can be explained.

@@ -2072,15 +2072,31 @@ function GloobalId() {
   // callback actually runs (mount, not render), same as
   // applyDashboardDestination above.
   useEffect15(() => {
-    const onSessionExpired = () => {
+    const onSessionExpired = (event) => {
       setActiveScreen(null);
       setDashboardDeepLink(null);
       setPendingMapDestination(null);
-      showToast("Your session expired. Please sign in again.");
+      // One ID, one device (23 Dec 2026): a sign-in on another phone or
+      // browser ends this one, and the server says so ("replaced").
+      const reason = event && event.detail && event.detail.reason;
+      try { localStorage.removeItem(GLOOBAL_SIGNED_OUT_WHY_KEY); } catch (e) { /* private mode */ }
+      showToast(reason === "replaced"
+        ? GLOOBAL_REPLACED_WORDS
+        : "Your session expired. Please sign in again.");
       goToLogin();
     };
     window.addEventListener(GLOOBAL_SESSION_EXPIRED_EVENT, onSessionExpired);
-    return () => window.removeEventListener(GLOOBAL_SESSION_EXPIRED_EVENT, onSessionExpired);
+    // Signed out before this screen was listening (the app opened fresh
+    // after a sign-in on another device): say it now, once.
+    const sayLater = setTimeout(() => {
+      try {
+        if (localStorage.getItem(GLOOBAL_SIGNED_OUT_WHY_KEY) === "replaced") {
+          localStorage.removeItem(GLOOBAL_SIGNED_OUT_WHY_KEY);
+          showToast(GLOOBAL_REPLACED_WORDS);
+        }
+      } catch (e) { /* private mode */ }
+    }, 1500);
+    return () => { clearTimeout(sayLater); window.removeEventListener(GLOOBAL_SESSION_EXPIRED_EVENT, onSessionExpired); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   // A copy left open for weeks updates itself when it comes back to the

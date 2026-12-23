@@ -307,6 +307,17 @@ const userSchema = new mongoose.Schema({
     default: null
   },
 
+  // One device per app (23 Dec 2026, the founder: "open one ID at only one
+  // device"). The newest sign-in's session number for each app — 'gloobal'
+  // and 'helloo' count separately, and a laptop browser is a device like a
+  // phone. A token whose session number is not the one here was replaced by
+  // a sign-in somewhere else and is refused (server.js authenticatedUser).
+  // { gloobal: { sid, at, ua }, helloo: { sid, at, ua } }
+  activeSessions: {
+    type: mongoose.Schema.Types.Mixed,
+    default: () => ({})
+  },
+
   // When this account's PIN was last reset, newest first, at most three.
   // /api/pin/reset allows three resets in any 24 hours (the fourth is
   // refused until the oldest of the three is a day old).

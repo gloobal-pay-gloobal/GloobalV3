@@ -53,7 +53,7 @@ test("the send route takes the video's instruction in place of a PIN, and never 
   assert.match(server, /const standing = rentMandate \|\| adMandate \|\| callMandate \|\| watchMandate( \|\| offlineMandate)?;/);
   assert.match(server, /watchMandateCovers\(watchMandate,/);
   assert.match(server, /!callMandate && !watchMandate( && !offlineMandate)?\) \{/);
-  assert.match(server, /configureSocialMoney\(\{ AUTH_TOKEN_SECRET, PORT, issueAuthToken \}\)/);
+  assert.match(server, /configureSocialMoney\(\{ AUTH_TOKEN_SECRET, PORT, issueAuthToken: issueServiceToken \}\)/);
 });
 
 test("a priced video's file is served only to someone who may watch it", () => {

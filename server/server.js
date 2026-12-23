@@ -1105,7 +1105,7 @@ const signAuthPayload = (encodedPayload) =>
 
 // app: 'helloo' for a sign-in made in Helloo — it lasts 90 days unused
 // instead of seven, and renewals keep it so (maybeRefreshAuthToken).
-const issueAuthToken = (user, app) => {
+const issueAuthToken = (user, app, extra) => {
   const forHelloo = tokenAppOf(app) === 'helloo';
   const payload = base64url(
     JSON.stringify(Object.assign({
@@ -1113,10 +1113,71 @@ const issueAuthToken = (user, app) => {
       symbolId: user.symbolId,
       iat: Date.now(),
       exp: Date.now() + (forHelloo ? HELLOO_TOKEN_TTL_MS : AUTH_TOKEN_TTL_MS)
-    }, forHelloo ? { app: 'helloo' } : {}))
+    }, forHelloo ? { app: 'helloo' } : {}, extra || {}))
   );
 
   return `${payload}.${signAuthPayload(payload)}`;
+};
+
+// ── ONE DEVICE PER APP ──────────────────────────────────────────────────
+// (23 Dec 2026, the founder: "make a rule: open one ID at only one device".)
+// Every sign-in starts a session with its own number (sid) and writes it on
+// the account as THE session for that app; a token carrying any other
+// number — an older phone, a laptop browser — is refused from then on
+// (authenticatedUser), with the reason "replaced" so that device can say
+// why it was signed out. GLOOBAL and Helloo count separately, so both apps
+// on one phone keep working. A sign-in that comes from the device that
+// already holds the session (a PIN change, "sign out other devices", a PIN
+// check while signed in) keeps its number.
+const oneDevice = require('./lib/oneDevice');
+const sessionAppKey = oneDevice.sessionAppKey;
+// Tokens the server makes for its own calls to itself (rent, ads, Helloo
+// calls, paid videos, offline pay): not a device, never replaced.
+const issueServiceToken = (user) => issueAuthToken(user, undefined, { svc: true });
+const sessionToken = async (req, user, app) => {
+  // A PIN check or PIN change made inside Helloo carries Helloo's token:
+  // it stays a Helloo session (and never signs the GLOOBAL phone out).
+  if (app === undefined) {
+    try {
+      const claims = readAuthToken(bearerFrom(req));
+      if (oneDevice.isDeviceToken(claims) && user && String(claims.sub) === String(user._id)) app = claims.app;
+    } catch (error) { /* no usable bearer */ }
+  }
+  const key = sessionAppKey(app);
+  const held = oneDevice.heldSession(user, app);
+  let sid = null;
+  try { sid = oneDevice.sidToKeep(readAuthToken(bearerFrom(req)), user, app); } catch (error) { /* no usable bearer: a new device */ }
+  if (!sid) {
+    sid = crypto.randomBytes(12).toString('base64url');
+    const ua = String((req && req.headers && req.headers['user-agent']) || '').slice(0, 160);
+    await User.updateOne({ _id: user._id }, { $set: { [`activeSessions.${key}`]: { sid, at: new Date(), ua } } });
+    if (!user.activeSessions || typeof user.activeSessions !== 'object') user.activeSessions = {};
+    user.activeSessions[key] = { sid, at: new Date(), ua };
+    if (held && held.sid) {
+      recordAudit({ userId: user._id, action: 'sessions.replaced', status: 'success', message: `New ${key} sign-in; the previous device was signed out`, req, metadata: { symbolId: user.symbolId, app: key } });
+      // The alert goes to the devices that had notifications on — the old
+      // phone included, which may be the real owner's — and THEN that app's
+      // notification subscriptions are cleared, so the old phone stops
+      // getting this account's messages and payments on its lock screen.
+      // The new device subscribes again by itself once it is signed in
+      // (GLOOBAL's push sync on start, Helloo's hellooPushSync). Not awaited:
+      // a slow push service never slows a sign-in.
+      // Only rows not touched since this sign-in: the new device may already
+      // have subscribed by the time the alert is out.
+      const userId = user._id;
+      const signedInAt = new Date();
+      Promise.resolve()
+        .then(() => notifySecurityChange(
+          user,
+          `Your GLOOBAL ID was opened on another device`,
+          `Your GLOOBAL ID was signed in to ${key === 'helloo' ? 'Helloo' : 'GLOOBAL'} on a new phone or browser on ${new Date().toUTCString().replace(' GMT', ' UTC')}, so the device signed in before was signed out. One ID is open on one device at a time. If this wasn't you, change your PIN now.`,
+          'session_replaced'
+        ))
+        .then(() => PushSubscription.deleteMany({ userId, app: key, updatedAt: { $lt: signedInAt } }))
+        .catch((error) => console.error('Session replaced follow-up (non-fatal):', error && error.message));
+    }
+  }
+  return issueAuthToken(user, app, { sid });
 };
 
 // A helper's session for the account of someone they look after
@@ -1195,6 +1256,11 @@ const authenticatedUser = async (req) => {
     if (claims.iat < new Date(user.credentialsInvalidatedAt).getTime()) return null;
   }
 
+  // One device per app: once a sign-in has written a session for this app,
+  // only that session's tokens are good (sessionToken above). Server's own
+  // tokens and a helper's are not devices.
+  if (oneDevice.isReplaced(claims, user)) return null;
+
   // A helper's session (lib/care.js): good only while the helper is still
   // this person's helper, and only while the helper's own sessions are —
   // a helper who changes their PIN is signed out of the people they help
@@ -1236,10 +1302,12 @@ const authFailureReason = async (req) => {
     try { claims = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')); } catch (error) { return { reason: 'malformed' }; }
     if (!claims || typeof claims.exp !== 'number') return { reason: 'malformed' };
     if (claims.exp < Date.now()) return { reason: 'expired', iat: claims.iat, exp: claims.exp };
-    const user = await User.findById(claims.sub).select('credentialsInvalidatedAt').lean();
+    const user = await User.findById(claims.sub).select('credentialsInvalidatedAt activeSessions').lean();
     if (!user) return { reason: 'no_account' };
     const stamp = user.credentialsInvalidatedAt ? new Date(user.credentialsInvalidatedAt).getTime() : 0;
     if (stamp && typeof claims.iat === 'number' && claims.iat < stamp) return { reason: 'revoked', iat: claims.iat, stamp };
+    // Signed in on another phone or browser since (one device per app).
+    if (oneDevice.isReplaced(claims, user)) return { reason: 'replaced', iat: claims.iat };
     return { reason: 'unknown' };
   } catch (error) {
     return { reason: 'unknown' };
@@ -1331,7 +1399,7 @@ const maybeRefreshAuthToken = (req, res, user) => {
     // it.
     const issuedAt = typeof claims.iat === 'number' ? claims.iat : claims.exp - AUTH_TOKEN_TTL_MS;
     if (Date.now() - issuedAt < AUTH_TOKEN_RENEW_AFTER_MS) return;
-    res.set(AUTH_TOKEN_REFRESH_HEADER, issueAuthToken(user, claims.app));
+    res.set(AUTH_TOKEN_REFRESH_HEADER, issueAuthToken(user, claims.app, claims.sid ? { sid: claims.sid } : (claims.svc ? { svc: true } : undefined)));
   } catch (error) {
     // A session that could not be extended is a session that still works
     // for as long as it had left. Never fail a request over this.
@@ -2107,7 +2175,7 @@ app.post('/api/pin/verify', credentialLimit, credentialAccountLimit, async (req,
       verified: true,
       message: 'PIN verified successfully.',
       user: await publicUserPayload(user),
-      token: issueAuthToken(user)
+      token: await sessionToken(req, user)
     });
   } catch (error) {
     console.error('PIN verify error:', error);
@@ -2249,7 +2317,7 @@ app.post(
         // The caller just proved both a session AND the current PIN, so they
         // keep working rather than being bounced to the login screen by the
         // revocation they themselves triggered.
-        token: issueAuthToken(refreshed),
+        token: await sessionToken(req, refreshed),
         user: await publicUserPayload(refreshed),
       });
     } catch (error) {
@@ -2481,7 +2549,7 @@ app.post('/api/pin/reset', credentialLimit, credentialAccountLimit, async (req, 
       // A verified pin_reset OTP for this account's number, plus a new PIN just
       // set: the caller has proved as much as a login proves, so they leave
       // signed in rather than having to immediately log in again.
-      token: issueAuthToken(user),
+      token: await sessionToken(req, user),
       user: await publicUserPayload(user)
     });
   } catch (error) {
@@ -2615,7 +2683,7 @@ app.post('/api/register-symbol', registerLimit, async (req, res) => {
         // control of that number, which is the same proof the first-time path
         // below rests on — so this branch signs the person in too, rather than
         // leaving a returning caller with no token and no way to set a PIN.
-        token: issueAuthToken(existingUserBySymbol),
+        token: await sessionToken(req, existingUserBySymbol),
         user: await publicUserPayload(existingUserBySymbol)
       });
     }
@@ -2761,7 +2829,7 @@ app.post('/api/register-symbol', registerLimit, async (req, res) => {
       // The registration OTP is consumed just above, so this token is the only
       // credential the caller carries out of here — and POST /api/pin/set, the
       // very next step of registration, now requires one.
-      token: issueAuthToken(newUser),
+      token: await sessionToken(req, newUser),
       user: await publicUserPayload(newUser)
     });
   } catch (error) {
@@ -2877,7 +2945,7 @@ app.post('/api/login', credentialLimit, credentialAccountLimit, async (req, res)
 
     return res.status(200).json({
       message: 'Login successful.',
-      token: issueAuthToken(user, req.body && req.body.app),
+      token: await sessionToken(req, user, req.body && req.body.app),
       user: await publicUserPayload(user)
     });
   } catch (error) {
@@ -7620,7 +7688,7 @@ app.post('/api/sessions/sign-out-others', credentialLimit, requireAuth, requireS
     await User.updateOne({ _id: user._id }, { $set: { credentialsInvalidatedAt: new Date() } });
     recordAudit({ userId: user._id, action: 'sessions.sign_out_others', status: 'success', message: 'Signed out of other devices', req, metadata: { symbolId: user.symbolId } });
     const keptApp = (readAuthToken(bearerFrom(req)) || {}).app;
-    return res.status(200).json({ success: true, token: issueAuthToken(user, keptApp), message: 'Signed out of every other phone and browser.' });
+    return res.status(200).json({ success: true, token: await sessionToken(req, user, keptApp), message: 'Signed out of every other phone and browser.' });
   } catch (error) {
     console.error('Sign out others error:', error);
     return res.status(500).json({ success: false, message: 'Could not sign out other devices right now.' });
@@ -7955,7 +8023,7 @@ app.post('/api/passkey/auth/verify', credentialLimit, requireWebAuthnOrigin, asy
       // so it mints a session on the same terms as /api/login. Without this,
       // signing in by fingerprint alone would leave the app with no token and
       // every protected route answering 401.
-      token: issueAuthToken(user),
+      token: await sessionToken(req, user),
       user: await publicUserPayload(user)
     });
   } catch (error) {
@@ -16340,11 +16408,13 @@ const httpServer = app.listen(PORT, () => {
   console.log(`Server running on port ${PORT}`);
 });
 // Rent that pays by itself: once an hour, through the send route.
-rent.configureRent({ AUTH_TOKEN_SECRET, PORT, issueAuthToken });
-offlineLoopback = require('./lib/offlinePay').loopbackPay({ PORT, issueAuthToken });
-adsLib.configureAds({ AUTH_TOKEN_SECRET, PORT, issueAuthToken });
-hellooLib.configureHellooMoney({ AUTH_TOKEN_SECRET, PORT, issueAuthToken });
-require('./lib/socialPay').configureSocialMoney({ AUTH_TOKEN_SECRET, PORT, issueAuthToken });
+// The server's calls to itself carry service tokens: not a device, so the
+// one-device rule never refuses them.
+rent.configureRent({ AUTH_TOKEN_SECRET, PORT, issueAuthToken: issueServiceToken });
+offlineLoopback = require('./lib/offlinePay').loopbackPay({ PORT, issueAuthToken: issueServiceToken });
+adsLib.configureAds({ AUTH_TOKEN_SECRET, PORT, issueAuthToken: issueServiceToken });
+hellooLib.configureHellooMoney({ AUTH_TOKEN_SECRET, PORT, issueAuthToken: issueServiceToken });
+require('./lib/socialPay').configureSocialMoney({ AUTH_TOKEN_SECRET, PORT, issueAuthToken: issueServiceToken });
 rent.startRentAutoSettle();
 // Helloo's live channel shares this port: Render exposes one, and a
 // WebSocket upgrade is just another request on it.

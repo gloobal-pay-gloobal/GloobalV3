@@ -69,7 +69,9 @@ describe("the token the PIN gate was throwing away", () => {
     const route = s.slice(at, at + 4000);
     const verified = route.indexOf("verified: true");
     assert.ok(verified > 0, "the success response is gone");
-    assert.match(route.slice(verified, verified + 400), /token: issueAuthToken\(user\)/,
+    // Since 23 Dec 2026 a sign-in token comes from sessionToken (one device
+    // per app), which still returns a bearer token.
+    assert.match(route.slice(verified, verified + 400), /token: await sessionToken\(req, user\)/,
       "/api/pin/verify no longer returns a token");
   });
 
@@ -216,7 +218,7 @@ describe("Helloo stays signed in 90 days unused (11 Dec 2026)", () => {
     const s = code(SERVER);
     assert.match(s, /const HELLOO_TOKEN_TTL_MS = 90 \* 24 \* 60 \* 60 \* 1000;/);
     assert.match(s, /const AUTH_TOKEN_TTL_MS = 7 \* 24 \* 60 \* 60 \* 1000;/);
-    const at = s.indexOf("const issueAuthToken = (user, app)");
+    const at = s.indexOf("const issueAuthToken = (user, app");
     assert.ok(at > 0, "issueAuthToken no longer takes the app");
     const body = s.slice(at, s.indexOf("\n};", at));
     assert.match(body, /forHelloo \? HELLOO_TOKEN_TTL_MS : AUTH_TOKEN_TTL_MS/);
@@ -226,10 +228,11 @@ describe("Helloo stays signed in 90 days unused (11 Dec 2026)", () => {
   test("login reads the app, and a renewal keeps it", () => {
     const s = code(SERVER);
     const login = s.slice(s.indexOf("app.post('/api/login'"));
-    assert.match(login.slice(0, 9000), /token: issueAuthToken\(user, req\.body && req\.body\.app\)/);
+    assert.match(login.slice(0, 9000), /token: await sessionToken\(req, user, req\.body && req\.body\.app\)/);
     const at = s.indexOf("const maybeRefreshAuthToken");
     const body = s.slice(at, s.indexOf("\n};", at));
-    assert.match(body, /issueAuthToken\(user, claims\.app\)/, "a renewal turns a Helloo sign-in back into a seven-day one");
+    assert.match(body, /issueAuthToken\(user, claims\.app,/, "a renewal turns a Helloo sign-in back into a seven-day one");
+    assert.match(body, /claims\.sid \? \{ sid: claims\.sid \}/, "a renewal drops the session number, and the one-device rule would sign the person out");
   });
 
   test("only 'helloo' gets the long one: anything else a caller sends is seven days", () => {

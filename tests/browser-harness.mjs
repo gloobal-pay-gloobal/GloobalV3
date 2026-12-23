@@ -356,6 +356,18 @@ export async function installApi(context, options = {}) {
   // { consented, answers: [{ ...record, createdAt }] }. Seed with
   // `options.hooman` in the same shape (answers may omit createdAt).
   const state = { balances: {}, failNextSend: null, ledger: [], photos: {}, notifications: [], hooman: {}, categories: [], tags: [] };
+  // Payments that already happened, on chosen dates (`options.ledger`): each
+  // { from, to, amount, createdAt } between two ACCOUNTS, same currency.
+  for (const [i, r] of (options.ledger || []).entries()) {
+    const party = (a) => ({ symbolId: a.symbolId, fullName: a.fullName, countryIso: a.countryIso, currency: a.currency });
+    state.ledger.push({
+      id: `seed-${i + 1}`, referenceId: `SEED${i + 1}`, sender: party(r.from), receiver: party(r.to),
+      sourceAmount: r.amount, sourceCurrency: r.from.currency, destinationAmount: r.amount, destinationCurrency: r.to.currency,
+      rate: 1, cashbackRate: 0, cashback: 0, cashbackCredit: 0, shareReferenceId: null,
+      receiptCode: `SEEDCODE${String(i + 1).padStart(2, "0")}`, shareReceiptCode: null, note: "",
+      createdAt: new Date(r.createdAt).toISOString()
+    });
+  }
   // My Choices. Seeded per test through `options.categories`; left empty,
   // the routes still answer and the grid renders its own empty state —
   // which is the behaviour a brand-new account gets before the server has

@@ -90,7 +90,11 @@ function generateDailySpending(sendHistory, receiveHistory, weekCount = 2, curre
     .map((t) => ({ date: parseDemoDate(t.date), amount: amountIn(t), direction }))
     .filter((e) => e.amount !== null);
   const entries = [...priced(sendHistory, "paid"), ...priced(receiveHistory, "received")];
-  const anchor = entries.length ? entries.reduce((max, t) => t.date > max ? t.date : max, entries[0].date) : /* @__PURE__ */ new Date();
+  // The week on the card is TODAY's week (23 Dec 2026). It was the week of
+  // the newest payment: an account whose last payment was a fortnight ago
+  // was shown that fortnight-old week as "this week", with History's "This
+  // Week" (today's) showing nothing — the misalignment the founder found.
+  const anchor = /* @__PURE__ */ new Date();
   const thisWeekStart = new Date(anchor.getFullYear(), anchor.getMonth(), anchor.getDate());
   thisWeekStart.setDate(thisWeekStart.getDate() - thisWeekStart.getDay());
   const weeks = Array.from({ length: Math.max(1, weekCount) }, (_, weekOffset) => {

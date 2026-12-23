@@ -243,3 +243,35 @@ describe("the chart says a thing once, and says nothing where nothing happened",
     assert.match(code, /height: single \? 64 : 46/);
   });
 });
+
+// (23 Dec 2026) "This Week" is the card's week, Sunday to now; "This Month"
+// starts on the 1st. They were the last 7 and 30 days, so History and the
+// card on Home disagreed about which payments were "this week".
+describe("This Week and This Month are calendar periods, like the card on Home", () => {
+  const rowOn = (y, m, d) => ({ amount: 1, date: new Date(y, m, d).toLocaleDateString("en-US", { month: "short", day: "numeric" }) });
+  const wed = new Date(2026, 11, 23, 15, 0); // Wednesday 23 Dec 2026
+  test("this Sunday is in, last Friday is out", () => {
+    assert.equal(filterHistoryByPeriod([rowOn(2026, 11, 20)], "week", wed).length, 1, "Sunday 20 Dec");
+    assert.equal(filterHistoryByPeriod([rowOn(2026, 11, 18)], "week", wed).length, 0, "Friday 18 Dec is last week");
+  });
+  test("on a Sunday, the week is that one day", () => {
+    const sun = new Date(2026, 11, 20, 9, 0);
+    assert.equal(filterHistoryByPeriod([rowOn(2026, 11, 19)], "week", sun).length, 0);
+    assert.equal(filterHistoryByPeriod([rowOn(2026, 11, 20)], "week", sun).length, 1);
+  });
+  test("the month starts on the 1st", () => {
+    assert.equal(filterHistoryByPeriod([rowOn(2026, 11, 1)], "month", wed).length, 1);
+    assert.equal(filterHistoryByPeriod([rowOn(2026, 10, 30)], "month", wed).length, 0, "30 Nov is last month");
+  });
+});
+
+describe("the card's week is today's week, not the newest payment's", () => {
+  const { generateDailySpending } = loadDomain(["generateDailySpending"]);
+  test("an account whose last payment was weeks ago shows an empty this-week", () => {
+    const old = new Date(); old.setDate(old.getDate() - 21);
+    const rows = [{ amount: 500, currency: "INR", date: old.toLocaleDateString("en-US", { month: "short", day: "numeric" }) }];
+    const { weeks, totals } = generateDailySpending(rows, [], 2, "INR");
+    assert.equal(totals[0].paid, 0, "a payment from three weeks ago was drawn as this week");
+    assert.equal(weeks[0].some((d) => d.dateKey === new Date().toDateString()), true, "this week's columns do not include today");
+  });
+});

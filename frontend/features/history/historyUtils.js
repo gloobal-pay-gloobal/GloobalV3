@@ -15,8 +15,8 @@
 var HISTORY_CHART_MAX_PAGES = 8;
 var HISTORY_PERIODS = [
   { key: "today", label: "Today", emptyLabel: "today", days: 1, weekPages: 1 },
-  { key: "week", label: "This Week", emptyLabel: "this week", days: 7, weekPages: 2 },
-  { key: "month", label: "This Month", emptyLabel: "this month", days: 30, weekPages: 5 },
+  { key: "week", label: "This Week", emptyLabel: "this week", days: 7, weekPages: 1, calendar: "week" },
+  { key: "month", label: "This Month", emptyLabel: "this month", days: 30, weekPages: 6, calendar: "month" },
   { key: "months3", label: "3 Months", emptyLabel: "in 3 months", days: 90, weekPages: HISTORY_CHART_MAX_PAGES },
   { key: "months6", label: "6 Months", emptyLabel: "in 6 months", days: 182, weekPages: HISTORY_CHART_MAX_PAGES },
   { key: "year", label: "1 Year", emptyLabel: "this year", days: 365, weekPages: HISTORY_CHART_MAX_PAGES },
@@ -26,10 +26,21 @@ var HISTORY_PERIODS = [
 function historyPeriodMeta(period) {
   return HISTORY_PERIODS.find((p) => p.key === period) || HISTORY_PERIODS[1];
 }
+// (23 Dec 2026, the founder: "transaction history and the home dashboard
+// card week history are misaligned".) "This Week" here was the last SEVEN
+// DAYS — last Thursday to today — while the card on Home draws the
+// CALENDAR week, Sunday to Saturday, with its S M T W T F S columns: two
+// different sets of payments under the same words, so their totals
+// disagreed. "This Week" is now the card's week: from this Sunday to now;
+// "This Month" from the 1st (it was the last 30 days). The longer periods
+// keep counting back days from today, which is what "3 Months" says.
 function historyPeriodStart(period, now) {
   const ref = now || /* @__PURE__ */ new Date();
   const start = new Date(ref.getFullYear(), ref.getMonth(), ref.getDate());
-  start.setDate(start.getDate() - (historyPeriodMeta(period).days - 1));
+  const meta = historyPeriodMeta(period);
+  if (meta.calendar === "week") start.setDate(start.getDate() - start.getDay());
+  else if (meta.calendar === "month") start.setDate(1);
+  else start.setDate(start.getDate() - (meta.days - 1));
   return start;
 }
 // History rows carry a display date ("Aug 13"), not a timestamp, so the

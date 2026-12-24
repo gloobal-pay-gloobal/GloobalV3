@@ -2570,7 +2570,9 @@ function DashboardScreen({ dialCountry, onLogout, onOpenSend, onPayCreator, onPa
     : showAboutUs ? "aboutus"
     : activeTab === "profile" && profileDetail === "History" ? "history"
     : activeTab === "profile" && profileDetail === "Security" ? "security"
-    : activeTab === "choices" ? "choices"
+    : activeTab === "profile" && profileDetail === "Help & Support" ? "ask"
+    // The check before My Choices opens is part of opening it.
+    : activeTab === "choices" || showChoicesGate ? "choices"
     : null;
   useAppMapHere(dashMapHere, 1);
   useEffect12(() => {

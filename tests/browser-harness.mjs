@@ -1297,6 +1297,11 @@ export async function installApi(context, options = {}) {
     // tiles open instead of stopping at the name gate — what every real
     // creator sees once set up. The handle's first/last words mirror what
     // the setup screen saves.
+    // The shop behind a handle (My Shop opens it by its name).
+    if (/^\/api\/creator\/resolve\/[^/]+$/.test(pathname)) {
+      const who = callerOf(request) || ACCOUNTS.india;
+      return json(200, { success: true, creator: { symbolId: who.symbolId, handle: "test.creator", first: "test", last: "creator", displayName: who.name || "Test Creator", cashbackRate: 0.01 } });
+    }
     if (/^\/api\/creator\/[^/]+\/profile$/.test(pathname)) {
       const id = decodeURIComponent(pathname.split("/")[3]);
       const who = byId(id);

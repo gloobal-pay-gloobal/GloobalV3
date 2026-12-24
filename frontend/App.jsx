@@ -3424,6 +3424,8 @@ function GloobalId() {
     : activeScreen === "coverage" ? "coverage"
     : showScanScreen ? "scan"
     : showNotifications ? "notifications"
+    // The GLOOBAL ID explainer is a sheet over whatever is open.
+    : helpSheet === "symbols" ? "idGuide"
     : "dashboard";
   // ── ORDER MATTERS HERE ──────────────────────────────────────────────
   //
@@ -5001,7 +5003,14 @@ function GloobalId() {
       boxShadow: "0 8px 24px rgba(0,0,0,0.28)",
       pointerEvents: "none"
     }}
-  >{rootToast}</div>}<AppMapLauncher entries={appMapEntries} currentKey={appMapCurrentKey} onLockedPress={handleAppMapLockedPress} />{
+  >{rootToast}</div>}{
+    /* The map is for people who are signed in (24 Dec 2026, the founder: on
+       registration and sign-in "it's revealing everything, which is wrong").
+       Signed out it listed every screen of the app, locked; now it is not
+       drawn at all until the dashboard, and then shows only the signed-in
+       screens: Mobile Number, Create ID, Referral Code and Login are done
+       by then and were only clutter. */
+  }{stage === "dashboard" && <AppMapLauncher entries={appMapEntries.filter((e) => e.group === "post")} currentKey={appMapCurrentKey} onLockedPress={handleAppMapLockedPress} />}{
     /* ── THE IN-APP BANNER IS GONE ────────────────────────────────────
 
        A payment arriving while the app was open used to be drawn by the

@@ -430,10 +430,66 @@ function PhoneConnector({ country, phoneNumber, onOpenPicker, onOpenDial, dialOp
             IN
           </button></div>}</div>;
 }
+// ── THE COUNTRY LIST: SEVEN ON SHOW, THE REST BY SEARCH ────────────────
+// (24 Dec 2026, the founder: "show only the top 7 countries' flags, the rest
+// searchable — and other countries then make the effort to come into that
+// same top 7".) The seven are ranked by how many people from each country
+// are on GLOOBAL (GET /api/stats byCountry), so a country climbs by bringing
+// its people; each row shows its rank and its members. Every other country
+// is one search away. Without the figures (offline, server asleep) the
+// seven are the first of TOP_COUNTRIES, as before. A country picked that is
+// not in the seven is shown under them, so a choice never disappears.
+// Used everywhere a country is chosen: sign-in, the home search bar, Send.
+function countryPickerTopSeven(countries, topCountries, counts) {
+  if (!counts) return (topCountries || countries).slice(0, 7);
+  const fallback = new Map((topCountries || []).map((c, i) => [c.iso, i]));
+  return countries.slice().sort((a, b) =>
+    (counts[b.iso] || 0) - (counts[a.iso] || 0) ||
+    (fallback.has(a.iso) ? fallback.get(a.iso) : 999) - (fallback.has(b.iso) ? fallback.get(b.iso) : 999) ||
+    String(a.name).localeCompare(String(b.name))
+  ).slice(0, 7);
+}
 function CountryPickerScreen({ topCountries, countries, search, onSearch, onSelect, onClose, selectedIso }) {
-  const [expanded, setExpanded] = useState6(false);
+  const [counts, setCounts] = useState6(() => (typeof GloobalApi !== "undefined" && GloobalApi.peekPlatformCountryCounts ? GloobalApi.peekPlatformCountryCounts() : null));
+  useEffect6(() => {
+    let live = true;
+    if (typeof GloobalApi !== "undefined" && GloobalApi.getPlatformCountryCounts) {
+      GloobalApi.getPlatformCountryCounts().then((c) => { if (live && c) setCounts(c); }).catch(() => {});
+    }
+    return () => { live = false; };
+  }, []);
   const q = search.trim().toLowerCase();
-  const filtered = q ? countries.filter((c) => countryMatches(c, search)) : expanded ? countries : topCountries;
+  const filtered = q ? (typeof countrySearch === "function" ? countrySearch(countries, search) : countries.filter((c) => countryMatches(c, search))) : [];
+  const top = countryPickerTopSeven(countries, topCountries, counts);
+  const chosen = !q && selectedIso && !top.some((c) => c.iso === selectedIso) ? countries.find((c) => c.iso === selectedIso) : null;
+  const others = Math.max(0, countries.length - top.length);
+  // Where GLOOBAL works, said once and quietly: "not live yet" on a row
+  // where it does not (ACTIVE_ISO_SET), in words and in the spoken label.
+  const live = (c) => typeof ACTIVE_ISO_SET === "undefined" || ACTIVE_ISO_SET.has(c.iso);
+  const row = (c, rank) => {
+    const isActive = c.iso === selectedIso;
+    const members = counts ? counts[c.iso] || 0 : null;
+    return <button
+      key={c.iso}
+      role="option"
+      aria-selected={isActive}
+      onClick={() => onSelect(c)}
+      data-testid={rank ? "country-top-row" : "country-row"}
+      aria-label={`${rank ? `Number ${rank}, ` : ""}${c.name}, ${c.dialCode}${members != null && rank ? `, ${members} members` : ""}${live(c) ? "" : ", not live yet"}`}
+      className="v2-row"
+      style={{
+        width: "100%", display: "flex", alignItems: "center", gap: 12, padding: "11px 12px", border: isActive ? `1.5px solid ${T.accent}` : "1.5px solid transparent",
+        background: isActive ? T.accentSoft : T.surface, textAlign: "left", cursor: "pointer", borderRadius: T.radiusMd, fontFamily: T.fontBody
+      }}
+    >{rank ? <span style={{
+      width: 24, height: 24, borderRadius: "50%", flexShrink: 0, display: "inline-flex", alignItems: "center", justifyContent: "center",
+      fontSize: 12, fontWeight: 800, color: rank <= 3 ? "#fff" : T.inkSoft, background: rank <= 3 ? T.accent : T.surfaceAlt
+    }}>{rank}</span> : null}<FlagEmoji flag={c.flag} size={30} radius={9} dropShadow={`drop-shadow(0 1px 3px rgba(${T.accentDeepRgb},0.12))`} /><span style={{ flex: 1, minWidth: 0 }}><span style={{
+      display: "block", fontSize: 14.5, color: T.ink, fontWeight: 700, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap"
+    }}>{c.name}</span>{!live(c) ? <span style={{ display: "block", fontSize: 11.5, color: T.inkFaint, fontWeight: 600 }}>not live yet</span> : null}{rank && members != null ? <span style={{ display: "block", fontSize: 12, color: T.inkFaint, fontWeight: 600 }}>{members ? `${members.toLocaleString("en-IN")} ${members === 1 ? "member" : "members"}` : "Be the first"}</span> : null}</span><span style={{
+      fontSize: 13, color: T.inkSoft, fontWeight: 700, flexShrink: 0
+    }}>{c.dialCode}</span></button>;
+  };
   return <div
     style={{
       position: "fixed",
@@ -498,77 +554,14 @@ function CountryPickerScreen({ topCountries, countries, search, onSearch, onSele
       color: T.ink,
       fontWeight: 500
     }}
-  /></div></div><div style={{ flex: 1, minHeight: 0, overflowY: "auto", padding: "16px 14px 24px" }}>{filtered.length === 0 && <div style={{ padding: 32, textAlign: "center", color: T.inkFaint, fontSize: 13 }}>
-            No countries found
-          </div>}{!q && filtered.length > 0 && <><div
-    style={{
-      display: "grid",
-      gridTemplateColumns: "repeat(5, 1fr)",
-      gap: 12
-    }}
-  >{filtered.map((c) => {
-    // Bug fix: this used to be hardcoded to `c.iso === "IN"`, so India's
-    // flag always showed the "selected" glow no matter which country was
-    // actually picked (this screen was never even given the current
-    // selection to compare against). Someone choosing, say, the US would
-    // tap it, watch the picker close, and — if they reopened it to
-    // double check — see India still glowing as if their choice had
-    // silently reverted, even though dialCountry itself had updated
-    // correctly. Comparing against the real selectedIso prop instead
-    // fixes the highlight to track whatever was actually chosen.
-    const isActive = c.iso === selectedIso;
-    return <button
-      key={c.iso}
-      onClick={() => onSelect(c)}
-      title={`${c.name} (${c.dialCode})`}
-      aria-label={`${c.name}, ${c.dialCode}`}
-      className="v2-tap"
-      style={{
-        display: "flex",
-        flexDirection: "column",
-        alignItems: "center",
-        gap: 5,
-        padding: "4px 2px",
-        border: "none",
-        background: "none",
-        cursor: "pointer"
-      }}
-    ><div style={{ position: "relative", width: 42, height: 42, borderRadius: T.radiusSm, ...countryGlowStyle(isActive, true) }}><div style={{ position: "absolute", inset: 0, borderRadius: T.radiusSm, overflow: "hidden" }}><FlagEmoji flag={c.flag} size={42} background={T.surface} /></div></div></button>;
-  })}</div>{!expanded && <button
-    onClick={() => setExpanded(true)}
-    aria-label="See all countries"
-    className="v2-tap"
-    style={{
-      display: "flex",
-      alignItems: "center",
-      justifyContent: "center",
-      gap: 14,
-      width: "100%",
-      marginTop: 18,
-      border: `1px solid ${T.line}`,
-      background: T.surface,
-      borderRadius: T.radiusMd,
-      padding: "13px 0",
-      cursor: "pointer",
-      boxShadow: T.shadowCard
-    }}
-  ><span style={{ display: "flex", alignItems: "center", gap: 6 }}><Globe2 size={14} color={T.accent} /><span style={{ fontSize: 12.5, fontWeight: 700, color: T.ink }}>{ALL_COUNTRIES.length}</span><span style={{ fontSize: 12.5, fontWeight: 700, color: T.inkFaint }}>countries</span></span></button>}</>}{q && filtered.length > 0 && <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>{filtered.map((c) => <button
-    key={c.iso}
-    onClick={() => onSelect(c)}
-    className="v2-row"
-    style={{
-      width: "100%",
-      display: "flex",
-      alignItems: "center",
-      gap: 12,
-      padding: "11px 12px",
-      border: "none",
-      background: T.surface,
-      textAlign: "left",
-      cursor: "pointer",
-      borderRadius: T.radiusMd
-    }}
-  ><FlagEmoji flag={c.flag} size={30} radius={9} dropShadow={`drop-shadow(0 1px 3px rgba(${T.accentDeepRgb},0.12))`} /><span style={{ flex: 1, fontSize: 14, color: T.ink, fontWeight: 600 }}>{c.name}</span><span style={{ fontSize: 13, color: T.inkFaint, fontWeight: 600 }}>{c.dialCode}</span></button>)}</div>}</div></div>;
+  /></div></div><div style={{ flex: 1, minHeight: 0, overflowY: "auto", padding: "16px 14px 24px" }}>{q ? (filtered.length === 0 ? <div style={{ padding: 32, textAlign: "center", color: T.inkFaint, fontSize: 13 }}>
+            No country matches {"\u201C"}{search.trim()}{"\u201D"}. Try its name, or its dialling code.
+          </div> : <div role="listbox" aria-label="Choose a country" style={{ display: "flex", flexDirection: "column", gap: 4 }}>{filtered.map((c) => row(c, 0))}</div>) : <>
+      <div style={{ padding: "0 4px 10px" }}><div style={{ fontSize: 13, fontWeight: 800, color: T.ink }}>Top 7 on <GloobalWordmark /></div><div style={{ fontSize: 12, color: T.inkFaint, fontWeight: 600, marginTop: 2 }}>{counts ? "Ranked by members. Bring your people to climb." : "Most used countries."}</div></div>
+      <div data-testid="country-top-seven" role="listbox" aria-label="Top 7 countries" style={{ display: "flex", flexDirection: "column", gap: 4 }}>{top.map((c, i) => row(c, i + 1))}</div>
+      {chosen ? <><div style={{ padding: "16px 4px 8px", fontSize: 12, fontWeight: 800, color: T.inkFaint, letterSpacing: 0.3, textTransform: "uppercase" }}>Your choice</div>{row(chosen, 0)}</> : null}
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 8, marginTop: 18, padding: "13px 0", borderRadius: T.radiusMd, border: `1px dashed ${T.line}`, color: T.inkSoft, fontSize: 12.5, fontWeight: 700 }}><Globe2 size={14} color={T.accent} />Search for any of the other {others} countries</div>
+    </>}</div></div>;
 }
 function PinScreen({ value, length, onChange, onSubmit, onBack, revealed, onToggleReveal, busy, error = "" }) {
   // The shared PIN screen (components/inputs/pinPanel.jsx).

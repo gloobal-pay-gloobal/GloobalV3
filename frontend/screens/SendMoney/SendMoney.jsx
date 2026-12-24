@@ -1705,7 +1705,7 @@ function SendMoneyScreen({ onClose, sender, prefillReceiver = null, prefillChoic
       zIndex: 3
     }}
   ><RefreshCw4 size={18} style={{ transform: searchMode === "mobile" ? "rotate(180deg)" : "rotate(0deg)", transition: "transform 0.4s cubic-bezier(0.22, 1, 0.36, 1)" }} /><span style={{ fontSize: 10.5, fontWeight: 800, letterSpacing: 0.3 }}>{searchMode === "id" ? "ID" : "TEL"}</span></button>}<div className="card-header"><div className="card-header-left" style={{ position: "relative", flex: searchStage === "dialing" ? 1 : void 0 }}>{searchStage === "dialing" ? <div style={{ position: "relative", flexShrink: 0 }}><button
-    onClick={() => setCountryDropdownOpen((o) => !o)}
+    onClick={() => setCountryDropdownOpen(true)}
     aria-label={`Country: ${effectiveSearchCountry.name}. Tap to search for someone outside your own country`}
     className="v2-tap"
     style={{ border: "none", background: "none", padding: 0, cursor: "pointer", display: "flex" }}
@@ -1740,7 +1740,11 @@ function SendMoneyScreen({ onClose, sender, prefillReceiver = null, prefillChoic
        matching every other country picker in the app uses,
        not just a static label. Typing filters the dropdown
        below live; tapping the flag opens it too. */
-  }{searchStage === "dialing" && searchMode === "mobile" && <div
+  }{searchStage === "dialing" && searchMode === "mobile" && <button
+    type="button"
+    onClick={() => setCountryDropdownOpen(true)}
+    aria-label={`Country: ${effectiveSearchCountry.name}. Change`}
+    className="v2-tap"
     style={{
       flex: 1,
       minWidth: 0,
@@ -1751,69 +1755,24 @@ function SendMoneyScreen({ onClose, sender, prefillReceiver = null, prefillChoic
       border: "1px solid #ECECF3",
       borderRadius: 999,
       padding: "9px 13px",
-      boxShadow: `0 2px 10px rgba(${T.inkRgb},0.04)`
+      boxShadow: `0 2px 10px rgba(${T.inkRgb},0.04)`,
+      cursor: "pointer",
+      fontFamily: "inherit",
+      textAlign: "left"
     }}
-  ><input
-    value={searchCountryQuery}
-    onChange={(e) => {
-      setSearchCountryQuery(e.target.value);
-      setCountryDropdownOpen(true);
-    }}
-    onFocus={() => setCountryDropdownOpen(true)}
-    placeholder={effectiveSearchCountry.name}
-    aria-label="Search country or code"
-    style={{
-      flex: 1,
-      minWidth: 0,
-      border: "none",
-      outline: "none",
-      background: "none",
-      fontSize: 13,
-      fontWeight: 600,
-      color: T.ink
-    }}
-  /><ChevronDown2 size={14} style={{ color: T.inkFaint, flexShrink: 0 }} /></div>}{countryDropdownOpen && <><div className="dropdown-overlay" onClick={() => setCountryDropdownOpen(false)} />{
-    /* ── A LIST, NOT A WALL OF FLAGS ──────────────────────────────────
-
-       This was a six-column grid of 194 unlabelled flags, 33 rows deep,
-       with a red or green halo around each one. Three things were wrong
-       with it, and the search made all three worse.
-
-       You could not tell what you were picking. Typing "ind" left two
-       flags side by side with no names — India and Indonesia, and no way
-       to know which was which without recognising both at 26 pixels.
-
-       The halos read as errors. Green meant Gloobal operates there and
-       red meant it does not, which is worth saying, but saying it as a
-       red glow on 150 of the 194 made the whole panel look like a
-       failure state.
-
-       And it overflowed its own width: six 36px cells plus five 6px gaps
-       plus padding came to 266px inside a 264px box, so the panel grew a
-       horizontal scrollbar it could never usefully scroll.
-
-       A row per country — flag, name, dial code — fixes all three and
-       costs only vertical space, which this panel scrolls anyway. */
-  }<div className="country-menu" role="listbox" aria-label="Choose a country">{filteredSearchCountries.length === 0 && <div className="country-empty">
-      No country matches {"“"}{searchCountryQuery.trim()}{"”"}. Try its name, or its dialling code.
-    </div>}{filteredSearchCountries.map((c) => {
-    const live = ACTIVE_ISO_SET.has(c.iso);
-    const chosen = c.iso === effectiveSearchCountry.iso;
-    return <button
-      key={c.iso}
-      role="option"
-      aria-selected={chosen}
-      className={`country-row ${chosen ? "active" : ""}`}
-      onClick={() => selectSearchCountry(c)}
-      aria-label={`${c.name}${c.dialCode ? ` ${c.dialCode}` : ""}${live ? "" : " — not live yet"}`}
-    ><span className="country-flag"><FlagEmoji flag={c.flag} width={26} height={20} /></span><span className="country-name">{c.name}</span>{
-      /* Where Gloobal actually operates, said once and quietly. A dot
-         for live, a word for not — rather than a coloured halo on every
-         row, which is the same fact shouted 194 times. */
-    }{!live && <span className="country-soon">
-        not live yet
-      </span>}{live && <span className="country-live" aria-hidden="true" />}<span className="country-code">{c.dialCode || ""}</span></button>;
-  })}</div></>}</div>{searchStage === "found" && <button className="collapse-btn" onClick={() => setBottomOpen((o) => !o)} aria-label="Toggle details">{bottomOpen ? <ChevronUp2 size={20} /> : <ChevronDown2 size={20} />}</button>}</div>{searchStage === "dialing" && <div className="dial-entry">{searchMode === "id" ? <><SymbolChipRow length={ID_SEARCH_LENGTH} value={idBuffer} masked={false} /><div style={{ marginTop: 22, width: "100%" }}><SymbolDialPad value={idBuffer} onChange={(v) => { setSearchError(null); setIdBuffer(v); }} length={ID_SEARCH_LENGTH} /></div></> : <PhoneDialPad
+  ><span style={{ flex: 1, minWidth: 0, fontSize: 13, fontWeight: 600, color: T.ink, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{effectiveSearchCountry.name}</span><ChevronDown2 size={14} style={{ color: T.inkFaint, flexShrink: 0 }} /></button>}{countryDropdownOpen && <div data-testid="send-country-picker" style={{ position: "fixed", inset: 0, zIndex: 520 }}><CountryPickerScreen
+    // The same full-screen list as sign-in and the home search bar (24 Dec
+    // 2026, the founder: "the UI is broken here — I want that same list we
+    // use for flags everywhere, full screen"). The pop-over that was here
+    // overlapped the dial pad and the Search button behind it.
+    topCountries={TOP_COUNTRIES}
+    countries={ALL_COUNTRIES}
+    search={searchCountryQuery}
+    onSearch={setSearchCountryQuery}
+    selectedIso={effectiveSearchCountry.iso}
+    onSelect={(c) => selectSearchCountry(c)}
+    onClose={() => { setCountryDropdownOpen(false); setSearchCountryQuery(""); }}
+  /></div>}</div>{searchStage === "found" && <button className="collapse-btn" onClick={() => setBottomOpen((o) => !o)} aria-label="Toggle details">{bottomOpen ? <ChevronUp2 size={20} /> : <ChevronDown2 size={20} />}</button>}</div>{searchStage === "dialing" && <div className="dial-entry">{searchMode === "id" ? <><SymbolChipRow length={ID_SEARCH_LENGTH} value={idBuffer} masked={false} /><div style={{ marginTop: 22, width: "100%" }}><SymbolDialPad value={idBuffer} onChange={(v) => { setSearchError(null); setIdBuffer(v); }} length={ID_SEARCH_LENGTH} /></div></> : <PhoneDialPad
     value={mobileBuffer}
     onChange={(v) => { setSearchError(null); setMobileBuffer(v); }}
     minLength={minMobileDigits}

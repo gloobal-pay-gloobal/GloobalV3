@@ -114,56 +114,45 @@ describe("the search finds what people actually type", () => {
   });
 });
 
-describe("the picker says what each row is", () => {
+// (24 Dec 2026) Send's pop-over list overlapped its own dial pad and Search
+// button ("the UI is broken here"); Send now opens the same full-screen list
+// as sign-in and the home search bar: CountryPickerScreen, seven ranked by
+// members on show, every other country by search. What the pop-over got
+// right is kept there: rows name their country and code, "not live yet" said
+// once and quietly, an empty search says what to try, listbox semantics.
+describe("Send uses the full-screen country list", () => {
   const src = code(SEND);
+  const picker = (() => { const all = code("frontend/components/dialogs/registerLogin.jsx"); const at = all.indexOf("function CountryPickerScreen("); return all.slice(at, all.indexOf("\n}\n", at)); })();
 
-  test("the wall of flags is gone", () => {
-    assert.doesNotMatch(src, /flag-grid/,
-      "the unlabelled six-column flag grid is back");
+  test("Send opens CountryPickerScreen, not its own pop-over", () => {
+    assert.match(src, /countryDropdownOpen && <div data-testid="send-country-picker"[^>]*><CountryPickerScreen/);
+    assert.doesNotMatch(src, /className="country-menu"/, "the pop-over list is back");
+    assert.match(src, /onSelect=\{\(c\) => selectSearchCountry\(c\)\}/);
   });
-
+  test("seven on show, ranked by members; the rest by search", () => {
+    assert.match(picker, /const top = countryPickerTopSeven\(countries, topCountries, counts\);/);
+    assert.match(picker, /GloobalApi\.getPlatformCountryCounts\(\)/);
+    assert.match(picker, /Search for any of the other \{others\} countries/);
+  });
   test("a row carries a name and a dialling code, not just a flag", () => {
-    assert.match(src, /className="country-name"/, "rows no longer name their country");
-    assert.match(src, /className="country-code"/, "rows no longer show the dialling code");
-    assert.match(src, /\{c\.dialCode \|\| ""\}/);
+    assert.match(picker, /\{c\.name\}<\/span>/);
+    assert.match(picker, /\{c\.dialCode\}<\/span>/);
   });
-
-  test("it scrolls on one axis only", () => {
-    // The grid overflowed sideways by two pixels and grew a horizontal
-    // scrollbar for the privilege.
-    const css = readSource(SEND);
-    assert.match(css, /\.country-menu \{[\s\S]*?overflow-x: hidden;/,
-      "the panel can scroll sideways again");
-    assert.match(css, /width: min\(300px, calc\(100vw - 72px\)\);/,
-      "the panel no longer caps itself against the viewport");
-  });
-
   test("where Gloobal operates is said once and quietly", () => {
-    // It was a red or green halo on every one of 194 rows, and red on
-    // about 150 of them made the panel read as a failure state.
-    assert.doesNotMatch(src, /countryGlowStyle\(ACTIVE_ISO_SET/,
-      "every row is wearing a coloured halo again");
-    assert.match(src, /className="country-live"/);
-    assert.match(src, /not live yet/);
+    assert.doesNotMatch(picker, /countryGlowStyle\(ACTIVE_ISO_SET/);
+    assert.match(picker, /not live yet/);
   });
-
   test("an empty result says so, and says what to try", () => {
-    const raw = readSource(SEND);
-    assert.match(raw, /No country matches/);
-    assert.match(raw, /Try its name, or its dialling code/,
-      "the empty state no longer suggests what would work");
+    assert.match(picker, /No country matches/);
+    assert.match(picker, /Try its name, or its dialling code/);
   });
-
   test("the list is reachable by keyboard and announced as a list", () => {
-    assert.match(src, /role="listbox"/);
-    assert.match(src, /role="option"/);
-    assert.match(src, /aria-selected=\{chosen\}/);
+    assert.match(picker, /role="listbox"/);
+    assert.match(picker, /role="option"/);
+    assert.match(picker, /aria-selected=\{isActive\}/);
   });
-
   test("a row's label carries everything its text does", () => {
-    // Including whether Gloobal is live there, which is otherwise a
-    // coloured dot and reaches nobody using a screen reader.
-    assert.match(src, /aria-label=\{`\$\{c\.name\}\$\{c\.dialCode/);
-    assert.match(src, /not live yet/);
+    assert.match(picker, /aria-label=\{`\$\{rank \? `Number \$\{rank\}, ` : ""\}\$\{c\.name\}, \$\{c\.dialCode\}/);
   });
 });
+

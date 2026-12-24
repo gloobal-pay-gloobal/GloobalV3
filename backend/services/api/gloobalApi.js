@@ -1020,6 +1020,23 @@ var GloobalApi = {
     }
   },
 
+  // Members per country ({ IN: 120, PH: 8, … }) for the country list's top
+  // seven (CountryPickerScreen), or null when the server can't say. Kept
+  // for ten minutes so opening the list again does not wait on the network;
+  // peek gives what is kept without asking.
+  peekPlatformCountryCounts() {
+    const kept = this._countryCounts;
+    return kept && Date.now() - kept.at < 10 * 60e3 ? kept.counts : null;
+  },
+  async getPlatformCountryCounts() {
+    const kept = this.peekPlatformCountryCounts();
+    if (kept) return kept;
+    const stats = await this._fetchPlatformStats();
+    if (!stats) return null;
+    this._countryCounts = { at: Date.now(), counts: stats.byCountry };
+    return stats.byCountry;
+  },
+
   async getPlatformUserCount() {
     const stats = await this._fetchPlatformStats();
     return stats ? stats.total : null;

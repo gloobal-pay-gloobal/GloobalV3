@@ -784,8 +784,13 @@ function SendMoneyScreen({ onClose, sender, prefillReceiver = null, prefillChoic
     // reopened receipt both read this field, and both need to keep saying
     // "simulated" the next time this payment is looked at, not just in the
     // first toast).
+    // hint: what this payment was filed under (My Choices), read by the one
+    // Hooman question behind "Reveal my share" to ask about something that
+    // fits (food → Self · Food). Words only; nothing is kept from it.
+    const hoomanHint = pickedChoice ? String(pickedChoice.name || pickedChoice.label || "") : "";
     const receiptOverrides = Object.assign(
       {},
+      hoomanHint ? { hoomanHint } : null,
       confirmedCashback === null ? null : { cashback: confirmedCashback },
       settledRemotely ? null : { status: "simulated" }
     );

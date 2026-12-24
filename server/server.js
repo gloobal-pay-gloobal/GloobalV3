@@ -255,6 +255,8 @@ const {
   publicQuestion: hoomanPublicQuestion,
   evaluateHoomanAnswer,
   computeHoomanScore,
+  pickReceiptQuestion,
+  HOOMAN_RECEIPT_PER_DAY,
 } = require('./lib/hoomanScore');
 const HOOMAN_QUESTION_BANK = require('./data/hoomanQuestionBank.json');
 const {
@@ -15588,6 +15590,24 @@ app.get('/api/hooman/question', lookupLimit, requireAuth, async (req, res) => {
   return res.json({ success: true, question: hoomanPublicQuestion(question) });
 });
 
+// GET /api/hooman/next?hint=…&day=YYYY-MM-DD — which Hooman question goes
+// behind this receipt's "Reveal my share" (24 Dec 2026), by the rules in
+// lib/hoomanScore.js: three a day at most, matched to what was paid for when
+// the hint says, a topic not again within a week, Finance monthly. hint is
+// the payment's My Choices label and "What's it for?" note; it is read for
+// the words in it and not kept. { question: null } means go straight to the
+// share. Works before the person has agreed to saving (nothing is saved).
+app.get('/api/hooman/next', lookupLimit, requireAuth, async (req, res) => {
+  try {
+    const answers = await hoomanAnswersFor(req.authUser._id);
+    const picked = pickReceiptQuestion(answers, { hint: String(req.query.hint || '').slice(0, 200), today: String(req.query.day || '') });
+    return res.json({ success: true, question: picked.pillar ? { pillar: picked.pillar, item: picked.item, why: picked.why } : null, why: picked.why });
+  } catch (error) {
+    console.error('Hooman next error:', error);
+    return res.status(500).json({ success: false, message: 'Could not pick a question right now.' });
+  }
+});
+
 // POST /api/hooman/consent — { accept: true } records the agreement.
 app.post('/api/hooman/consent', writeLimit, requireAuth, async (req, res) => {
   try {
@@ -15632,6 +15652,18 @@ app.post('/api/hooman/answers', writeLimit, requireAuth, async (req, res) => {
         success: false,
         code: 'hooman_bad_transaction',
         message: 'That payment was not found on your account.',
+      });
+    }
+
+    // Three answers from receipts a day at most (24 Dec 2026): the same cap
+    // GET /api/hooman/next applies, held here too so it can't be got round.
+    if (record.source === 'payment'
+      && await HoomanAnswer.countDocuments({ userId, source: 'payment', day: record.day }) >= HOOMAN_RECEIPT_PER_DAY
+      && !(await HoomanAnswer.exists({ userId, source: 'payment', transactionId: record.transactionId }))) {
+      return res.status(409).json({
+        success: false,
+        code: 'hooman_enough_today',
+        message: 'That is three for today. Your next payment tomorrow asks again.',
       });
     }
 

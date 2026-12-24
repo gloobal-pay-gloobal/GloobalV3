@@ -31,6 +31,10 @@ var HOOMAN_FACES = [
 // Same table as the server (HOOMAN_SCALE_POINTS): an answer kept on this
 // phone scores exactly what the server would give it.
 var HOOMAN_FACE_POINTS = { 1: 10, 2: 14, 3: 18, 4: 21, 5: 25 };
+// Topics a part needs answered before it shows a score (server: HOOMAN_SETTLED_TOPICS).
+var HOOMAN_SETTLED_TOPICS = 3;
+// Never asked in the second after paying (server: HOOMAN_RECEIPT_NEVER).
+var HOOMAN_NOT_AFTER_PAYING = ["self.mental"];
 
 // Out of 100, in words. Mirrors hoomanWords() on the server.
 function hoomanWordsFor(overall) {
@@ -255,9 +259,10 @@ function hoomanAnswerFace(ans) {
 function HoomanPillar({ cat, answers, today, catColor, onBack, onAsk }) {
   const color = catColor(cat.key);
   const score = hoomanPillarScore(answers, cat);
+  const partSettled = cat.items.filter((it) => answers[`${cat.key}.${it.key}`]).length >= HOOMAN_SETTLED_TOPICS;
   const Icon = cat.icon;
   const month = String(today).slice(0, 7);
-  return <div style={{ flex: 1, display: "flex", flexDirection: "column", minHeight: 0 }}><div style={{ display: "flex", alignItems: "center", gap: 12, padding: "calc(18px + env(safe-area-inset-top, 0px)) 18px 12px" }}><NavBackButton onClick={onBack} /><span style={{ width: 36, height: 36, borderRadius: 12, background: hexToRgba(color, 0.14), display: "flex", alignItems: "center", justifyContent: "center" }}><Icon size={17} color={color} /></span><span style={{ fontSize: 18, fontWeight: 800, color: T.ink, fontFamily: T.fontDisplay }}>{cat.label}</span><span style={{ marginLeft: "auto", fontSize: 26, fontWeight: 800, color: score === null ? T.inkFaint : color, fontFamily: T.fontDisplay }}>{score === null ? "—" : score}</span></div><div style={{ flex: 1, minHeight: 0, overflowY: "auto", padding: "6px 18px 30px", display: "flex", flexDirection: "column", gap: 14 }}><div style={{ borderRadius: T.radiusLg, background: T.surface, boxShadow: T.shadowCard, overflow: "hidden" }}>{cat.items.map((item, i) => {
+  return <div style={{ flex: 1, display: "flex", flexDirection: "column", minHeight: 0 }}><div style={{ display: "flex", alignItems: "center", gap: 12, padding: "calc(18px + env(safe-area-inset-top, 0px)) 18px 12px" }}><NavBackButton onClick={onBack} /><span style={{ width: 36, height: 36, borderRadius: 12, background: hexToRgba(color, 0.14), display: "flex", alignItems: "center", justifyContent: "center" }}><Icon size={17} color={color} /></span><span style={{ fontSize: 18, fontWeight: 800, color: T.ink, fontFamily: T.fontDisplay }}>{cat.label}</span><span style={{ marginLeft: "auto", fontSize: 26, fontWeight: 800, color: score === null || !partSettled ? T.inkFaint : color, fontFamily: T.fontDisplay }}>{score === null || !partSettled ? <span style={{ fontSize: 12, fontWeight: 800 }}>Getting to know you</span> : score}</span></div><div style={{ flex: 1, minHeight: 0, overflowY: "auto", padding: "6px 18px 30px", display: "flex", flexDirection: "column", gap: 14 }}><div style={{ borderRadius: T.radiusLg, background: T.surface, boxShadow: T.shadowCard, overflow: "hidden" }}>{cat.items.map((item, i) => {
     const ans = answers[`${cat.key}.${item.key}`];
     const waits = !!ans && (ans.day === today || cat.monthly && String(ans.day || "").slice(0, 7) === month);
     const ItemIcon = item.icon;
@@ -265,15 +270,17 @@ function HoomanPillar({ cat, answers, today, catColor, onBack, onAsk }) {
     const fading = !cat.monthly && days !== null && days >= 25;
     return <button
       key={item.key}
-      onClick={() => !waits && onAsk(cat, item)}
-      disabled={waits}
+      // Nothing is asked from here any more (24 Dec 2026): a topic is asked
+      // behind "Reveal my share" after a payment. The row shows the latest.
+      onClick={() => {}}
+      disabled
       className="v2-row"
       aria-label={`${item.label}${ans ? "" : ", not answered yet"}`}
-      style={{ width: "100%", display: "flex", alignItems: "center", gap: 13, padding: "14px 16px", border: "none", borderTop: i ? `1px solid ${T.line}` : "none", background: "none", textAlign: "left", cursor: waits ? "default" : "pointer", opacity: fading ? 0.6 : 1 }}
-    ><span style={{ width: 34, height: 34, borderRadius: 11, flexShrink: 0, background: T.surfaceAlt, display: "flex", alignItems: "center", justifyContent: "center" }}><ItemIcon size={15} color={T.inkSoft} /></span><span style={{ flex: 1, minWidth: 0 }}><span style={{ display: "block", fontSize: 14, fontWeight: 700, color: T.ink }}>{item.label}</span><span style={{ display: "block", fontSize: 11.5, fontWeight: 600, color: T.inkFaint, marginTop: 2 }}>{ans ? hoomanAgeText(ans.day, today, cat.monthly) : "Not answered yet"}</span></span>{ans ? <span aria-hidden="true" style={{ fontSize: 22 }}>{hoomanAnswerFace(ans)}</span> : <span style={{ fontSize: 12.5, fontWeight: 800, color: T.accent, border: `1.5px solid ${T.accent}`, borderRadius: 12, padding: "6px 11px" }}>Answer</span>}</button>;
+      style={{ width: "100%", display: "flex", alignItems: "center", gap: 13, padding: "14px 16px", border: "none", borderTop: i ? `1px solid ${T.line}` : "none", background: "none", textAlign: "left", cursor: "default", opacity: fading ? 0.6 : 1 }}
+    ><span style={{ width: 34, height: 34, borderRadius: 11, flexShrink: 0, background: T.surfaceAlt, display: "flex", alignItems: "center", justifyContent: "center" }}><ItemIcon size={15} color={T.inkSoft} /></span><span style={{ flex: 1, minWidth: 0 }}><span style={{ display: "block", fontSize: 14, fontWeight: 700, color: T.ink }}>{item.label}</span><span style={{ display: "block", fontSize: 11.5, fontWeight: 600, color: T.inkFaint, marginTop: 2 }}>{ans ? hoomanAgeText(ans.day, today, cat.monthly) : "Not asked yet"}</span></span>{ans ? <span aria-hidden="true" style={{ fontSize: 22 }}>{hoomanAnswerFace(ans)}</span> : <span style={{ fontSize: 11.5, fontWeight: 700, color: T.inkFaint, textAlign: "right", maxWidth: 120 }}>{HOOMAN_NOT_AFTER_PAYING.includes(`${cat.key}.${item.key}`) ? "Not asked after paying" : "After a payment"}</span>}</button>;
   })}</div><div style={{ fontSize: 12, lineHeight: 1.55, fontWeight: 600, color: T.inkFaint, padding: "0 4px" }}>{cat.monthly
     ? "Finance is asked once a month. Your latest answer counts for two months."
-    : "Each answer counts for 30 days, then fades. Answering more often keeps the score current but can't push it up on its own."}</div></div></div>;
+    : "Each answer counts for 30 days, then fades. Topics are asked after a payment, one at a time, and a topic waits a week before it is asked again."}</div></div></div>;
 }
 
 function HoomanScoreFlow({
@@ -382,25 +389,25 @@ function HoomanScoreFlow({
     aria-label="Change colours"
     className="v2-tap"
     style={{ marginLeft: "auto", width: 40, height: 40, borderRadius: "50%", border: "none", padding: 3, background: T.surface, boxShadow: T.shadowCard, cursor: "pointer" }}
-  ><span style={{ display: "block", width: "100%", height: "100%", borderRadius: "50%", background: `conic-gradient(${catColor("self")} 0 25%, ${catColor("community")} 0 50%, ${catColor("environment")} 0 75%, ${catColor("finance")} 0)` }} /></button></div><div style={{ flex: 1, minHeight: 0, overflowY: "auto", padding: "6px 18px 30px", display: "flex", flexDirection: "column", gap: 14 }}><div style={{ borderRadius: T.radiusXl, background: T.surface, boxShadow: T.shadowCard, padding: "24px 16px 18px", display: "flex", flexDirection: "column", alignItems: "center", gap: 12 }}><HoomanScoreRing answers={answers} catColor={catColor} /><span style={{ fontSize: 12, fontWeight: 600, color: T.inkFaint }}>{overall === null ? "Your score appears after your first answer" : `From ${answeredCount} of ${totalCount} check-ins \xB7 last 30 days`}</span></div>{showSupport && <HoomanSupportCard countryIso={countryIso} onDismiss={() => setSupportHidden(true)} />}<div style={{ borderRadius: T.radiusLg, background: T.surface, boxShadow: T.shadowCard, padding: "14px 16px", display: "flex", alignItems: "center", gap: 12 }}><span aria-hidden="true" style={{ width: 38, height: 38, borderRadius: 12, background: hexToRgba(T.accent, 0.1), display: "flex", alignItems: "center", justifyContent: "center", fontSize: 18 }}>{picks.length ? "☀️" : "✔️"}</span><span style={{ flex: 1, minWidth: 0 }}><span style={{ display: "block", fontSize: 14, fontWeight: 800, color: T.ink }}>{picks.length ? "Today's check-in" : "Done for today"}</span><span style={{ display: "block", fontSize: 11.5, fontWeight: 600, color: T.inkFaint, marginTop: 2 }}>{picks.length ? `${picks.length} question${picks.length === 1 ? "" : "s"} \xB7 about ${picks.length * 5} seconds` : "New questions tomorrow"}{streak > 0 ? ` \xB7 \u{1F525} ${streak} day${streak === 1 ? "" : "s"}` : ""}</span></span>{picks.length > 0 && <button
-    onClick={() => startCheckin()}
-    className="v2-tap"
-    style={{ flexShrink: 0, border: "none", borderRadius: 12, padding: "10px 16px", background: T.accent, color: "#fff", fontSize: 13.5, fontWeight: 800, cursor: "pointer" }}
-  >Start</button>}</div><div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>{GH_CATEGORIES.map((cat) => {
+  ><span style={{ display: "block", width: "100%", height: "100%", borderRadius: "50%", background: `conic-gradient(${catColor("self")} 0 25%, ${catColor("community")} 0 50%, ${catColor("environment")} 0 75%, ${catColor("finance")} 0)` }} /></button></div><div style={{ flex: 1, minHeight: 0, overflowY: "auto", padding: "6px 18px 30px", display: "flex", flexDirection: "column", gap: 14 }}><div data-testid="hooman-intro" style={{ borderRadius: T.radiusXl, background: T.surface, boxShadow: T.shadowCard, padding: "16px 16px 15px", display: "flex", gap: 12, alignItems: "flex-start" }}><span aria-hidden="true" style={{ width: 38, height: 38, flexShrink: 0, borderRadius: 12, background: hexToRgba(T.accent, 0.1), display: "flex", alignItems: "center", justifyContent: "center", fontSize: 18 }}>{"\u{1F9FE}"}</span><span style={{ flex: 1, minWidth: 0 }}><span style={{ display: "block", fontSize: 14.5, fontWeight: 800, color: T.ink }}>Four parts, each counted on its own</span><span style={{ display: "block", fontSize: 12, fontWeight: 600, color: T.inkSoft, marginTop: 4, lineHeight: 1.45 }}>Your answers come from the one question behind "Reveal my share" after you pay. A part shows its score once 3 of its 5 topics are answered.</span></span></div>{showSupport && <HoomanSupportCard countryIso={countryIso} onDismiss={() => setSupportHidden(true)} />}<div data-testid="hooman-parts" style={{ display: "flex", flexDirection: "column", gap: 10 }}>{GH_CATEGORIES.map((cat) => {
     const score = hoomanPillarScore(answers, cat);
     const color = catColor(cat.key);
     const Icon = cat.icon;
-    const fresh = cat.items.filter((it) => answers[`${cat.key}.${it.key}`]).length;
+    const known = cat.items.filter((it) => answers[`${cat.key}.${it.key}`]);
+    const settled = known.length >= HOOMAN_SETTLED_TOPICS && score !== null;
     return <button
       key={cat.key}
+      data-testid={`hooman-part-${cat.key}`}
       onClick={() => {
         setActivePillar(cat.key);
         setScreen("items");
       }}
       className="v2-tap"
-      aria-label={`${cat.label}, ${score === null ? "not scored yet" : `${score} out of 100`}`}
-      style={{ border: "none", textAlign: "left", borderRadius: 22, background: T.surface, boxShadow: T.shadowCard, padding: 14, display: "flex", flexDirection: "column", gap: 8, cursor: "pointer" }}
-    ><span style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}><span style={{ width: 36, height: 36, borderRadius: 12, background: hexToRgba(color, 0.14), display: "flex", alignItems: "center", justifyContent: "center" }}><Icon size={17} color={color} /></span><span style={{ fontSize: 26, fontWeight: 800, color: score === null ? T.inkFaint : color, fontFamily: T.fontDisplay }}>{score === null ? "—" : score}</span></span><span style={{ fontSize: 14, fontWeight: 800, color: T.ink }}>{cat.label}</span><span style={{ height: 6, borderRadius: 999, background: T.surfaceAlt, overflow: "hidden" }}><span style={{ display: "block", height: "100%", width: `${score || 0}%`, borderRadius: 999, background: color }} /></span><span style={{ fontSize: 11, fontWeight: 600, color: T.inkFaint }}>{fresh} of {cat.items.length}{cat.monthly ? " \xB7 monthly" : ""}</span></button>;
+      aria-label={`${cat.label}, ${settled ? `${score} out of 100` : "getting to know you"}, ${known.length} of ${cat.items.length} topics`}
+      style={{ border: "none", textAlign: "left", borderRadius: 20, background: T.surface, boxShadow: T.shadowCard, padding: "14px 16px", display: "flex", flexDirection: "column", gap: 10, cursor: "pointer", fontFamily: "inherit" }}
+    ><span style={{ display: "flex", alignItems: "center", gap: 12 }}><span style={{ width: 40, height: 40, flexShrink: 0, borderRadius: 13, background: hexToRgba(color, 0.14), display: "flex", alignItems: "center", justifyContent: "center" }}><Icon size={19} color={color} /></span><span style={{ flex: 1, minWidth: 0 }}><span style={{ display: "block", fontSize: 15.5, fontWeight: 800, color: T.ink }}>{cat.label}</span><span style={{ display: "block", fontSize: 11.5, fontWeight: 600, color: T.inkFaint, marginTop: 2 }}>{known.length ? known.map((it) => it.label).join(" \xB7 ") : cat.monthly ? "Asked once a month" : "Not asked yet"}</span></span>{settled
+      ? <span data-testid={`hooman-part-score-${cat.key}`} style={{ fontSize: 28, fontWeight: 800, color, fontFamily: T.fontDisplay, lineHeight: 1 }}>{score}</span>
+      : <span data-testid={`hooman-part-score-${cat.key}`} style={{ fontSize: 11.5, fontWeight: 800, color: T.inkSoft, textAlign: "right", lineHeight: 1.25, maxWidth: 86 }}>Getting to know you</span>}</span><span style={{ display: "flex", alignItems: "center", gap: 6 }}><span aria-hidden="true" style={{ display: "flex", gap: 5 }}>{cat.items.map((it) => <span key={it.key} title={it.label} style={{ width: 9, height: 9, borderRadius: "50%", background: answers[`${cat.key}.${it.key}`] ? color : T.surfaceAlt, boxShadow: answers[`${cat.key}.${it.key}`] ? "none" : `inset 0 0 0 1.5px ${T.line}` }} />)}</span><span style={{ fontSize: 11, fontWeight: 700, color: T.inkFaint }}>{known.length} of {cat.items.length} topics</span>{settled ? <span style={{ flex: 1, height: 6, marginLeft: 6, borderRadius: 999, background: T.surfaceAlt, overflow: "hidden" }}><span style={{ display: "block", height: "100%", width: `${score}%`, borderRadius: 999, background: color }} /></span> : null}</span></button>;
   })}</div><div data-testid="hooman-saving" style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 6, padding: "2px 4px", textAlign: "center" }}>{signedIn && <span style={{ fontSize: 11.5, fontWeight: 700, color: T.inkFaint }}>{consented ? "Saved to your account \xB7 only you can see it" : "Answers stay on this phone for now"}</span>}{signedIn && (consented ? <button
     onClick={onAskDelete}
     className="v2-tap"

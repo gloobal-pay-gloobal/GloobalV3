@@ -99,7 +99,8 @@ async function pay(page, receiverGets = 500) {
   await page.getByTestId("receipt-counterparty").waitFor({ timeout: 45000 });
 }
 
-const firstOption = (page) => page.getByTestId("unlock-question").locator("button[aria-pressed]").first();
+// One of the five faces (24 Dec 2026: the question is always a Hooman one).
+const firstOption = (page) => page.getByTestId("unlock-face-4");
 
 // Count every oscillator the page builds from here on. Installed AFTER the
 // app has loaded and BEFORE the reveal, which is safe because the audio
@@ -185,12 +186,13 @@ describe("the reveal itself", () => {
       assert.equal(await page.getByTestId("reward-rain").count(), 0,
         "the rain is falling over the question, before there is anything to celebrate");
 
+      // A face tapped: still the question (asking to save), still no rain.
       await firstOption(page).click();
-      await page.getByTestId("unlock-face-coupon").waitFor({ timeout: 15000 });
+      await page.getByTestId("unlock-ask-save").waitFor({ timeout: 15000 });
       assert.equal(await page.getByTestId("reward-rain").count(), 0,
-        "the rain is falling over the coupon being scratched");
+        "the rain is falling over the question once it is answered");
 
-      await tap(page.getByTestId("unlock-reveal"));
+      await tap(page.getByTestId("unlock-save-no"));
       await page.getByTestId("unlock-earned").waitFor({ timeout: 15000 });
       await page.getByTestId("reward-rain").waitFor({ timeout: 10000 });
 
@@ -228,8 +230,7 @@ describe("the reveal itself", () => {
     await tap(page.getByTestId("receipt-reveal-share"));
     await page.getByTestId("unlock-face-question").waitFor({ timeout: 15000 });
     await firstOption(page).click();
-    await page.getByTestId("unlock-face-coupon").waitFor({ timeout: 15000 });
-    await tap(page.getByTestId("unlock-reveal"));
+    await tap(page.getByTestId("unlock-save-no"));
     await page.getByTestId("unlock-earned").waitFor({ timeout: 15000 });
     // The shower is scattered over about two seconds; every oscillator in it
     // is built up front, but the wait keeps this honest if that ever changes.

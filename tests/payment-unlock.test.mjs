@@ -1,25 +1,23 @@
 // tests/payment-unlock.test.mjs
 //
-// Reveal my share: the receipt, then one question, then the coupon.
+// Reveal my share: the receipt, then the one Hooman question, then the share.
 //
-// The order is the thing this file exists to hold. The question used to open
-// OVER the receipt, before anyone had seen what they had paid — a game as the
-// toll gate on a document somebody had just paid for. The receipt lands first
-// now and is complete on its own; the coupon is offered under it.
+// Since 24 Dec 2026 (founder): the Hooman Score screen asks nothing, so this
+// question is how the score is built. It is always a Hooman question (five
+// faces), picked by the server (GET /api/hooman/next): it fits what the
+// payment was for, three a day at most, a topic not again within a week,
+// Finance monthly, never "how are you feeling". The scratch coupon is gone:
+// the card turns from the question straight to the share.
 //
 // What this pins:
 //   - the receipt is what a payment opens on, with nothing in front of it;
-//   - Reveal my share is there only when the payee really shares something
-//     back, and while it is unopened the receipt keeps the figure to itself —
-//     no Creator Share tab, no share on the head;
-//   - answering turns the card to the coupon, and so does Skip;
-//   - the revealed figure is the receipt's own, and View Creator Share
-//     receipt lands on that tab;
-//   - closing without scratching gives the tab back and does not ask again;
-//   - with the Hooman Score saved, the answer is stored as a PAYMENT answer
-//     naming that payment; without it, nothing is sent;
-//   - the questions themselves: three-number sums with one right answer among
-//     four, and no finance or "Are you okay?" check-in after a payment.
+//   - Reveal my share is there only when the payee really shares something;
+//   - a face, or Skip, turns the card to the share — the same share either way;
+//   - the revealed figure is the receipt's own;
+//   - with the Hooman Score saved, the face is stored as a PAYMENT answer
+//     naming that payment, in the part the server picked; without it, the
+//     card asks once and nothing is sent unless the person says Save;
+//   - the question fits the My Choices label; after three today, none.
 
 import { test, describe, before, after } from "node:test";
 import assert from "node:assert/strict";
@@ -72,30 +70,19 @@ async function pay(page, receiverGets = 500, { beforeSend } = {}) {
 }
 
 // Open the coupon flow from the receipt and answer the question.
-async function revealAndAnswer(page) {
+// Open the card and skip the question: the share face.
+async function revealAndSkip(page) {
   await tap(page.getByTestId("receipt-reveal-share"));
-  await page.getByTestId("unlock-face-question").waitFor({ timeout: 15000 });
-  await firstOption(page).click();
-  await page.getByTestId("unlock-face-coupon").waitFor({ timeout: 15000 });
+  await page.getByTestId("unlock-skip").waitFor({ timeout: 15000 });
+  await tap(page.getByTestId("unlock-skip"));
+  await page.getByTestId("unlock-earned").waitFor({ timeout: 15000 });
 }
 
-const firstOption = (page) => page.getByTestId("unlock-question").locator("button[aria-pressed]").first();
+const firstOption = (page) => page.getByTestId("unlock-face-4");
 // Paying needs location (the cross-border fraud check); Mumbai, as the
 // other payment suites use.
 const open = (extra = {}) => openPage({ account: SENDER, permissions: ["geolocation"], geolocation: { latitude: 19.076, longitude: 72.8777 }, ...extra });
 const hooman = (api) => api.calls.filter((c) => c.method === "POST" && c.path === "/api/hooman/answers");
-
-// Scratch the coupon with a finger until it opens itself.
-async function scratch(page) {
-  const box = await page.getByTestId("unlock-scratch").boundingBox();
-  await page.mouse.move(box.x + 5, box.y + 10);
-  await page.mouse.down();
-  for (let row = 10; row < box.height; row += 26) {
-    await page.mouse.move(box.x + box.width - 5, box.y + row, { steps: 8 });
-    await page.mouse.move(box.x + 5, box.y + row + 13, { steps: 8 });
-  }
-  await page.mouse.up();
-}
 
 before(async () => {
   await buildOnce();
@@ -121,9 +108,15 @@ describe("after a payment", () => {
         0,
         "the Creator Share tab is offered while the coupon is unopened"
       );
-      await revealAndAnswer(page);
-      await scratch(page);
+      await tap(reveal);
+      await page.getByTestId("unlock-question-text").waitFor({ timeout: 15000 });
+      assert.match(await page.getByTestId("unlock-part").innerText(), /^(Self|Community|Environment|Finance) · /, "the question is not a Hooman one");
+      assert.equal(await page.getByTestId("unlock-face-1").count(), 1);
+      assert.equal(await page.getByTestId("unlock-face-5").count(), 1);
+      assert.ok(!(await page.getByText(/\d+ \+ \d+/).count()), "a sum is back");
+      await tap(page.getByTestId("unlock-skip"));
       await page.getByTestId("unlock-earned").waitFor({ timeout: 15000 });
+      assert.equal(await page.getByTestId("unlock-scratch").count(), 0, "the scratch coupon is back");
       const earned = (await page.getByTestId("unlock-earned").innerText()).trim();
       assert.match(earned, /^\+/, "the share is not shown as money in");
       assert.deepEqual(errors, []);
@@ -152,8 +145,7 @@ describe("after a payment", () => {
     try {
       await login(page, SENDER);
       await pay(page);
-      await revealAndAnswer(page);
-      await scratch(page);
+      await revealAndSkip(page);
       const earned = (await page.getByTestId("unlock-earned").innerText()).trim();
       await tap(page.getByTestId("unlock-view-share-receipt"));
       await page.getByTestId("receipt-hero-share").waitFor({ timeout: 15000 });
@@ -166,7 +158,7 @@ describe("after a payment", () => {
     }
   });
 
-  test("Skip reaches the same coupon and saves nothing", async () => {
+  test("Skip reaches the same share and saves nothing", async () => {
     const { page, context, api } = await open({ hooman: { [SENDER.symbolId]: { consented: true, answers: [] } } });
     try {
       await login(page, SENDER);
@@ -174,7 +166,7 @@ describe("after a payment", () => {
       await tap(page.getByTestId("receipt-reveal-share"));
       await page.getByTestId("unlock-face-question").waitFor({ timeout: 15000 });
       await page.getByRole("button", { name: "Skip", exact: true }).click();
-      await page.getByTestId("unlock-face-coupon").waitFor({ timeout: 15000 });
+      await page.getByTestId("unlock-earned").waitFor({ timeout: 15000 });
       await page.waitForTimeout(400);
       assert.equal(hooman(api).length, 0, "skipping saved an answer");
     } finally {
@@ -207,8 +199,12 @@ describe("after a payment", () => {
     try {
       await login(page, SENDER);
       await pay(page);
-      await revealAndAnswer(page);
-      await page.waitForTimeout(500);
+      await tap(page.getByTestId("receipt-reveal-share"));
+      await page.getByTestId("unlock-question-text").waitFor({ timeout: 15000 });
+      const part = (await page.getByTestId("unlock-part").innerText()).trim();
+      await firstOption(page).click();
+      await page.getByTestId("unlock-point").waitFor({ timeout: 15000 });
+      await page.getByTestId("unlock-earned").waitFor({ timeout: 15000 });
       const sent = hooman(api);
       assert.equal(sent.length, 1, "expected exactly one saved answer");
       assert.equal(sent[0].body.source, "payment");
@@ -218,7 +214,11 @@ describe("after a payment", () => {
       const stored = api.state.hooman[SENDER.symbolId].answers;
       assert.equal(stored.length, 1);
       assert.equal(stored[0].source, "payment");
-      assert.ok(!["finance"].includes(stored[0].pillar) && stored[0].item !== "mental");
+      assert.equal(stored[0].kind, "scale");
+      assert.equal(stored[0].value, "4");
+      assert.notEqual(stored[0].item, "mental");
+      assert.ok(part.toLowerCase().startsWith(stored[0].pillar), `the card said ${part} but saved ${stored[0].pillar}`);
+      assert.match(await page.getByTestId("unlock-point").innerText(), /Counted in your Hooman Score/);
     } finally {
       await context.close();
     }
@@ -232,13 +232,30 @@ describe("after a payment", () => {
       await tap(page.getByTestId("receipt-reveal-share"));
       await page.getByTestId("unlock-face-question").waitFor({ timeout: 15000 });
       await firstOption(page).click();
-      await page.waitForTimeout(300);
-      assert.equal(hooman(api).length, 0);
-      await page.getByRole("button", { name: "Add this to my Hooman Score", exact: true }).click();
-      await page.getByText("Saved to your Hooman Score").waitFor({ timeout: 10000 });
+      await page.getByTestId("unlock-ask-save").waitFor({ timeout: 10000 });
+      assert.equal(hooman(api).length, 0, "an answer was sent before the person agreed");
+      await tap(page.getByTestId("unlock-save-yes"));
+      await page.getByTestId("unlock-point").waitFor({ timeout: 10000 });
       assert.equal(api.calls.filter((c) => c.path === "/api/hooman/consent").length, 1);
       assert.equal(hooman(api).length, 1);
       assert.equal(api.state.hooman[SENDER.symbolId].answers.length, 1);
+    } finally {
+      await context.close();
+    }
+  });
+
+  test("after three answers today, Reveal my share opens straight on the share", async () => {
+    const d = new Date();
+    const day = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    const three = [["self", "health"], ["community", "trust"], ["environment", "water"]].map(([pillar, item], i) => ({ pillar, item, kind: "scale", value: "4", points: 21, day, source: "payment", transactionId: `earlier-${i}`, createdAt: new Date().toISOString() }));
+    const { page, context, api } = await open({ hooman: { [SENDER.symbolId]: { consented: true, answers: three } } });
+    try {
+      await login(page, SENDER);
+      await pay(page);
+      await tap(page.getByTestId("receipt-reveal-share"));
+      await page.getByTestId("unlock-earned").waitFor({ timeout: 15000 });
+      assert.equal(await page.getByTestId("unlock-question-text").count(), 0, "a fourth question today");
+      assert.equal(hooman(api).length, 0);
     } finally {
       await context.close();
     }
@@ -259,8 +276,7 @@ describe("after a payment", () => {
       });
       assert.equal(dot.shares, "yes");
       assert.doesNotMatch(dot.label, /\d/, "the dot's label gives the rate away");
-      await revealAndAnswer(page);
-      await scratch(page);
+      await revealAndSkip(page);
       await page.getByTestId("unlock-rate").waitFor({ timeout: 15000 });
       assert.match(await page.getByTestId("unlock-rate").innerText(), /^\d+\.\d{2}% of what you paid$/);
     } finally {
@@ -271,47 +287,18 @@ describe("after a payment", () => {
 
 describe("the questions", () => {
   const SRC = readSource("frontend/components/dialogs/PaymentUnlock.jsx");
-  const grab = (name) => {
-    const at = SRC.indexOf(`function ${name}(`);
-    assert.ok(at >= 0, `${name} is gone`);
-    let depth = 0;
-    for (let i = SRC.indexOf("{", at); i < SRC.length; i += 1) {
-      if (SRC[i] === "{") depth += 1;
-      if (SRC[i] === "}" && --depth === 0) return SRC.slice(at, i + 1);
-    }
-    throw new Error(name);
-  };
-  const lib = new Function(
-    "GH_CATEGORIES",
-    `var PAYMENT_UNLOCK_SKIP_ITEMS = ["self.mental", "self.education"];
-     ${grab("paymentUnlockCheckins")}
-     ${grab("paymentUnlockSum")}
-     return { paymentUnlockCheckins, paymentUnlockSum };`
-  );
-  // Since 0180 every check-in is answered with faces on the score screen;
-  // after a payment it is asked with its one-tap yes/no wording
-  // (`questions`). Finance is monthly and stays on the score screen.
-  const cats = [
-    { key: "self", items: [{ key: "health", type: "scale", questions: ["Are you healthy?"] }, { key: "education", type: "scale", questions: ["Did you learn something new this week?"] }, { key: "mental", type: "scale", questions: ["Are you okay?"] }, { key: "noYesNo", type: "scale" }] },
-    { key: "finance", monthly: true, items: [{ key: "savings", type: "scale", questions: ["Do you save money regularly?"] }] },
-    { key: "environment", items: [{ key: "water", type: "scale", questions: ["Do you try to conserve water?"] }] }
-  ];
-  const { paymentUnlockCheckins, paymentUnlockSum } = lib(cats);
 
-  test("a sum has one right answer among four different ones", () => {
-    for (let i = 0; i < 500; i++) {
-      const q = paymentUnlockSum();
-      assert.equal(q.sum, q.a + q.b + q.c);
-      assert.equal(q.options.length, 4);
-      assert.equal(new Set(q.options).size, 4);
-      assert.equal(q.options.filter((n) => n === q.sum).length, 1);
-      assert.ok(q.options.every((n) => n > 0));
-    }
+  test("the server picks the question, from the payment's My Choices label", () => {
+    assert.match(SRC, /GloobalApi\.getHoomanNext\(\(receipt && receipt\.hoomanHint\) \|\| "", today\)/);
+    const send = readSource("frontend/screens/SendMoney/SendMoney.jsx");
+    assert.match(send, /hoomanHint \? \{ hoomanHint \} : null/);
+    const server = readSource("server/server.js");
+    assert.match(server, /app\.get\('\/api\/hooman\/next', lookupLimit, requireAuth,/);
   });
 
-  test("no finance check-in and no 'Are you okay?' after a payment", () => {
-    const keys = paymentUnlockCheckins().map(({ cat, item }) => `${cat.key}.${item.key}`);
-    assert.deepEqual(keys, ["self.health", "environment.water"]);
+  test("no sums and no quiz behind the receipt any more", () => {
+    assert.ok(!/paymentUnlockSum|getHoomanQuestion|kind: "math"|kind: "knowledge"/.test(SRC));
+    assert.match(SRC, /kind: "scale", value/);
   });
 
   test("a receiver who shares nothing gets a red dot, one who shares gets a green one", () => {
@@ -321,31 +308,14 @@ describe("the questions", () => {
   });
 
   test("the answer never changes the share, and the card says so", () => {
-    assert.match(SRC, /It's yours whatever you do/);
-    // Skip turns the card the same way an answer does — see the button.
-    // Since 0189 it goes through toCoupon, which skips the scratch card for
-    // somebody who ticked "Always skip" and is otherwise the coupon.
-    assert.match(SRC, /picked === null && toCoupon\(\)/);
-    assert.match(SRC, /const toCoupon = \(\) => turnTo\(skipScratch \? "share" : "coupon"\);/);
+    assert.match(SRC, /Your share is the same, whatever you answer/);
+    assert.ok(!/shareAmount[^;]*picked|picked[^;]*shareAmount/.test(SRC), "the share is read from the answer");
   });
 
-  test("the coupon is offered by the screen that paid, never by History", () => {
-    // "It reveals itself quietly": walk away and the share is simply on its
-    // tab next time. That is not a stored flag — it is that only Send Money
-    // passes the offer at all.
+  test("the offer is made by the screen that paid, never by History", () => {
     const send = readSource("frontend/screens/SendMoney/SendMoney.jsx");
     assert.match(send, /onRevealShare=\{unlock \? \(\) => setUnlockOpen\(true\) : void 0\}/);
     const history = readSource("frontend/features/history/TransactionHistoryScreen.jsx");
-    assert.ok(!/onRevealShare/.test(history), "History is offering the coupon");
-  });
-
-  test("nothing on the card advances on a clock except the two turns", () => {
-    // The card turns itself twice — after the verdict has been read, and
-    // after the figure has been seen where it was hidden. Neither invents
-    // anything: both wait on something that has already happened.
-    const timers = SRC.match(/after\(/g) || [];
-    assert.ok(timers.length >= 3, "the turns are gone");
-    assert.match(SRC, /var PAYMENT_UNLOCK_VERDICT_MS = 950;/);
-    assert.match(SRC, /var PAYMENT_UNLOCK_REVEAL_MS = 900;/);
+    assert.ok(!/onRevealShare/.test(history), "History is offering the share");
   });
 });

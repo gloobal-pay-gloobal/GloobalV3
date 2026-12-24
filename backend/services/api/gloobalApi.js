@@ -2897,6 +2897,17 @@ var GloobalApi = {
     return (result && result.question) || null;
   },
 
+  // GET /api/hooman/next — the one question behind a receipt's "Reveal my
+  // share" (24 Dec 2026), picked by the server's rules: { pillar, item, why }
+  // or null (three today already, or nothing due: go straight to the share).
+  async getHoomanNext(hint = "", day = "") {
+    const q = new URLSearchParams();
+    if (hint) q.set("hint", String(hint).slice(0, 200));
+    if (day) q.set("day", day);
+    const result = await gloobalApiClient.get(`/api/hooman/next${q.toString() ? `?${q}` : ""}`);
+    return (result && result.question) || null;
+  },
+
   // DELETE /api/hooman — every answer, and the agreement.
   async deleteHoomanData() {
     const result = await gloobalApiClient.delete("/api/hooman");

@@ -41,6 +41,8 @@ const HOOMAN_SCALE_POINTS = [10, 14, 18, 21, 25];
 const HOOMAN_UNSURE_WEIGHT = 0.5;
 // How often the daily check-in carries an attention sum.
 const HOOMAN_ATTENTION_EVERY_DAYS = 7;
+// Topics a part needs answered before it shows a score of its own.
+const HOOMAN_SETTLED_TOPICS = 3;
 
 // Keys and answer kinds only. The wording of each question lives in the app
 // (backend/data/ghScoreCategories.js); tests/hooman-score-catalogue.test.mjs
@@ -300,7 +302,10 @@ function computeHoomanScore(answers, { now = new Date(), today = null } = {}) {
     const score = pillarAnswered
       ? Math.round((pillarPoints / (pillarAnswered * HOOMAN_GOOD_POINTS)) * 100)
       : null;
-    categories[pillar.key] = { score, answered: pillarAnswered, total: pillar.items.length };
+    // A part is only "settled" once three of its five topics have answers:
+    // before that the screen says "Getting to know you" instead of a score,
+    // so one answer can't read as 100 (24 Dec 2026).
+    categories[pillar.key] = { score, answered: pillarAnswered, total: pillar.items.length, settled: pillarAnswered >= HOOMAN_SETTLED_TOPICS };
     answered += pillarAnswered;
     if (score !== null) {
       categoryScores.push(score);
@@ -355,6 +360,107 @@ function computeHoomanScore(answers, { now = new Date(), today = null } = {}) {
   };
 }
 
+// ── THE ONE QUESTION ON A RECEIPT (24 Dec 2026) ─────────────────────────
+//
+// The founder: "no question there at all … when I pay someone … below [the
+// receipt] a button reveals my share, that asks a question. Connect that
+// question with the Hooman Score directly, with rules, because no one is
+// going to answer separately." So the score screen asks nothing; every
+// answer comes from the one question behind "Reveal my share", and these
+// are its rules. They live here, on the server, so every phone asks the
+// same way and nobody can ask themselves more often by switching phones.
+//
+//   1. At most HOOMAN_RECEIPT_PER_DAY questions a day. After that, "Reveal
+//      my share" goes straight to the share.
+//   2. The question fits what was paid for, when the payment says: its My
+//      Choices label and its "What's it for?" note are the hint (food →
+//      Self · Food, rent → Finance · Budgeting, electricity → Environment ·
+//      Energy, …). Otherwise: the part asked longest ago, and in it the
+//      topic asked longest ago (never asked first).
+//   3. A topic is not asked again within HOOMAN_RECEIPT_TOPIC_GAP_DAYS days.
+//   4. Finance is asked at most once a month per topic, as before.
+//   5. "How are you feeling" is never asked in the second after a payment.
+//
+// What it never does: change the share. The share was settled with the
+// payment; skipping, or any answer, leaves it exactly as it is.
+const HOOMAN_RECEIPT_PER_DAY = 3;
+const HOOMAN_RECEIPT_TOPIC_GAP_DAYS = 7;
+const HOOMAN_RECEIPT_NEVER = ['self.mental'];
+// Words in the hint → the topics they point at, most specific first. Lower
+// case, matched as whole words or word starts ("groceries" → "grocer").
+const HOOMAN_RECEIPT_HINTS = [
+  [['food', 'grocer', 'restaurant', 'meal', 'lunch', 'dinner', 'breakfast', 'cafe', 'coffee', 'snack', 'swiggy', 'zomato', 'kirana', 'vegetable', 'fruit', 'milk', 'bakery', 'tiffin'], ['self.food']],
+  [['medicine', 'medical', 'pharmacy', 'chemist', 'doctor', 'hospital', 'clinic', 'health', 'gym', 'fitness', 'yoga', 'dental'], ['self.health']],
+  [['book', 'course', 'class', 'tuition', 'school', 'college', 'fees', 'exam', 'learning', 'education', 'coaching'], ['self.education']],
+  [['bed', 'mattress', 'pillow', 'hotel', 'stay'], ['self.sleep']],
+  [['electricity', 'power', 'energy', 'solar', 'fuel', 'petrol', 'diesel', 'gas', 'cng', 'charging'], ['environment.energy']],
+  [['water'], ['environment.water']],
+  [['rent', 'bill', 'bills', 'emi', 'loan', 'credit', 'card', 'repay', 'debt'], ['finance.budgeting', 'finance.debt']],
+  [['saving', 'savings', 'deposit', 'invest', 'sip', 'fd', 'gold'], ['finance.savings']],
+  [['insurance', 'premium', 'policy'], ['finance.insurance']],
+  [['recycle', 'recycling', 'scrap', 'kabadi', 'waste'], ['environment.recycling']],
+  [['plant', 'plants', 'garden', 'nursery', 'park', 'trek', 'trip', 'travel'], ['environment.nature']],
+  [['family', 'mother', 'mom', 'mum', 'father', 'dad', 'papa', 'brother', 'sister', 'wife', 'husband', 'son', 'daughter', 'parents', 'home'], ['community.family']],
+  [['gift', 'donation', 'donate', 'charity', 'help', 'support', 'temple', 'gurudwara', 'mosque', 'church', 'friend', 'party'], ['community.support', 'community.belonging']],
+];
+
+const hoomanHintTopics = (hint) => {
+  const words = String(hint || '').toLowerCase().split(/[^a-z\u0900-\u097f]+/).filter(Boolean);
+  if (!words.length) return [];
+  const out = [];
+  for (const [keys, topics] of HOOMAN_RECEIPT_HINTS) {
+    if (words.some((w) => keys.some((k) => w === k || (k.length >= 4 && w.startsWith(k))))) {
+      for (const t of topics) if (!out.includes(t)) out.push(t);
+    }
+  }
+  return out;
+};
+
+// Which question goes behind this receipt's "Reveal my share", or none.
+// `answers`: the person's saved records (any age; only recent ones matter).
+// `today`: their own date, YYYY-MM-DD. Returns { pillar, item, why } where
+// why is 'fits' (matched the hint) or 'next' (the longest-unasked), or
+// { pillar: null, why: 'enough_today' | 'nothing_due' }.
+function pickReceiptQuestion(answers, { hint = '', today = null, now = new Date() } = {}) {
+  const all = (Array.isArray(answers) ? answers : []).filter((r) => r && r.pillar !== 'attention');
+  const day = typeof today === 'string' && DAY_PATTERN.test(today) ? today : utcDay(now);
+  const fromPayments = all.filter((r) => r.source === 'payment' && r.day === day).length;
+  if (fromPayments >= HOOMAN_RECEIPT_PER_DAY) return { pillar: null, item: null, why: 'enough_today' };
+
+  const gapFrom = shiftDay(day, -(HOOMAN_RECEIPT_TOPIC_GAP_DAYS - 1));
+  const month = day.slice(0, 7);
+  const lastDay = (pillar, item) => all
+    .filter((r) => r.pillar === pillar && (item === undefined || r.item === item))
+    .reduce((latest, r) => (String(r.day || '') > latest ? String(r.day) : latest), '');
+  const open = (pillarKey, itemKey) => {
+    if (HOOMAN_RECEIPT_NEVER.includes(`${pillarKey}.${itemKey}`)) return false;
+    const last = lastDay(pillarKey, itemKey);
+    if (last && last >= gapFrom) return false;
+    if (pillarIsMonthly(pillarKey) && last && last.slice(0, 7) === month) return false;
+    return true;
+  };
+
+  for (const topic of hoomanHintTopics(hint)) {
+    const [pillarKey, itemKey] = topic.split('.');
+    if (findItem(pillarKey, itemKey) && open(pillarKey, itemKey)) return { pillar: pillarKey, item: itemKey, why: 'fits' };
+  }
+
+  // The part asked longest ago (never asked counts as longest), then its
+  // topic asked longest ago. Ties go in catalogue order, so the same history
+  // always gives the same question.
+  const parts = HOOMAN_CATALOGUE
+    .map((pillar, order) => ({ pillar, order, last: lastDay(pillar.key) }))
+    .sort((a, b) => (a.last === b.last ? a.order - b.order : a.last < b.last ? -1 : 1));
+  for (const { pillar } of parts) {
+    const topics = pillar.items
+      .map((item, order) => ({ item, order, last: lastDay(pillar.key, item.key) }))
+      .filter(({ item }) => open(pillar.key, item.key))
+      .sort((a, b) => (a.last === b.last ? a.order - b.order : a.last < b.last ? -1 : 1));
+    if (topics.length) return { pillar: pillar.key, item: topics[0].item.key, why: 'next' };
+  }
+  return { pillar: null, item: null, why: 'nothing_due' };
+}
+
 // The score in words. Never a grade: how things are going, not a verdict.
 function hoomanWords(overall) {
   if (overall === null || overall === undefined) return null;
@@ -365,6 +471,11 @@ function hoomanWords(overall) {
 
 module.exports = {
   HOOMAN_WINDOW_DAYS,
+  HOOMAN_SETTLED_TOPICS,
+  HOOMAN_RECEIPT_PER_DAY,
+  HOOMAN_RECEIPT_TOPIC_GAP_DAYS,
+  hoomanHintTopics,
+  pickReceiptQuestion,
   HOOMAN_FINANCE_DAYS,
   HOOMAN_SCALE_POINTS,
   HOOMAN_UNSURE_WEIGHT,

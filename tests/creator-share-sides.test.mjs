@@ -160,11 +160,9 @@ test("paying: the person's side shares 0%, the shop's side shares 4%", async () 
     const sentShop = api.calls.filter((c) => c.path === "/api/transactions/send").at(-1);
     assert.equal(sentShop.body.toCreator, true);
     await tap(page.getByTestId("receipt-reveal-share"));
-    await page.getByTestId("unlock-question").waitFor({ timeout: 15000 });
-    await page.getByTestId("unlock-question").locator("button[aria-pressed]").first().click();
-    await page.getByTestId("unlock-face-coupon").waitFor({ timeout: 15000 }).catch(() => {});
-    await page.getByTestId("unlock-scratch").waitFor({ timeout: 15000 });
-    await scratch(page);
+    // The one Hooman question, skipped: the share is the same either way.
+    await page.getByTestId("unlock-skip").waitFor({ timeout: 15000 });
+    await tap(page.getByTestId("unlock-skip"));
     await page.getByTestId("unlock-rate").waitFor({ timeout: 15000 });
     assert.equal(await page.getByTestId("unlock-rate").innerText(), "4.00% of what you paid");
     if (SHOT) await page.screenshot({ path: join(SHOT, "creator-share-sides-revealed.png") });

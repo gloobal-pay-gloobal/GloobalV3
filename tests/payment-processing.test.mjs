@@ -307,7 +307,7 @@ describe("the Creator Share figures keep their order", () => {
 
   test("both faces read their size from the constants, not from a literal", () => {
     const s = code(UNLOCK);
-    assert.match(s, /shareFigure\(PAYMENT_UNLOCK_FIGURE_COUPON\)/);
+    // (24 Dec 2026: the coupon face is gone; the share face is the one left.)
     assert.match(s, /shareFigure\(PAYMENT_UNLOCK_FIGURE_HEAD\)/);
     assert.doesNotMatch(s, /shareFigure\(\d/, "a face is sized with a loose number again");
   });

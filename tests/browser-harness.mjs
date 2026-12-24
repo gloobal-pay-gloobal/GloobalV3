@@ -778,6 +778,10 @@ export async function installApi(context, options = {}) {
         mine.consented = true;
         return json(200, { success: true, consented: true });
       }
+      if (pathname === "/api/hooman/next" && method === "GET") {
+        const picked = HOOMAN.pickReceiptQuestion(mine.answers, { hint: url.searchParams.get("hint") || "", today: url.searchParams.get("day") || null });
+        return json(200, { success: true, question: picked.pillar ? { pillar: picked.pillar, item: picked.item, why: picked.why } : null, why: picked.why });
+      }
       if (pathname === "/api/hooman/question" && method === "GET") {
         const recent = new Set(String(url.searchParams.get("exclude") || "").split(",").filter(Boolean));
         const pool = HOOMAN_BANK.questions.filter((q) => !recent.has(q.id));
@@ -792,6 +796,11 @@ export async function installApi(context, options = {}) {
         // Transaction.referenceId + fromUserId; this fake checks its ledger).
         if (record.source === "payment" && !state.ledger.some((row) => row.referenceId === record.transactionId && row.sender && row.sender.symbolId === caller.symbolId)) {
           return json(400, { success: false, code: "hooman_bad_transaction", message: "That payment was not found on your account." });
+        }
+        // Three from receipts a day (server.js: hooman_enough_today).
+        if (record.source === "payment" && mine.answers.filter((a) => a.source === "payment" && a.day === record.day).length >= HOOMAN.HOOMAN_RECEIPT_PER_DAY
+          && !mine.answers.some((a) => a.source === "payment" && a.transactionId === record.transactionId)) {
+          return json(409, { success: false, code: "hooman_enough_today", message: "That is three for today." });
         }
         // Finance is asked once a month (server.js: hooman_answered_this_month).
         if (HOOMAN.pillarIsMonthly(record.pillar) && mine.answers.some((a) => a.pillar === record.pillar && a.item === record.item && String(a.day).slice(0, 7) === String(record.day).slice(0, 7))) {

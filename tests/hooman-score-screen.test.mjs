@@ -47,13 +47,6 @@ async function openScore(options = {}) {
   return opened;
 }
 
-// Start today's check-in and answer the first card with "Mostly" (face 4).
-const answerFirstCard = async (page) => {
-  await page.getByRole("button", { name: "Start", exact: true }).click();
-  await page.getByText("Today's check-in", { exact: true }).waitFor();
-  await page.getByRole("button", { name: "Mostly", exact: true }).click();
-};
-
 // The harness serves a static build without one start-up asset (a 404 the
 // audit traced to the harness, not the app); everything else must be clean.
 const pageErrors = (errors) => errors.filter((e) => !/Failed to load resource: .*404/.test(e));
@@ -77,15 +70,27 @@ describe("the name", () => {
   });
 });
 
+// 24 Dec 2026 (founder): "no question there at all" — the score screen asks
+// nothing; every answer comes from the one question behind "Reveal my share"
+// (tests/payment-unlock.test.mjs). Four parts, each counted on its own, with
+// no combined number; a part says "Getting to know you" until 3 of its 5
+// topics are answered.
+const ans = (pillar, item, value) => ({ pillar, item, kind: "scale", value, points: [10, 14, 18, 21, 25][Number(value) - 1], day: todayKey(), source: "payment", transactionId: `t-${pillar}-${item}` });
+
 describe("the overview", () => {
-  test("first visit: no score yet, one button, never 0 out of 400", async () => {
+  test("first visit: four parts getting to know you, nothing to answer here, never one total", async () => {
     const { page, context, errors } = await openScore();
     try {
-      await page.getByText("No score yet").waitFor({ timeout: 10000 });
+      await page.getByTestId("hooman-parts").waitFor({ timeout: 10000 });
       const shown = await text(page);
-      assert.doesNotMatch(shown, /out of 400/);
-      assert.match(shown, /Today's check-in/);
-      assert.match(shown, /4 questions/);
+      assert.match(shown, /Four parts, each counted on its own/);
+      assert.match(shown, /Reveal my share/);
+      for (const key of ["self", "community", "environment", "finance"]) {
+        assert.match(await page.getByTestId(`hooman-part-score-${key}`).innerText(), /Getting to know you/);
+      }
+      assert.doesNotMatch(shown, /out of 400|Today's check-in/);
+      assert.equal(await page.getByRole("button", { name: "Start", exact: true }).count(), 0, "the screen still offers a check-in");
+      assert.equal(await page.getByTestId("hooman-overall").count(), 0, "a combined score is back");
       assert.match(shown, /never changes your money or your Creator Share/);
       assert.deepEqual(pageErrors(errors), []);
     } finally {
@@ -93,17 +98,18 @@ describe("the overview", () => {
     }
   });
 
-  test("a saved score shows from its first answer, out of 100, in words", async () => {
+  test("each part counts on its own: Self settled at three topics, Community still getting to know you", async () => {
     const { page, context, errors } = await openScore({
-      hooman: { [ME.symbolId]: { consented: true, answers: [{ pillar: "self", item: "health", kind: "scale", value: "4", points: 21, day: todayKey() }] } }
+      hooman: { [ME.symbolId]: { consented: true, answers: [ans("self", "health", "4"), ans("self", "food", "5"), ans("self", "sleep", "3"), ans("community", "family", "5")] } }
     });
     try {
-      await page.getByTestId("hooman-overall").waitFor({ timeout: 10000 });
-      assert.equal(await page.getByTestId("hooman-overall").innerText(), "84");
-      const shown = await text(page);
-      assert.match(shown, /out of 100 · Doing well/);
-      assert.match(shown, /From 1 of 20 check-ins/);
-      assert.doesNotMatch(shown, /Needs Work/);
+      await page.getByTestId("hooman-part-score-self").waitFor({ timeout: 10000 });
+      await page.waitForFunction(() => /^\d+$/.test((document.querySelector('[data-testid="hooman-part-score-self"]') || {}).innerText || ""), null, { timeout: 10000 });
+      assert.equal(await page.getByTestId("hooman-part-score-self").innerText(), "85");
+      assert.match(await page.getByTestId("hooman-part-score-community").innerText(), /Getting to know you/, "one topic read as a score");
+      const self = await page.getByTestId("hooman-part-self").innerText();
+      assert.match(self, /Health · Food · Sleep/);
+      assert.match(self, /3 of 5 topics/);
       await page.getByTestId("hooman-saving").getByText("Saved to your account", { exact: false }).waitFor();
       assert.deepEqual(pageErrors(errors), []);
     } finally {
@@ -111,86 +117,20 @@ describe("the overview", () => {
     }
   });
 
-  test("a pillar opens to its check-ins, each with its last answer and age", async () => {
+  test("a part opens to its topics, each with its last answer; none of them asks anything", async () => {
     const { page, context } = await openScore({
-      hooman: { [ME.symbolId]: { consented: true, answers: [{ pillar: "self", item: "sleep", kind: "scale", value: "2", points: 14, day: todayKey() }] } }
+      hooman: { [ME.symbolId]: { consented: true, answers: [ans("self", "sleep", "2")] } }
     });
     try {
-      await page.getByRole("button", { name: /^Self, / }).click();
+      await page.getByTestId("hooman-part-self").click();
       await page.getByText("Each answer counts for 30 days", { exact: false }).waitFor();
       const shown = await text(page);
       assert.match(shown, /Sleep[\s\S]*today/);
-      assert.match(shown, /Not answered yet/);
-    } finally {
-      await context.close();
-    }
-  });
-});
-
-describe("the daily check-in", () => {
-  test("the first answer asks first; agreeing saves the face, not its points", async () => {
-    const { page, context, api, errors } = await openScore();
-    try {
-      await answerFirstCard(page);
-      const sheet = page.getByTestId("hooman-consent");
-      await sheet.waitFor({ timeout: 10000 });
-      assert.match(await sheet.innerText(), /never changes how much you're paid/);
-      assert.equal(hoomanCalls(api, "POST", "/api/hooman/answers").length, 0, "an answer was sent before agreeing");
-      await sheet.getByRole("button", { name: "Save my answers" }).click();
-      // Drawn twice on purpose: the open sheet echoes the dashboard's toast
-      // above itself (Dashboard.jsx), so the top copy is the one seen.
-      await page.getByText("Your Hooman Score is saved to your account").last().waitFor({ timeout: 10000 });
-      const sent = hoomanCalls(api, "POST", "/api/hooman/answers");
-      assert.equal(sent.length, 1);
-      assert.equal(sent[0].body.pillar, "self", "the first card is not the Self pillar");
-      assert.equal(sent[0].body.kind, "scale");
-      assert.equal(sent[0].body.value, "4");
-      assert.equal(sent[0].body.day, todayKey());
-      assert.equal(sent[0].body.points, undefined, "the app sent its own points");
-      assert.equal(api.state.hooman[ME.symbolId].answers[0].points, 21);
-      assert.deepEqual(pageErrors(errors), []);
-    } finally {
-      await context.close();
-    }
-  });
-
-  test("four cards, one per pillar, then the weekly sum, then the score and what changed", async () => {
-    const { page, context, api, errors } = await openScore({ hooman: { [ME.symbolId]: { consented: true, answers: [] } } });
-    try {
-      await page.getByRole("button", { name: "Start", exact: true }).click();
-      for (let i = 0; i < 4; i += 1) {
-        await page.getByText(`${i + 1} of 5`, { exact: true }).waitFor();
-        await page.getByRole("button", { name: "Mostly", exact: true }).click();
-      }
-      // The attention sum: tap the right answer.
-      await page.getByText("5 of 5", { exact: true }).waitFor();
-      const sum = await page.getByText(/^\d+ \+ \d+ = \?$/).innerText();
-      const [a, b] = sum.match(/\d+/g).map(Number);
-      await page.getByRole("button", { name: String(a + b), exact: true }).click();
-      await page.getByText("Today's check-in done").waitFor({ timeout: 10000 });
-      await page.waitForTimeout(400);
-      const sent = hoomanCalls(api, "POST", "/api/hooman/answers").map((c) => c.body);
-      assert.deepEqual(sent.slice(0, 4).map((b2) => b2.pillar), ["self", "community", "environment", "finance"]);
-      assert.equal(sent[4].kind, "math");
-      const stored = api.state.hooman[ME.symbolId].answers.find((r) => r.kind === "math");
-      assert.deepEqual([stored.pillar, stored.points, stored.correct], ["attention", 0, true], "the sum counted toward a pillar");
-      const shown = await text(page);
-      assert.match(shown, /84/);
-      assert.match(shown, /1 day in a row/);
-      await page.getByRole("button", { name: "Done", exact: true }).click();
-      await page.getByText("Done for today").waitFor();
-      assert.deepEqual(pageErrors(errors), []);
-    } finally {
-      await context.close();
-    }
-  });
-
-  test("Finance answered this month is not asked again this month", async () => {
-    const month = todayKey();
-    const finance = ["savings", "budgeting", "debt", "security", "insurance"].map((item) => ({ pillar: "finance", item, kind: "scale", value: "3", points: 18, day: month }));
-    const { page, context } = await openScore({ hooman: { [ME.symbolId]: { consented: true, answers: finance } } });
-    try {
-      await page.getByText("3 questions", { exact: false }).waitFor({ timeout: 10000 });
+      assert.match(shown, /Not asked yet/);
+      assert.match(shown, /After a payment/);
+      assert.match(shown, /Feeling[\s\S]*Not asked after paying/, "Feeling is never asked after a payment, and must not say it is");
+      assert.equal(await page.getByRole("button", { name: "Answer", exact: true }).count(), 0);
+      assert.match(shown, /Getting to know you/, "the part's header shows a score from one topic");
     } finally {
       await context.close();
     }
@@ -219,26 +159,15 @@ describe("support", () => {
 });
 
 describe("saying no, and deleting", () => {
-  test("Not now keeps answers on this phone; saving can be turned on later", async () => {
+  test("before agreeing, nothing is saved; saving can be turned on from the screen", async () => {
     const { page, context, api } = await openScore();
     try {
-      await answerFirstCard(page);
-      await page.getByTestId("hooman-consent").getByRole("button", { name: "Not now" }).click();
-      await page.getByText("2 of 4", { exact: true }).waitFor();
-      await page.getByRole("button", { name: "Mostly", exact: true }).click();
-      assert.equal(await page.getByTestId("hooman-consent").count(), 0, "asked again after Not now");
+      await page.getByTestId("hooman-saving").getByText("Answers stay on this phone", { exact: false }).waitFor({ timeout: 10000 });
       assert.equal(hoomanCalls(api, "POST", "/api/hooman/answers").length, 0);
-      await page.getByLabel("Close the check-in").click();
-      await page.getByRole("button", { name: "Done", exact: true }).click();
-      await page.getByTestId("hooman-saving").getByText("Answers stay on this phone", { exact: false }).waitFor();
       await page.getByRole("button", { name: "Save to my account" }).click();
       await page.getByTestId("hooman-consent").getByRole("button", { name: "Save my answers" }).click();
       await page.getByTestId("hooman-saving").getByText("Saved to your account", { exact: false }).waitFor({ timeout: 10000 });
-      // Drawn twice on purpose: the open sheet echoes the dashboard's toast
-      // above itself (Dashboard.jsx), so the top copy is the one seen.
-      await page.getByText("Your Hooman Score is saved to your account").last().waitFor({ timeout: 10000 });
-      const pillars = api.state.hooman[ME.symbolId].answers.map((a) => a.pillar).sort();
-      assert.deepEqual(pillars, ["community", "self"], "the answers from before agreeing were not saved");
+      assert.equal(api.state.hooman[ME.symbolId].consented, true);
     } finally {
       await context.close();
     }
@@ -264,7 +193,7 @@ describe("saying no, and deleting", () => {
       await page.getByTestId("hooman-saving").getByText("Answers stay on this phone", { exact: false }).waitFor({ timeout: 10000 });
       assert.equal(hoomanCalls(api, "DELETE", "/api/hooman").length, 1);
       assert.deepEqual(api.state.hooman[ME.symbolId], { consented: false, answers: [] });
-      await page.getByText("No score yet").waitFor();
+      await page.getByTestId("hooman-part-score-self").getByText("Getting to know you").waitFor();
     } finally {
       await context.close();
     }

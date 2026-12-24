@@ -67,19 +67,14 @@ describe("location is settled before Pay is pressed", () => {
 });
 
 describe("after paying", () => {
-  test("Always skip is remembered and goes straight to the share", () => {
+  // 24 Dec 2026: the scratch coupon is gone. The share is settled with the
+  // payment, so scratching for it was a game over money already decided;
+  // the card goes from the one Hooman question straight to the share.
+  test("no scratch coupon: the question turns straight to the share", () => {
     const s = code(UNLOCK);
-    assert.match(s, /var PAYMENT_UNLOCK_SKIP_KEY = "gloobal\.shareReveal\.skipScratch\.v1";/);
-    assert.match(s, /const toCoupon = \(\) => turnTo\(skipScratch \? "share" : "coupon"\);/);
-    assert.match(s, /data-testid="unlock-always-skip"/);
-  });
-
-  test("the foil is silver, with the GLOOBAL symbols pressed in", () => {
-    const s = code(UNLOCK);
-    const paint = s.slice(s.indexOf("function paymentUnlockPaintFoil"), s.indexOf("var PAYMENT_UNLOCK_SKIP_KEY"));
-    assert.match(paint, /#EEF2F3/);
-    assert.match(paint, /PAYMENT_UNLOCK_FOIL_SYMBOLS/);
-    assert.ok(!/LOGO_FLIP_COLORS|#4F46E5/.test(paint), "the indigo confetti foil is back");
+    assert.ok(!/unlock-scratch|paymentUnlockPaintFoil|skipScratch|unlock-always-skip/.test(s), "the scratch coupon is back");
+    assert.match(s, /const \[face, setFace\] = useState39\("question"\);/);
+    assert.match(s, /turnTo\("share"\)/);
   });
 
   test("what it does if left: it grows with PayLater use, and no figure is promised", () => {

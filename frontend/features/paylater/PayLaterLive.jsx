@@ -164,7 +164,7 @@ function PayLaterLiveCards({ live, ccyCode }) {
         const next = ms.next;
         const base = Number(me.factor) > 1 ? `Your limit is ${Math.round(Number(me.factor) * 100)}% of your seeds.` : "Your limit is your own seeds.";
         if (!next) return `${base} This is the top step for now. A late repayment brings it back to 100%.`;
-        if (ms.needsHooman) return `${base} Keep your Hooman Score check-ins going to start stepping up to ${Math.round(next.factor * 100)}% — only that you answer counts, never what you answer.`;
+        if (ms.needsHooman) return `${base} Keep answering the one question after your payments to start stepping up to ${Math.round(next.factor * 100)}% — only that you answer counts, never what you answer.`;
         return `${base} ${Math.round(next.factor * 100)}% after ${next.repaid} repayments${next.early ? `, ${next.early} of them early` : ""}, none late in your last ${next.window}.`;
       })()}</div>
     </div>

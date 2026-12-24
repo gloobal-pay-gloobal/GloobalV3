@@ -134,6 +134,18 @@ describe("Send uses the full-screen country list", () => {
     assert.match(picker, /GloobalApi\.getPlatformCountryCounts\(\)/);
     assert.match(picker, /Search for any of the other \{others\} countries/);
   });
+  test("the seven are drawn as a flower: number 1 in the middle, 2 to 7 around it", () => {
+    assert.match(picker, /<CountryTopFlower top=\{top\}/);
+    const all = code("frontend/components/dialogs/registerLogin.jsx");
+    assert.match(all, /if \(i === 0\) return \{ x: cx, y: cy, d: big \};/);
+    assert.match(all, /const a = \(-90 \+ \(i - 1\) \* 60\) \* Math\.PI \/ 180;/);
+  });
+  test("the numbers are in one card: the seven as bars, next in line, your country", () => {
+    assert.match(picker, /\{ranked \? <CountryRaceCard ranked=\{ranked\}/);
+    const all = code("frontend/components/dialogs/registerLogin.jsx");
+    assert.match(all, /const need = next \? Math\.max\(1, \(counts\[top\[6\]\.iso\] \|\| 0\) - \(counts\[next\.iso\] \|\| 0\) \+ 1\) : 0;/);
+    assert.match(all, /is next in line: /);
+  });
   test("a row carries a name and a dialling code, not just a flag", () => {
     assert.match(picker, /\{c\.name\}<\/span>/);
     assert.match(picker, /\{c\.dialCode\}<\/span>/);

@@ -440,6 +440,14 @@ function PhoneConnector({ country, phoneNumber, onOpenPicker, onOpenDial, dialOp
 // seven are the first of TOP_COUNTRIES, as before. A country picked that is
 // not in the seven is shown under them, so a choice never disappears.
 // Used everywhere a country is chosen: sign-in, the home search bar, Send.
+function countryPickerRanked(countries, topCountries, counts) {
+  const fallback = new Map((topCountries || []).map((c, i) => [c.iso, i]));
+  return countries.slice().sort((a, b) =>
+    ((counts && counts[b.iso]) || 0) - ((counts && counts[a.iso]) || 0) ||
+    (fallback.has(a.iso) ? fallback.get(a.iso) : 999) - (fallback.has(b.iso) ? fallback.get(b.iso) : 999) ||
+    String(a.name).localeCompare(String(b.name))
+  );
+}
 function countryPickerTopSeven(countries, topCountries, counts) {
   if (!counts) return (topCountries || countries).slice(0, 7);
   const fallback = new Map((topCountries || []).map((c, i) => [c.iso, i]));
@@ -448,6 +456,70 @@ function countryPickerTopSeven(countries, topCountries, counts) {
     (fallback.has(a.iso) ? fallback.get(a.iso) : 999) - (fallback.has(b.iso) ? fallback.get(b.iso) : 999) ||
     String(a.name).localeCompare(String(b.name))
   ).slice(0, 7);
+}
+// The seven as a flower (24 Dec 2026, the founder's sketch): number 1 in the
+// middle, larger, and 2 to 7 in a ring around it, clockwise from the top —
+// the same round shape as the GLOOBAL ID dial. Each flag carries its rank;
+// under it its name and members, or "Be the first".
+function CountryTopFlower({ top, counts, selectedIso, live, onSelect }) {
+  const W = 360, H = 370, cx = W / 2, cy = 176, ring = 138, big = 92, small = 64;
+  const at = (i) => {
+    if (i === 0) return { x: cx, y: cy, d: big };
+    const a = (-90 + (i - 1) * 60) * Math.PI / 180;
+    return { x: cx + ring * Math.cos(a), y: cy + ring * Math.sin(a), d: small };
+  };
+  return <div data-testid="country-top-seven" role="listbox" aria-label="Top 7 countries" style={{ position: "relative", width: W, maxWidth: "100%", height: H, margin: "0 auto" }}>{top.map((c, i) => {
+    const p = at(i);
+    const rank = i + 1;
+    const members = counts ? counts[c.iso] || 0 : null;
+    const chosen = c.iso === selectedIso;
+    return <button
+      key={c.iso}
+      type="button"
+      role="option"
+      aria-selected={chosen}
+      data-testid="country-top-row"
+      onClick={() => onSelect(c)}
+      aria-label={`Number ${rank}, ${c.name}, ${c.dialCode}${members != null ? `, ${members} members` : ""}${live(c) ? "" : ", not live yet"}`}
+      className="v2-tap"
+      style={{
+        position: "absolute", left: `${(p.x / W) * 100}%`, top: p.y - p.d / 2, transform: "translateX(-50%)", width: i === 0 ? 120 : 106,
+        display: "flex", flexDirection: "column", alignItems: "center", gap: 4, border: "none", background: "none", padding: 0, cursor: "pointer", fontFamily: T.fontBody
+      }}
+    ><span style={{ position: "relative", width: p.d, height: p.d, borderRadius: "50%", background: "#fff", padding: 4, boxSizing: "border-box",
+      boxShadow: chosen ? `0 0 0 3px ${T.accent}, 0 6px 18px rgba(${T.accentDeepRgb},0.25)` : "0 4px 14px rgba(20,33,61,0.16)", animation: `quickPayIn 0.25s ease ${i * 0.03}s both` }}><FlagEmoji flag={c.flag} shape="circle" size={p.d - 8} /><span style={{
+      position: "absolute", top: -2, right: -2, minWidth: 22, height: 22, borderRadius: 11, padding: "0 5px", boxSizing: "border-box",
+      display: "inline-flex", alignItems: "center", justifyContent: "center", fontSize: 11.5, fontWeight: 800,
+      color: rank <= 3 ? "#fff" : T.inkSoft, background: rank <= 3 ? T.accent : "#fff", border: rank <= 3 ? "2px solid #fff" : `1px solid ${T.line}`, boxShadow: "0 1px 4px rgba(0,0,0,0.15)"
+    }}>{rank}</span></span><span style={{ maxWidth: "100%", fontSize: i === 0 ? 13.5 : 11.5, fontWeight: 800, color: T.ink, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{c.name}</span></button>;
+  })}</div>;
+}
+// The numbers, in one place under the flower (24 Dec 2026: "show the data in
+// a better way"). Scattered under seven flags round a circle, 61 and 4 could
+// not be compared; here the seven are bars in rank order, then the race the
+// founder wants countries to run: who is next in line and how many members
+// it needs to enter the seven, and where your own country stands.
+function CountryRaceCard({ ranked, counts, selectedIso, onSelect }) {
+  const top = ranked.slice(0, 7);
+  const most = Math.max(1, ...top.map((c) => counts[c.iso] || 0));
+  const next = ranked[7];
+  const need = next ? Math.max(1, (counts[top[6].iso] || 0) - (counts[next.iso] || 0) + 1) : 0;
+  const mineAt = selectedIso ? ranked.findIndex((c) => c.iso === selectedIso) : -1;
+  const mine = mineAt >= 7 ? ranked[mineAt] : null;
+  const mineNeed = mine ? Math.max(1, (counts[top[6].iso] || 0) - (counts[mine.iso] || 0) + 1) : 0;
+  const n = (v) => Number(v || 0).toLocaleString("en-IN");
+  const line = (c, text, testid) => <button type="button" data-testid={testid} onClick={() => onSelect(c)} className="v2-tap" style={{
+    width: "100%", display: "flex", alignItems: "center", gap: 10, padding: "10px 12px", border: "none", borderTop: `1px solid ${T.line}`,
+    background: "none", cursor: "pointer", fontFamily: T.fontBody, textAlign: "left"
+  }}><FlagEmoji flag={c.flag} shape="circle" size={26} /><span style={{ flex: 1, minWidth: 0, fontSize: 12.5, color: T.inkSoft, fontWeight: 600, lineHeight: 1.35 }}>{text}</span></button>;
+  return <div data-testid="country-race" style={{ marginTop: 6, background: T.surface, borderRadius: T.radiusMd, boxShadow: T.shadowCard, border: `1px solid ${T.line}`, overflow: "hidden" }}>
+    <div style={{ padding: "12px 12px 8px", display: "flex", flexDirection: "column", gap: 7 }}>{top.map((c, i) => {
+      const v = counts[c.iso] || 0;
+      return <div key={c.iso} data-testid="country-race-bar" style={{ display: "flex", alignItems: "center", gap: 8 }}><span style={{ width: 14, fontSize: 11, fontWeight: 800, color: i < 3 ? T.accent : T.inkFaint, textAlign: "right" }}>{i + 1}</span><FlagEmoji flag={c.flag} shape="circle" size={18} /><span style={{ flex: 1, height: 8, borderRadius: 4, background: T.surfaceAlt, overflow: "hidden" }}><span style={{ display: "block", height: "100%", width: `${v ? Math.max(4, (v / most) * 100) : 0}%`, borderRadius: 4, background: i < 3 ? T.accent : `rgba(${T.accentDeepRgb},0.35)` }} /></span><span style={{ minWidth: 34, textAlign: "right", fontSize: 12, fontWeight: 800, color: v ? T.ink : T.inkFaint }}>{v ? n(v) : "\u2013"}</span></div>;
+    })}<div style={{ fontSize: 11, color: T.inkFaint, fontWeight: 600, textAlign: "right" }}>members</div></div>
+    {next ? line(next, <><b style={{ color: T.ink }}>{next.name}</b> is next in line: <b style={{ color: T.accent }}>{n(need)} more {need === 1 ? "member" : "members"}</b> to enter the top 7.</>, "country-race-next") : null}
+    {mine && mine.iso !== (next && next.iso) ? line(mine, <><b style={{ color: T.ink }}>{mine.name}</b> is #{mineAt + 1}: {n(mineNeed)} more {mineNeed === 1 ? "member" : "members"} to reach the top 7.</>, "country-race-mine") : null}
+  </div>;
 }
 function CountryPickerScreen({ topCountries, countries, search, onSearch, onSelect, onClose, selectedIso }) {
   const [counts, setCounts] = useState6(() => (typeof GloobalApi !== "undefined" && GloobalApi.peekPlatformCountryCounts ? GloobalApi.peekPlatformCountryCounts() : null));
@@ -461,6 +533,7 @@ function CountryPickerScreen({ topCountries, countries, search, onSearch, onSele
   const q = search.trim().toLowerCase();
   const filtered = q ? (typeof countrySearch === "function" ? countrySearch(countries, search) : countries.filter((c) => countryMatches(c, search))) : [];
   const top = countryPickerTopSeven(countries, topCountries, counts);
+  const ranked = counts ? countryPickerRanked(countries, topCountries, counts) : null;
   const chosen = !q && selectedIso && !top.some((c) => c.iso === selectedIso) ? countries.find((c) => c.iso === selectedIso) : null;
   const others = Math.max(0, countries.length - top.length);
   // Where GLOOBAL works, said once and quietly: "not live yet" on a row
@@ -557,9 +630,10 @@ function CountryPickerScreen({ topCountries, countries, search, onSearch, onSele
   /></div></div><div style={{ flex: 1, minHeight: 0, overflowY: "auto", padding: "16px 14px 24px" }}>{q ? (filtered.length === 0 ? <div style={{ padding: 32, textAlign: "center", color: T.inkFaint, fontSize: 13 }}>
             No country matches {"\u201C"}{search.trim()}{"\u201D"}. Try its name, or its dialling code.
           </div> : <div role="listbox" aria-label="Choose a country" style={{ display: "flex", flexDirection: "column", gap: 4 }}>{filtered.map((c) => row(c, 0))}</div>) : <>
-      <div style={{ padding: "0 4px 10px" }}><div style={{ fontSize: 13, fontWeight: 800, color: T.ink }}>Top 7 on <GloobalWordmark /></div><div style={{ fontSize: 12, color: T.inkFaint, fontWeight: 600, marginTop: 2 }}>{counts ? "Ranked by members. Bring your people to climb." : "Most used countries."}</div></div>
-      <div data-testid="country-top-seven" role="listbox" aria-label="Top 7 countries" style={{ display: "flex", flexDirection: "column", gap: 4 }}>{top.map((c, i) => row(c, i + 1))}</div>
-      {chosen ? <><div style={{ padding: "16px 4px 8px", fontSize: 12, fontWeight: 800, color: T.inkFaint, letterSpacing: 0.3, textTransform: "uppercase" }}>Your choice</div>{row(chosen, 0)}</> : null}
+      <style>{`@keyframes quickPayIn { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }`}</style><div style={{ padding: "0 4px 14px", textAlign: "center" }}><div style={{ fontSize: 15, fontWeight: 800, color: T.ink }}>Top 7 on <GloobalWordmark /></div><div style={{ fontSize: 12, color: T.inkFaint, fontWeight: 600, marginTop: 2 }}>{counts ? "Ranked by members. Bring your people to climb." : "Most used countries."}</div></div>
+      <CountryTopFlower top={top} counts={counts} selectedIso={selectedIso} live={live} onSelect={onSelect} />
+      {ranked ? <CountryRaceCard ranked={ranked} counts={counts} selectedIso={selectedIso} onSelect={onSelect} /> : null}
+      {chosen && !ranked ? <><div style={{ padding: "16px 4px 8px", fontSize: 12, fontWeight: 800, color: T.inkFaint, letterSpacing: 0.3, textTransform: "uppercase" }}>Your choice</div>{row(chosen, 0)}</> : null}
       <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 8, marginTop: 18, padding: "13px 0", borderRadius: T.radiusMd, border: `1px dashed ${T.line}`, color: T.inkSoft, fontSize: 12.5, fontWeight: 700 }}><Globe2 size={14} color={T.accent} />Search for any of the other {others} countries</div>
     </>}</div></div>;
 }

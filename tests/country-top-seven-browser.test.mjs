@@ -23,12 +23,16 @@ test("Send opens the full-screen list: seven ranked by members, the rest by sear
   assert.ok(box.width >= view.width - 1 && box.height >= view.height - 1, "the list is not full screen");
 
   const rows = page.getByTestId("country-top-row");
-  await page.waitForFunction(() => /61 members/.test(document.body.innerText), null, { timeout: 10000 });
+  // The numbers are in one card under the flower: the seven as bars, then
+  // who is next in line and how many members it needs.
+  await page.getByTestId("country-race").waitFor({ timeout: 10000 });
   assert.equal(await rows.count(), 7, "seven countries on show");
   const names = (await rows.allInnerTexts()).map((t) => t.split("\n").map((x) => x.trim()).find((x) => /^[A-Z][a-z]/.test(x)));
   assert.deepEqual(names.slice(0, 4), ["India", "Japan", "United Kingdom", "Mexico"], names.join(", "));
-  assert.match(await rows.nth(0).innerText(), /61 members/);
-  assert.match(await rows.nth(6).innerText(), /Be the first/);
+  const bars = page.getByTestId("country-race-bar");
+  assert.equal(await bars.count(), 7);
+  assert.match(await bars.nth(0).innerText(), /61/);
+  assert.match(await page.getByTestId("country-race-next").innerText(), /is next in line: 1 more member to enter the top 7/);
   assert.equal(await page.getByText("Philippines").count(), 0, "a country outside the seven is on show without a search");
 
   await page.getByPlaceholder("Search country or code").fill("phil");
@@ -38,8 +42,10 @@ test("Send opens the full-screen list: seven ranked by members, the rest by sear
   await picker.waitFor({ state: "detached", timeout: 5000 });
   assert.match(await page.getByRole("button", { name: /^Country: / }).first().getAttribute("aria-label"), /Philippines/);
 
-  // Picked from outside the seven: shown under them next time.
+  // Picked from outside the seven: the card says where it stands.
   await page.getByRole("button", { name: /^Country: / }).first().click();
-  await page.getByText("Your choice").waitFor({ timeout: 5000 });
+  const mine = page.getByTestId("country-race-mine");
+  await mine.waitFor({ timeout: 5000 });
+  assert.match(await mine.innerText(), /Philippines is #\d+: \d+ more members? to reach the top 7/);
   await context.close();
 });

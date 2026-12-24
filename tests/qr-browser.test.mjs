@@ -440,8 +440,9 @@ describe("the scanner refuses what is not a payable Gloobal QR, and says why", (
       { name: "a pay link on another host", png: qrPng("https://evil.example/p/012345670123"), expect: /This isn['’]t a GLOOBAL QR code\./ },
       { name: "a UPI code", png: qrPng("upi://pay?pa=x@y"), expect: /This is a UPI QR\. GLOOBAL can['’]t pay UPI codes\./ },
       { name: "your own QR", png: qrPng(payUrlOf(A)), expect: /This is your own GLOOBAL QR\./ },
-      // "=" × 12 → digits 333333333333: well formed, and nobody in the fake has it.
-      { name: "a well-formed ID nobody has", png: qrPng("https://gloobalv3.netlify.app/p/333333333333"), expect: /No GLOOBAL account uses this QR\./ }
+      // A mixed ID: well formed, and nobody in the fake has it. (It was "=" × 12
+      // until update 110 gave that ID to the Philippines test account.)
+      { name: "a well-formed ID nobody has", png: qrPng("https://gloobalv3.netlify.app/p/012345670123"), expect: /No GLOOBAL account uses this QR\./ }
     ];
 
     for (const c of cases) {

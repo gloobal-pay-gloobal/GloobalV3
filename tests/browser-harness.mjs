@@ -1298,7 +1298,9 @@ export async function installApi(context, options = {}) {
     // creator sees once set up. The handle's first/last words mirror what
     // the setup screen saves.
     // The shop behind a handle (My Shop opens it by its name).
-    if (/^\/api\/creator\/resolve\/[^/]+$/.test(pathname)) {
+    // Only the test creator's own handle; any other name is unknown, as on
+    // the real server (the QR tests rely on an unknown one staying unknown).
+    if (/^\/api\/creator\/resolve\/test\.creator$/.test(pathname)) {
       const who = callerOf(request) || ACCOUNTS.india;
       return json(200, { success: true, creator: { symbolId: who.symbolId, handle: "test.creator", first: "test", last: "creator", displayName: who.name || "Test Creator", cashbackRate: 0.01 } });
     }

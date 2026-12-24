@@ -18,7 +18,7 @@
 // The globe on the left still opens Gloobal Coverage, which is what the
 // whole bar used to do.
 import { useState as useState67, useRef as useRef39, useEffect as useEffect64 } from "react";
-import { ArrowRight as ArrowRight4, Loader as Loader8, X as X22, ClipboardPaste as PasteQuick, ChevronDown as ChevronDown7, ChevronRight as ChevronRightQuick, Delete as BackQuick, Smartphone as MobileQuick } from "lucide-react";
+import { ArrowRight as ArrowRight4, Send as SendQuick, Loader as Loader8, X as X22, ClipboardPaste as PasteQuick, ChevronDown as ChevronDown7, ChevronRight as ChevronRightQuick, Delete as BackQuick, Smartphone as MobileQuick } from "lucide-react";
 
 // ── ONE ROW, THREE CHOICES ──────────────────────────────────────────────
 //
@@ -72,6 +72,64 @@ function quickPayClassify(text) {
   return { kind: "unknown", value: raw };
 }
 
+// ── PEOPLE YOU HAVE PAID, AS YOU TYPE ─────────────────────────────────
+// (24 Dec 2026, the founder: "if I paid someone before with an ID starting
+// with ====, they come in a list with a pay icon at the side; same with
+// mobile".) Typed symbols match the start of the ID of everyone you have
+// paid; typed digits match a mobile number; letters match a name.
+//
+// Mobile numbers: a payment's history carries the other person's ID and
+// name, never their number — the server does not hand other people's
+// numbers out. So the numbers matched are only the ones YOU typed to pay
+// somebody, kept on this phone (quickPayRememberMobile) against their ID.
+var QUICK_PAY_MOBILES_KEY = "gloobal.quickPay.paidMobiles.v1";
+function quickPayKnownMobiles() {
+  try { const m = JSON.parse(localStorage.getItem(QUICK_PAY_MOBILES_KEY) || "{}"); return m && typeof m === "object" ? m : {}; } catch (e) { return {}; }
+}
+function quickPayRememberMobile(gloobalId, number) {
+  if (!gloobalId || !number) return;
+  try {
+    const all = quickPayKnownMobiles();
+    delete all[gloobalId];
+    all[gloobalId] = String(number);
+    const keys = Object.keys(all);
+    for (const k of keys.slice(0, Math.max(0, keys.length - 300))) delete all[k];
+    localStorage.setItem(QUICK_PAY_MOBILES_KEY, JSON.stringify(all));
+  } catch (e) { /* private mode: nothing remembered */ }
+}
+// Up to five people from `people` (everyone paid, newest first) matching
+// what is typed so far. [] when nothing typed or nothing matches.
+function quickPayMatchPaid(text, people, dialCode, mobiles) {
+  const q = String(text || "").trim();
+  if (!q || !people || !people.length) return [];
+  const chars = Array.from(q);
+  const out = [];
+  const add = (p, via) => { if (out.length < 5 && !out.some((x) => x.key === p.key)) out.push(Object.assign({}, p, { via })); };
+  if (chars.every((ch) => DIAL_SYMBOLS.indexOf(ch) >= 0)) {
+    for (const p of people) if (Array.from(p.gloobalId || "").slice(0, chars.length).join("") === q) add(p, "id");
+    return out;
+  }
+  const digits = q.replace(/[\s\-().]/g, "");
+  if (/^\+?\d+$/.test(digits)) {
+    const qd = digits.replace(/\D/g, "");
+    if (qd.length < 2) return [];
+    const code = String(dialCode || "").replace(/\D/g, "");
+    const known = mobiles || {};
+    for (const p of people) {
+      const d = String(known[p.gloobalId] || "").replace(/\D/g, "");
+      if (!d) continue;
+      if (d.startsWith(qd) || (code && (code + d).startsWith(qd)) || (code && d.startsWith(code) && d.slice(code.length).startsWith(qd))) add(p, "mobile");
+    }
+    return out;
+  }
+  const word = q.toLowerCase();
+  for (const p of people) {
+    const name = String(p.name || "").toLowerCase();
+    if (name.startsWith(word) || name.split(/\s+/).some((w) => w.startsWith(word)) || String(p.handle || "").toLowerCase().startsWith(word)) add(p, "name");
+  }
+  return out;
+}
+
 // A number with no code is read in the chip's country. India's ten digits
 // go as they are: the server already reads a bare ten digits as Indian.
 function quickPayMobile(value, dialCode) {
@@ -82,7 +140,7 @@ function quickPayMobile(value, dialCode) {
   return `${dialCode}${digits}`;
 }
 
-function QuickPayBar({ myGloobalId = "", dialCode = "", countryIso = "", onOpenCoverage, onPayPerson, onPayCreator, recent = [], favourites = [], onActiveChange }) {
+function QuickPayBar({ myGloobalId = "", dialCode = "", countryIso = "", onOpenCoverage, onPayPerson, onPayCreator, recent = [], paidBefore = [], favourites = [], onActiveChange }) {
   const [text, setText] = useState67("");
   // Which pad is up: the round GLOOBAL ID dial or the mobile number pad.
   const [padKind, setPadKind] = useState67("id");
@@ -305,7 +363,12 @@ function QuickPayBar({ myGloobalId = "", dialCode = "", countryIso = "", onOpenC
       setText("");
       setNameMode(false);
       if (result.kind === "creator") { if (onPayCreator) onPayCreator({ creator: result.creator }); }
-      else if (onPayPerson) onPayPerson(result.payee);
+      else {
+        // Found by a number you typed: kept against their ID, so typing
+        // the start of it again finds them in "people you have paid".
+        if (what.kind === "mobile") quickPayRememberMobile(result.payee.gloobalId, what.value);
+        if (onPayPerson) onPayPerson(result.payee);
+      }
       return;
     }
     if (offer) setSuggest(offer);
@@ -424,7 +487,7 @@ function QuickPayBar({ myGloobalId = "", dialCode = "", countryIso = "", onOpenC
     display: "flex", alignItems: "center", gap: 5, fontSize: 13.5, fontWeight: 800, color: T.ink, minWidth: 0
   }}><span style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{creatorDisplayName(shop)}</span><GloobalNameBadge symbolId={shop.symbolId} shop size={14} /></span><span style={{
     display: "block", fontSize: 11, fontWeight: 600, color: T.inkFaint, marginTop: 1
-  }}>{(typeof bazaarCategoryInfo === "function" && bazaarCategoryInfo(shop.category) || {}).label || "Shop"}</span></span><ArrowRight4 size={15} color={T.inkFaint} /></button>)}</div> : null}{padOpen && !nameMode && !error && !suggest && !busy && !text.trim() ? quickPayShortcuts() : null}{padOpen && !nameMode ? quickPaySmartPad() : null}{nameMode ? <CreatorNameKeyboard
+  }}>{(typeof bazaarCategoryInfo === "function" && bazaarCategoryInfo(shop.category) || {}).label || "Shop"}</span></span><ArrowRight4 size={15} color={T.inkFaint} /></button>)}</div> : null}{padOpen && !nameMode && !error && !suggest && !busy && !text.trim() ? quickPayShortcuts() : null}{!nameMode && !error && !suggest && !busy && text.trim() ? quickPayPaidMatches() : null}{padOpen && !nameMode ? quickPaySmartPad() : null}{nameMode ? <CreatorNameKeyboard
     open
     header={<div style={{ display: "flex", alignItems: "center", gap: 8, padding: "10px 10px 9px", borderBottom: `1px solid ${T.line}` }}><button
       type="button"
@@ -525,6 +588,47 @@ function QuickPayBar({ myGloobalId = "", dialCode = "", countryIso = "", onOpenC
       setText(c.handle);
       lookUp(c.handle);
     }, <GloobalNameBadge symbolId={c.key} shop size={15} />))}</div>;
+  }
+
+  // ── PEOPLE YOU HAVE PAID, MATCHING WHAT IS TYPED ──────────────────────
+  // A row each: face, name, the ID (or "Mobile ••• 3210"), and a pay button
+  // at the side. A tap on the row or the button looks them up exactly as
+  // typing them in full would, onto the Send screen with them filled in.
+  function quickPayPaidMatches() {
+    const found = quickPayMatchPaid(text, paidBefore, dialCountry ? dialCountry.dialCode : dialCode, quickPayKnownMobiles());
+    if (!found.length) return null;
+    const known = quickPayKnownMobiles();
+    const pay = (p) => { const target = p.handle || p.gloobalId; if (!target) return; setText(target); lookUp(target); };
+    return <div data-quickpay-paid="" style={{
+      position: "absolute", left: 0, right: 0, top: "100%", zIndex: 11, paddingTop: 10, animation: "quickPayIn 0.18s ease"
+    }}><div style={{ background: T.surface, borderRadius: 16, boxShadow: T.shadowCard, overflow: "hidden" }}><div style={{
+      padding: "9px 14px 4px", fontSize: 11.5, fontWeight: 800, color: T.inkFaint, letterSpacing: 0.3, textTransform: "uppercase"
+    }}>People you've paid</div>{found.map((p) => {
+      const mob = String(known[p.gloobalId] || "");
+      const sub = p.via === "mobile" && mob ? `Mobile ••• ${mob.replace(/\D/g, "").slice(-4)}` : p.handle ? `@${p.handle}` : p.gloobalId;
+      return <div key={p.key} data-testid="quickpay-paid-row" style={{ display: "flex", alignItems: "center", gap: 11, padding: "8px 10px 8px 14px", borderTop: `1px solid ${T.line}` }}><button
+        type="button"
+        onPointerDown={(e) => e.preventDefault()}
+        onClick={() => pay(p)}
+        className="v2-tap"
+        style={{ flex: 1, minWidth: 0, display: "flex", alignItems: "center", gap: 11, border: "none", background: "none", padding: 0, cursor: "pointer", fontFamily: "inherit", textAlign: "left" }}
+      ><span style={{ position: "relative", display: "inline-block", flexShrink: 0 }}><QuickPayFace person={p} />{p.flag ? <span style={{
+        position: "absolute", right: -2, bottom: -2, width: 18, height: 18, borderRadius: "50%", background: T.surface,
+        display: "flex", alignItems: "center", justifyContent: "center", boxShadow: "0 1px 3px rgba(0,0,0,0.18)"
+      }}><FlagEmoji flag={p.flag} size={12} shape="circle" border="none" /></span> : null}</span><span style={{ minWidth: 0, flex: 1 }}><span style={{
+        display: "block", fontSize: 14, fontWeight: 800, color: T.ink, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap"
+      }}>{p.name}</span><span style={{
+        display: "block", fontSize: 12.5, fontWeight: 600, color: T.inkSoft, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", letterSpacing: p.via === "id" ? 1.5 : 0
+      }}>{sub}</span></span></button><button
+        type="button"
+        data-testid="quickpay-paid-pay"
+        aria-label={`Pay ${p.name}`}
+        onPointerDown={(e) => e.preventDefault()}
+        onClick={() => pay(p)}
+        className="v2-tap"
+        style={{ width: 40, height: 40, borderRadius: "50%", border: "none", background: T.accent, display: "inline-flex", alignItems: "center", justifyContent: "center", cursor: "pointer", flexShrink: 0, boxShadow: T.shadowCard }}
+      ><SendQuick size={17} strokeWidth={2.4} color="#fff" /></button></div>;
+    })}</div></div>;
   }
 
   // ── THE PAD ───────────────────────────────────────────────────────────

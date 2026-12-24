@@ -43,7 +43,9 @@ test("found goes straight to Send; you cannot pay yourself", () => {
   const s = bar();
   assert.match(s, /if \(id && myGloobalId && id === myGloobalId\) \{\s*setError\("That's you\."\);/);
   // No card and no Pay button in between (the founder's ask).
-  assert.match(s, /if \(result\) \{\s*setText\(""\);\s*setNameMode\(false\);\s*if \(result\.kind === "creator"\) \{ if \(onPayCreator\) onPayCreator\(\{ creator: result\.creator \}\); \}\s*else if \(onPayPerson\) onPayPerson\(result\.payee\);/);
+  assert.match(s, /if \(result\) \{\s*setText\(""\);\s*setNameMode\(false\);\s*if \(result\.kind === "creator"\) \{ if \(onPayCreator\) onPayCreator\(\{ creator: result\.creator \}\); \}\s*else \{[\s\S]{0,400}?if \(onPayPerson\) onPayPerson\(result\.payee\);/);
+  // Found by a number typed: kept so "People you've paid" finds them by it (24 Dec 2026).
+  assert.match(s, /if \(what\.kind === "mobile"\) quickPayRememberMobile\(result\.payee\.gloobalId, what\.value\);/);
   assert.doesNotMatch(s, /data-quickpay-result/);
   const app = readSource("frontend/App.jsx");
   assert.match(app, /onPayPerson=\{\(payee\) => \{[\s\S]{0,160}openSendToPayee\(payee\);/);

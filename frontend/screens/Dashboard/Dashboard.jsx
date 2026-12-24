@@ -2793,6 +2793,20 @@ function DashboardScreen({ dialCountry, onLogout, onOpenSend, onPayCreator, onPa
     }
     return out;
   }, [roleSendHistory, myGloobalId]);
+  // Everyone you have paid, newest first, for the bar's "People you've paid"
+  // as you type (quickPayMatchPaid). Same rows as Recent, without the five.
+  const quickPayPaidBefore = useMemo5(() => {
+    const seen = new Set();
+    const out = [];
+    for (const t of roleSendHistory) {
+      const id = t && t.id;
+      if (!id || id === myGloobalId || seen.has(id) || t.direction === "received") continue;
+      seen.add(id);
+      out.push({ key: id, gloobalId: id, name: t.personName || t.name || id, handle: t.creatorHandle || "", flag: t.flag || "" });
+      if (out.length === 300) break;
+    }
+    return out;
+  }, [roleSendHistory, myGloobalId]);
   // `ccyCode` is passed because the chart is LABELLED in it: every bar and
   // both week totals are printed with this one symbol, so a row in another
   // currency has to be left out rather than added in as though it were this
@@ -2933,6 +2947,7 @@ function DashboardScreen({ dialCountry, onLogout, onOpenSend, onPayCreator, onPa
     onPayPerson={whenCreatorReady((payee) => onPayPerson && onPayPerson(payee))}
     onPayCreator={whenCreatorReady(({ creator }) => onPayCreator && onPayCreator({ creator }))}
     recent={quickPayRecent}
+    paidBefore={quickPayPaidBefore}
     favourites={Object.values(pinnedCreators || {}).filter((c) => c && c.handle)}
     onActiveChange={setQuickPaySearching}
   />{

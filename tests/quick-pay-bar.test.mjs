@@ -93,3 +93,14 @@ test("a number abroad: the flag chip picks the country code", () => {
   assert.equal(c.quickPayMobile("07700900123", "+44"), "+447700900123", "a leading 0 is dropped before the code");
   assert.equal(c.quickPayMobile("5551234567", "+1"), "+15551234567");
 });
+
+// 24 Dec 2026: Helloo's scanner uses this bar to FIND someone. Home keeps
+// its words and its globe; another host can open the pad at once, name
+// things its own way, and leave the globe out.
+test("the bar's words and globe: home unchanged, Helloo's find screen its own", () => {
+  const s = bar();
+  assert.match(s, /const say = Object\.assign\(\{ find: "Find and pay", known: "People you've paid", act: "Pay", box: "Pay someone by Gloobal ID, mobile number or creator name" \}, words \|\| \{\}\);/);
+  assert.match(s, /\{onOpenCoverage \? <button\s+onClick=\{onOpenCoverage\}\s+aria-label="Gloobal coverage"/);
+  assert.match(s, /useState67\(Boolean\(startOpen\)\)/);
+  assert.match(s, />\{say\.find\}<ArrowRight4/);
+});

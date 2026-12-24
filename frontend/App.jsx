@@ -38,7 +38,7 @@ function ScanAskedFigure({ amount, currency, own = null, size }) {
   const lens = useGeuLens();
   return <GeuFigure amount={amount} currency={currency} lens={lens} own={own || currency} size={size} />;
 }
-function ScanSendButton({ onClick, overVideo = false, label = "Send" }) {
+function ScanSendButton({ onClick, overVideo = false, label = "Send", icon = null }) {
   return <button
     onClick={onClick}
     className="v2-tap"
@@ -71,7 +71,7 @@ function ScanSendButton({ onClick, overVideo = false, label = "Send" }) {
         ? `0 10px 34px rgba(${T.accentRgb},0.55), inset 0 1px 0 rgba(255,255,255,0.3)`
         : `0 8px 20px rgba(${T.accentRgb},0.28)`
     }}
-  ><ArrowUpRight5 size={17} />{label}</button>;
+  >{icon || <ArrowUpRight5 size={17} />}{label}</button>;
 }
 
 // The local CACHE of the profile picture, keyed by Gloobal ID. The photo

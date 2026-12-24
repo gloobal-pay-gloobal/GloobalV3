@@ -140,12 +140,17 @@ function quickPayMobile(value, dialCode) {
   return `${dialCode}${digits}`;
 }
 
-function QuickPayBar({ myGloobalId = "", dialCode = "", countryIso = "", onOpenCoverage, onPayPerson, onPayCreator, recent = [], paidBefore = [], favourites = [], onActiveChange }) {
+// words: what a host other than GLOOBAL's home calls things. Helloo's
+// scanner (24 Dec 2026) uses this bar to FIND someone and open a chat:
+// { find: "Find", known: "People you talk to", act: "Message" }. startOpen
+// opens the pad at once. With no onOpenCoverage the globe is not drawn.
+function QuickPayBar({ myGloobalId = "", dialCode = "", countryIso = "", onOpenCoverage, onPayPerson, onPayCreator, recent = [], paidBefore = [], favourites = [], onActiveChange, startOpen = false, words = null, onMessage = null }) {
+  const say = Object.assign({ find: "Find and pay", known: "People you've paid", act: "Pay", box: "Pay someone by Gloobal ID, mobile number or creator name" }, words || {});
   const [text, setText] = useState67("");
   // Which pad is up: the round GLOOBAL ID dial or the mobile number pad.
   const [padKind, setPadKind] = useState67("id");
   // The smart pad, and the letters keyboard for a creator name.
-  const [padOpen, setPadOpen] = useState67(false);
+  const [padOpen, setPadOpen] = useState67(Boolean(startOpen));
   // ── THE BOX LIGHTS UP WHILE YOU TYPE ──────────────────────────────────
   // The founder's ask (2 Nov): the flag, the ID/mobile switch and the pad
   // in one rounded box, low-light at rest and bright while typing. `padWake`
@@ -195,13 +200,17 @@ function QuickPayBar({ myGloobalId = "", dialCode = "", countryIso = "", onOpenC
   // Back from the country list goes back to the pad.
   useBackClose(picking, () => { setPicking(false); setCountrySearch(""); }, { unwind: true });
 
-  const reset = () => { setError(""); setSuggest(null); };
+  // With onMessage (Helloo), whoever is found is offered both ways:
+  // Message and Pay (24 Dec 2026, the founder: "keep message and pay both").
+  const [found, setFound] = useState67(null);
+  const reset = () => { setError(""); setSuggest(null); setFound(null); };
+  useEffect64(() => { setFound(null); }, [text]);
 
   // ── WHILE YOU SEARCH, THE BOX HAS THE WHOLE ROW ───────────────────────
   // The dashboard hides the profile-flip button beside the box while the
   // pad, the name keyboard, a message or the shop list is up, so the box
   // runs edge to edge.
-  const active = padOpen || nameMode || Boolean(error) || Boolean(suggest) || busy;
+  const active = padOpen || nameMode || Boolean(error) || Boolean(suggest) || busy || Boolean(found);
   useEffect64(() => {
     if (onActiveChange) onActiveChange(active);
   }, [active]);
@@ -359,6 +368,13 @@ function QuickPayBar({ myGloobalId = "", dialCode = "", countryIso = "", onOpenC
     // No card and no Pay button in between: the Send screen opens on the
     // amount with them at the top — their name, photo and flag are there
     // to confirm it's the right person before anything is paid.
+    if (result && onMessage) {
+      setNameMode(false);
+      setPadOpen(false);
+      if (what.kind === "mobile" && result.kind !== "creator") quickPayRememberMobile(result.payee.gloobalId, what.value);
+      setFound(result);
+      return;
+    }
     if (result) {
       setText("");
       setNameMode(false);
@@ -387,13 +403,14 @@ function QuickPayBar({ myGloobalId = "", dialCode = "", countryIso = "", onOpenC
     // inside the header's own stacking context: under the box, over
     // everything below the header. Tapping it puts the pad away, or
     // clears the message.
-    (padOpen || nameMode || error || busy || suggest) ? <div
+    (padOpen || nameMode || error || busy || suggest || found) ? <div
       data-quickpay-veil=""
       aria-hidden="true"
       onClick={() => {
         if (padOpen || nameMode) { setPadOpen(false); setNameMode(false); return; }
         setError("");
         setSuggest(null);
+        setFound(null);
       }}
       style={{
         position: "fixed", inset: 0, zIndex: -1, background: T.bg,
@@ -402,9 +419,9 @@ function QuickPayBar({ myGloobalId = "", dialCode = "", countryIso = "", onOpenC
     /> : null
   }<div style={{
     display: "flex", alignItems: "center", gap: 6, background: T.surface, borderRadius: T.radiusMd,
-    padding: "5px 8px 5px 5px", minHeight: 46, boxSizing: "border-box", boxShadow: T.shadowCard,
+    padding: onOpenCoverage ? "5px 8px 5px 5px" : "5px 8px 5px 10px", minHeight: 46, boxSizing: "border-box", boxShadow: T.shadowCard,
     border: `1.5px solid ${error ? T.negative : padOpen || nameMode ? T.accent : "transparent"}`, transition: "border-color 0.18s ease"
-  }}><button
+  }}>{onOpenCoverage ? <button
     onClick={onOpenCoverage}
     aria-label="Gloobal coverage"
     data-testid="coverage-globe"
@@ -420,7 +437,7 @@ function QuickPayBar({ myGloobalId = "", dialCode = "", countryIso = "", onOpenC
        turn over from one to the next (components/common/globeIcons.jsx).
        It was a three.js Earth texture fetched from GitHub on every load,
        which at 36px was a blurred marble that ignored the theme. */
-  }<GloobalGlobeFlip size={36} /></button><input
+  }<GloobalGlobeFlip size={36} /></button> : null}<input
     id="quickpay-input"
     value={text}
     onChange={(e) => { setText(e.target.value); if (error || suggest) reset(); }}
@@ -439,7 +456,7 @@ function QuickPayBar({ myGloobalId = "", dialCode = "", countryIso = "", onOpenC
     onFocus={() => { if (!nameMode) setPadOpen(true); }}
     onClick={() => { if (!nameMode) setPadOpen(true); }}
     placeholder={nameMode ? "Creator name" : "ID, mobile or name"}
-    aria-label="Pay someone by Gloobal ID, mobile number or creator name"
+    aria-label={say.box}
     autoCapitalize="none"
     autoCorrect="off"
     spellCheck={false}
@@ -487,7 +504,7 @@ function QuickPayBar({ myGloobalId = "", dialCode = "", countryIso = "", onOpenC
     display: "flex", alignItems: "center", gap: 5, fontSize: 13.5, fontWeight: 800, color: T.ink, minWidth: 0
   }}><span style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{creatorDisplayName(shop)}</span><GloobalNameBadge symbolId={shop.symbolId} shop size={14} /></span><span style={{
     display: "block", fontSize: 11, fontWeight: 600, color: T.inkFaint, marginTop: 1
-  }}>{(typeof bazaarCategoryInfo === "function" && bazaarCategoryInfo(shop.category) || {}).label || "Shop"}</span></span><ArrowRight4 size={15} color={T.inkFaint} /></button>)}</div> : null}{padOpen && !nameMode && !error && !suggest && !busy && !text.trim() ? quickPayShortcuts() : null}{!nameMode && !error && !suggest && !busy && text.trim() ? quickPayPaidMatches() : null}{padOpen && !nameMode ? quickPaySmartPad() : null}{nameMode ? <CreatorNameKeyboard
+  }}>{(typeof bazaarCategoryInfo === "function" && bazaarCategoryInfo(shop.category) || {}).label || "Shop"}</span></span><ArrowRight4 size={15} color={T.inkFaint} /></button>)}</div> : null}{padOpen && !nameMode && !error && !suggest && !busy && !text.trim() ? quickPayShortcuts() : null}{!nameMode && !error && !suggest && !busy && text.trim() && !found ? quickPayPaidMatches() : null}{found ? quickPayFoundCard() : null}{padOpen && !nameMode ? quickPaySmartPad() : null}{nameMode ? <CreatorNameKeyboard
     open
     header={<div style={{ display: "flex", alignItems: "center", gap: 8, padding: "10px 10px 9px", borderBottom: `1px solid ${T.line}` }}><button
       type="button"
@@ -595,16 +612,34 @@ function QuickPayBar({ myGloobalId = "", dialCode = "", countryIso = "", onOpenC
   // A row each: face, name, the ID (or "Mobile ••• 3210"), and a pay button
   // at the side. A tap on the row or the button looks them up exactly as
   // typing them in full would, onto the Send screen with them filled in.
+  // Whoever Find found, with Message and Pay (only with onMessage).
+  function quickPayFoundCard() {
+    const isShop = found.kind === "creator";
+    const id = isShop ? found.creator.symbolId : found.payee.gloobalId;
+    const name = isShop ? (found.creator.displayName || found.creator.handle) : found.payee.name;
+    const iso = isShop ? found.creator.countryIso : found.payee.countryIso;
+    const c = iso && typeof ALL_COUNTRIES === "object" ? ALL_COUNTRIES.find((x) => x.iso === iso) : null;
+    const btn = (label, testid, onClick, filled, icon) => <button type="button" data-testid={testid} onClick={onClick} className="v2-tap" style={{
+      flex: 1, height: 44, borderRadius: 999, border: filled ? "none" : `1.5px solid ${T.accent}`, background: filled ? T.gradButton : T.surface, color: filled ? "#fff" : T.accent,
+      fontSize: 14, fontWeight: 800, fontFamily: "inherit", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", gap: 8
+    }}>{icon}{label}</button>;
+    return <div data-testid="quickpay-found" style={{ position: "absolute", left: 0, right: 0, top: "100%", zIndex: 11, paddingTop: 10, animation: "quickPayIn 0.18s ease" }}><div style={{ background: T.surface, borderRadius: 16, boxShadow: T.shadowCard, padding: 14 }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 11 }}><span style={{ position: "relative", display: "inline-block", flexShrink: 0 }}><QuickPayFace person={{ gloobalId: id, name, handle: isShop ? found.creator.handle : "" }} />{c ? <span style={{ position: "absolute", right: -2, bottom: -2, width: 18, height: 18, borderRadius: "50%", background: T.surface, display: "flex", alignItems: "center", justifyContent: "center", boxShadow: "0 1px 3px rgba(0,0,0,0.18)" }}><FlagEmoji flag={c.flag} size={12} shape="circle" border="none" /></span> : null}</span><span style={{ minWidth: 0, flex: 1 }}><span style={{ display: "block", fontSize: 15, fontWeight: 800, color: T.ink, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{name}</span><span style={{ display: "block", fontSize: 12.5, fontWeight: 600, color: T.inkSoft, letterSpacing: 1.5, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{isShop ? `@${found.creator.handle}` : id}</span></span></div>
+      <div style={{ display: "flex", gap: 10, marginTop: 12 }}>{btn("Message", "quickpay-found-message", () => { const f = found; setFound(null); setText(""); onMessage({ gloobalId: id, name, found: f }); }, false, <QuickPayChatIcon color={T.accent} />)}{btn(say.act, "quickpay-found-pay", () => { const f = found; setFound(null); setText(""); if (f.kind === "creator") { if (onPayCreator) onPayCreator({ creator: f.creator }); } else if (onPayPerson) onPayPerson(f.payee); }, true, <SendQuick size={16} strokeWidth={2.4} color="#fff" />)}</div>
+    </div></div>;
+  }
   function quickPayPaidMatches() {
     const found = quickPayMatchPaid(text, paidBefore, dialCountry ? dialCountry.dialCode : dialCode, quickPayKnownMobiles());
     if (!found.length) return null;
     const known = quickPayKnownMobiles();
-    const pay = (p) => { const target = p.handle || p.gloobalId; if (!target) return; setText(target); lookUp(target); };
+    // With onMessage (Helloo) the row's Pay goes straight to paying them: the
+    // row already says who it is, so no "found" card in between.
+    const pay = (p) => { if (onMessage && !p.handle && p.gloobalId) { setText(""); if (onPayPerson) onPayPerson({ gloobalId: p.gloobalId, name: p.name }); return; } const target = p.handle || p.gloobalId; if (!target) return; setText(target); lookUp(target); };
     return <div data-quickpay-paid="" style={{
       position: "absolute", left: 0, right: 0, top: "100%", zIndex: 11, paddingTop: 10, animation: "quickPayIn 0.18s ease"
     }}><div style={{ background: T.surface, borderRadius: 16, boxShadow: T.shadowCard, overflow: "hidden" }}><div style={{
       padding: "9px 14px 4px", fontSize: 11.5, fontWeight: 800, color: T.inkFaint, letterSpacing: 0.3, textTransform: "uppercase"
-    }}>People you've paid</div>{found.map((p) => {
+    }}>{say.known}</div>{found.map((p) => {
       const mob = String(known[p.gloobalId] || "");
       const sub = p.via === "mobile" && mob ? `Mobile ••• ${mob.replace(/\D/g, "").slice(-4)}` : p.handle ? `@${p.handle}` : p.gloobalId;
       return <div key={p.key} data-testid="quickpay-paid-row" style={{ display: "flex", alignItems: "center", gap: 11, padding: "8px 10px 8px 14px", borderTop: `1px solid ${T.line}` }}><button
@@ -622,8 +657,17 @@ function QuickPayBar({ myGloobalId = "", dialCode = "", countryIso = "", onOpenC
         display: "block", fontSize: 12.5, fontWeight: 600, color: T.inkSoft, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", letterSpacing: p.via === "id" ? 1.5 : 0
       }}>{sub}</span></span></button><button
         type="button"
+        data-testid="quickpay-paid-message"
+        aria-label={`Message ${p.name}`}
+        onPointerDown={(e) => e.preventDefault()}
+        onClick={() => onMessage({ gloobalId: p.gloobalId, name: p.name })}
+        className="v2-tap"
+        hidden={!onMessage}
+        style={{ width: 40, height: 40, borderRadius: "50%", border: `1.5px solid ${T.accent}`, background: T.surface, display: onMessage ? "inline-flex" : "none", alignItems: "center", justifyContent: "center", cursor: "pointer", flexShrink: 0, marginRight: 8 }}
+      ><QuickPayChatIcon color={T.accent} /></button><button
+        type="button"
         data-testid="quickpay-paid-pay"
-        aria-label={`Pay ${p.name}`}
+        aria-label={`${say.act} ${p.name}`}
         onPointerDown={(e) => e.preventDefault()}
         onClick={() => pay(p)}
         className="v2-tap"
@@ -766,7 +810,7 @@ function QuickPayBar({ myGloobalId = "", dialCode = "", countryIso = "", onOpenC
         boxShadow: text.trim() ? `0 8px 18px ${hexToRgba(T.accent, 0.3)}` : "none",
         fontSize: 15, fontWeight: 800, fontFamily: "inherit", display: "flex", alignItems: "center", justifyContent: "center", gap: 8
       }}
-    >Find and pay<ArrowRight4 size={17} strokeWidth={2.5} /></button></div></div>;
+    >{say.find}<ArrowRight4 size={17} strokeWidth={2.5} /></button></div></div>;
   }
 }
 
@@ -828,4 +872,7 @@ function quickPayBarChip(on) {
     background: on ? T.accent : T.surface, color: on ? "#fff" : T.ink,
     boxShadow: `0 1px 3px rgba(${T.inkRgb},0.12)`, whiteSpace: "nowrap"
   };
+}
+function QuickPayChatIcon({ color = "currentColor", size = 17 }) {
+  return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z" /></svg>;
 }

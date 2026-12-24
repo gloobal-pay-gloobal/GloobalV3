@@ -1765,6 +1765,7 @@ function SendMoneyScreen({ onClose, sender, prefillReceiver = null, prefillChoic
     // 2026, the founder: "the UI is broken here — I want that same list we
     // use for flags everywhere, full screen"). The pop-over that was here
     // overlapped the dial pad and the Search button behind it.
+    rankBy="payments"
     topCountries={TOP_COUNTRIES}
     countries={ALL_COUNTRIES}
     search={searchCountryQuery}

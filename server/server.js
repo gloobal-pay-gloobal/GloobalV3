@@ -3337,6 +3337,40 @@ const openDataGone = (req, res) => res.status(410).json({ success: false, code: 
 app.get('/api/open-data/:file', lookupLimit, openDataGone);
 app.get('/open-data', lookupLimit, openDataGone);
 
+// GET /api/stats/countries?period=30d|all (24 Dec 2026) — what the country
+// list's top 7 is ranked by. Counting recent activity, not all-time size, so
+// a big country does not hold the top forever and every country can climb
+// each month. members: new members in the period (all members for 'all');
+// payments and money (in INR): payments made from each country, the same
+// figures the Coverage screen shows. Country totals only, no person.
+app.get('/api/stats/countries', lookupLimit, async (req, res) => {
+  try {
+    const period = String(req.query.period || '30d') === 'all' ? 'all' : '30d';
+    const since = new Date(Date.now() - 30 * 86400000);
+    const [members, view] = await Promise.all([
+      period === 'all'
+        ? countUsersByCountry()
+        : User.find({ createdAt: { $gte: since } }, 'countryIso mobileNumber').lean().then((rows) => {
+          const out = {};
+          for (const u of rows) { const iso = accountCountryIso(u); if (iso) out[iso] = (out[iso] || 0) + 1; }
+          return out;
+        }),
+      coverageView.buildCoverageView({ period, currency: 'INR', tz: 'Asia/Kolkata' })
+    ]);
+    const payments = {};
+    const money = {};
+    for (const c of view.byCountry || []) {
+      if (c.payments) payments[c.iso] = c.payments;
+      if (c.money) money[c.iso] = Math.round(c.money);
+    }
+    res.set('Cache-Control', 'public, max-age=300');
+    return res.status(200).json({ period, days: period === 'all' ? null : 30, currency: 'INR', members, payments, money });
+  } catch (error) {
+    console.error('Country ranking error:', error);
+    return res.status(500).json({ message: 'Could not rank countries just now.' });
+  }
+});
+
 app.get('/api/stats', async (req, res) => {
   try {
     const [totalUsers, byCountry] = await Promise.all([

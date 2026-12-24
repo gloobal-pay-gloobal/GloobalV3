@@ -512,6 +512,7 @@ function QuickPayBar({ myGloobalId = "", dialCode = "", countryIso = "", onOpenC
     lastLabel="Second part"
     onClose={() => { setNameMode(false); if (nameFirst) lookUp(text); }}
   /> : null}{picking ? <div style={{ position: "fixed", inset: 0, zIndex: 520 }}><CountryPickerScreen
+    rankBy="payments"
     topCountries={TOP_COUNTRIES}
     countries={ALL_COUNTRIES}
     search={countrySearch}

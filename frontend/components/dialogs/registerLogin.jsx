@@ -461,7 +461,33 @@ function countryPickerTopSeven(countries, topCountries, counts) {
 // middle, larger, and 2 to 7 in a ring around it, clockwise from the top —
 // the same round shape as the GLOOBAL ID dial. Each flag carries its rank;
 // under it its name and members, or "Be the first".
-function CountryTopFlower({ top, counts, selectedIso, live, onSelect }) {
+// What the top 7 is ranked by (24 Dec 2026). Recent activity, not all-time
+// size, so the race is open every month: sign-in and registration rank by
+// new members, Send by payments, and Coverage lets people choose.
+function countryRankWords(metric, period) {
+  const recent = period !== "all";
+  if (metric === "payments") return { one: "payment", many: "payments", money: false, title: recent ? "Most payments in the last 30 days" : "Most payments of all time" };
+  if (metric === "money") return { one: "", many: "", money: true, title: recent ? "Most money sent in the last 30 days" : "Most money sent of all time" };
+  return recent
+    ? { one: "new member", many: "new members", money: false, title: "Most new members in the last 30 days" }
+    : { one: "member", many: "members", money: false, title: "Most members of all time" };
+}
+function countryRankAmount(words, v) {
+  const n = Number(v || 0);
+  if (words.money) return "\u20B9" + Math.round(n).toLocaleString("en-IN");
+  return `${n.toLocaleString("en-IN")} ${n === 1 ? words.one : words.many}`;
+}
+function CountryRankFilter({ metric, period, onChange }) {
+  const chip = (on, label, pick, testid) => <button type="button" key={label} data-testid={testid} aria-pressed={on} onClick={pick} className="v2-tap" style={{
+    flex: 1, height: 32, borderRadius: 999, border: on ? "none" : `1px solid ${T.line}`, background: on ? T.accent : T.surface, color: on ? "#fff" : T.inkSoft,
+    fontSize: 12.5, fontWeight: 800, cursor: "pointer", fontFamily: T.fontBody
+  }}>{label}</button>;
+  return <div data-testid="country-rank-filter" style={{ display: "flex", flexDirection: "column", gap: 8, padding: "0 4px 12px" }}>
+    <div style={{ display: "flex", gap: 6 }}>{[["members", "Members"], ["payments", "Payments"], ["money", "Money"]].map(([k, label]) => chip(metric === k, label, () => onChange({ metric: k, period }), `country-rank-${k}`))}</div>
+    <div style={{ display: "flex", gap: 6 }}>{[["30d", "Last 30 days"], ["all", "All time"]].map(([k, label]) => chip(period === k, label, () => onChange({ metric, period: k }), `country-rank-period-${k}`))}</div>
+  </div>;
+}
+function CountryTopFlower({ top, counts, selectedIso, peekIso = null, live, onSelect, words = countryRankWords("members", "all") }) {
   const W = 360, H = 370, cx = W / 2, cy = 176, ring = 138, big = 92, small = 64;
   const at = (i) => {
     if (i === 0) return { x: cx, y: cy, d: big };
@@ -472,7 +498,7 @@ function CountryTopFlower({ top, counts, selectedIso, live, onSelect }) {
     const p = at(i);
     const rank = i + 1;
     const members = counts ? counts[c.iso] || 0 : null;
-    const chosen = c.iso === selectedIso;
+    const chosen = peekIso ? c.iso === peekIso : c.iso === selectedIso;
     return <button
       key={c.iso}
       type="button"
@@ -480,7 +506,7 @@ function CountryTopFlower({ top, counts, selectedIso, live, onSelect }) {
       aria-selected={chosen}
       data-testid="country-top-row"
       onClick={() => onSelect(c)}
-      aria-label={`Number ${rank}, ${c.name}, ${c.dialCode}${members != null ? `, ${members} members` : ""}${live(c) ? "" : ", not live yet"}`}
+      aria-label={`Number ${rank}, ${c.name}, ${c.dialCode}${members != null ? `, ${countryRankAmount(words, members)}` : ""}${live(c) ? "" : ", not live yet"}`}
       className="v2-tap"
       style={{
         position: "absolute", left: `${(p.x / W) * 100}%`, top: p.y - p.d / 2, transform: "translateX(-50%)", width: i === 0 ? 120 : 106,
@@ -499,7 +525,7 @@ function CountryTopFlower({ top, counts, selectedIso, live, onSelect }) {
 // not be compared; here the seven are bars in rank order, then the race the
 // founder wants countries to run: who is next in line and how many members
 // it needs to enter the seven, and where your own country stands.
-function CountryRaceCard({ ranked, counts, selectedIso, onSelect }) {
+function CountryRaceCard({ ranked, counts, selectedIso, onSelect, words = countryRankWords("members", "all") }) {
   const top = ranked.slice(0, 7);
   const most = Math.max(1, ...top.map((c) => counts[c.iso] || 0));
   const next = ranked[7];
@@ -515,21 +541,56 @@ function CountryRaceCard({ ranked, counts, selectedIso, onSelect }) {
   return <div data-testid="country-race" style={{ marginTop: 6, background: T.surface, borderRadius: T.radiusMd, boxShadow: T.shadowCard, border: `1px solid ${T.line}`, overflow: "hidden" }}>
     <div style={{ padding: "12px 12px 8px", display: "flex", flexDirection: "column", gap: 7 }}>{top.map((c, i) => {
       const v = counts[c.iso] || 0;
-      return <div key={c.iso} data-testid="country-race-bar" style={{ display: "flex", alignItems: "center", gap: 8 }}><span style={{ width: 14, fontSize: 11, fontWeight: 800, color: i < 3 ? T.accent : T.inkFaint, textAlign: "right" }}>{i + 1}</span><FlagEmoji flag={c.flag} shape="circle" size={18} /><span style={{ flex: 1, height: 8, borderRadius: 4, background: T.surfaceAlt, overflow: "hidden" }}><span style={{ display: "block", height: "100%", width: `${v ? Math.max(4, (v / most) * 100) : 0}%`, borderRadius: 4, background: i < 3 ? T.accent : `rgba(${T.accentDeepRgb},0.35)` }} /></span><span style={{ minWidth: 34, textAlign: "right", fontSize: 12, fontWeight: 800, color: v ? T.ink : T.inkFaint }}>{v ? n(v) : "\u2013"}</span></div>;
-    })}<div style={{ fontSize: 11, color: T.inkFaint, fontWeight: 600, textAlign: "right" }}>members</div></div>
-    {next ? line(next, <><b style={{ color: T.ink }}>{next.name}</b> is next in line: <b style={{ color: T.accent }}>{n(need)} more {need === 1 ? "member" : "members"}</b> to enter the top 7.</>, "country-race-next") : null}
-    {mine && mine.iso !== (next && next.iso) ? line(mine, <><b style={{ color: T.ink }}>{mine.name}</b> is #{mineAt + 1}: {n(mineNeed)} more {mineNeed === 1 ? "member" : "members"} to reach the top 7.</>, "country-race-mine") : null}
+      return <div key={c.iso} data-testid="country-race-bar" style={{ display: "flex", alignItems: "center", gap: 8 }}><span style={{ width: 14, fontSize: 11, fontWeight: 800, color: i < 3 ? T.accent : T.inkFaint, textAlign: "right" }}>{i + 1}</span><FlagEmoji flag={c.flag} shape="circle" size={18} /><span style={{ flex: 1, height: 8, borderRadius: 4, background: T.surfaceAlt, overflow: "hidden" }}><span style={{ display: "block", height: "100%", width: `${v ? Math.max(4, (v / most) * 100) : 0}%`, borderRadius: 4, background: i < 3 ? T.accent : `rgba(${T.accentDeepRgb},0.35)` }} /></span><span style={{ minWidth: 34, textAlign: "right", fontSize: 12, fontWeight: 800, color: v ? T.ink : T.inkFaint }}>{v ? (words.money ? "\u20B9" + n(Math.round(v)) : n(v)) : "\u2013"}</span></div>;
+    })}<div style={{ fontSize: 11, color: T.inkFaint, fontWeight: 600, textAlign: "right" }}>{words.money ? "money sent, \u20B9" : words.many}</div></div>
+    {next ? line(next, <><b style={{ color: T.ink }}>{next.name}</b> is next in line: <b style={{ color: T.accent }}>{countryRankAmount(words, need)} more</b> to enter the top 7.</>, "country-race-next") : null}
+    {mine && mine.iso !== (next && next.iso) ? line(mine, <><b style={{ color: T.ink }}>{mine.name}</b> is #{mineAt + 1}: {countryRankAmount(words, mineNeed)} more to reach the top 7.</>, "country-race-mine") : null}
   </div>;
 }
-function CountryPickerScreen({ topCountries, countries, search, onSearch, onSelect, onClose, selectedIso }) {
-  const [counts, setCounts] = useState6(() => (typeof GloobalApi !== "undefined" && GloobalApi.peekPlatformCountryCounts ? GloobalApi.peekPlatformCountryCounts() : null));
+// One country's numbers, shown when its flag is tapped (24 Dec 2026, the
+// founder: "data comes when we tap the individual flag, to get more free
+// space and make it less crowded"). Its place, its figure, the gap to the
+// country above it, and for number 7 who is next in line. The tap no
+// longer picks the country: "Choose" here does, or tapping the flag again.
+function CountryPeekCard({ c, ranked, counts, words, period, onChoose, onClose }) {
+  const at = ranked ? ranked.findIndex((x) => x.iso === c.iso) : -1;
+  const v = counts ? counts[c.iso] || 0 : null;
+  const above = at > 0 ? ranked[at - 1] : null;
+  const below = at === 0 ? ranked[1] : null;
+  const next = at === 6 ? ranked[7] : null;
+  const val = (x) => (counts ? counts[x.iso] || 0 : 0);
+  const when = period === "all" ? "of all time" : "in the last 30 days";
+  const lines = [];
+  if (counts && above) lines.push(<><b style={{ color: T.accent }}>{countryRankAmount(words, Math.max(1, val(above) - v + 1))} more</b> to pass {above.name} for #{at}.</>);
+  if (counts && below) lines.push(<>Ahead of {below.name} by <b style={{ color: T.accent }}>{countryRankAmount(words, Math.max(0, v - val(below)))}</b>.</>);
+  if (counts && at < 0) lines.push(<>Not in the top 7 yet.</>);
+  if (counts && next) lines.push(<>{next.name} is next in line, {countryRankAmount(words, Math.max(1, v - val(next) + 1))} behind.</>);
+  return <div data-testid="country-peek" role="dialog" aria-label={`${c.name} numbers`} style={{ margin: "4px 2px 0", background: T.surface, borderRadius: T.radiusMd, boxShadow: T.shadowCard, border: `1px solid ${T.line}`, padding: "12px 12px 12px", animation: "quickPayIn 0.2s ease both" }}>
+    <div style={{ display: "flex", alignItems: "center", gap: 10 }}><FlagEmoji flag={c.flag} shape="circle" size={34} /><div style={{ flex: 1, minWidth: 0 }}><div style={{ fontSize: 15, fontWeight: 800, color: T.ink, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{at >= 0 ? `#${at + 1} ` : ""}{c.name}</div>{v != null ? <div data-testid="country-peek-value" style={{ fontSize: 12.5, color: T.inkSoft, fontWeight: 700 }}>{countryRankAmount(words, v)} {when}</div> : null}</div><button type="button" onClick={onClose} aria-label="Close numbers" className="v2-tap" style={{ width: 30, height: 30, borderRadius: "50%", border: "none", background: T.surfaceAlt, color: T.inkSoft, fontSize: 16, cursor: "pointer", flexShrink: 0 }}>{"\u00D7"}</button></div>
+    {lines.length ? <div data-testid="country-peek-lines" style={{ marginTop: 8, display: "flex", flexDirection: "column", gap: 4, fontSize: 12.5, color: T.inkSoft, fontWeight: 600, lineHeight: 1.4 }}>{lines.map((l, i) => <div key={i}>{l}</div>)}</div> : null}
+    <button type="button" data-testid="country-peek-choose" onClick={onChoose} className="v2-tap" style={{ marginTop: 10, width: "100%", height: 40, borderRadius: 999, border: "none", background: T.accent, color: "#fff", fontSize: 13.5, fontWeight: 800, cursor: "pointer", fontFamily: T.fontBody }}>Choose {c.name}</button>
+  </div>;
+}
+// rankBy: "joined" (new members in the last 30 days: sign-in, registration)
+// or "payments" (payments in the last 30 days: Send). filter: Coverage's
+// choice of Members, Payments or Money, for 30 days or all time.
+function CountryPickerScreen({ topCountries, countries, search, onSearch, onSelect, onClose, selectedIso, rankBy = "joined", filter = false }) {
+  const api = typeof GloobalApi !== "undefined" ? GloobalApi : null;
+  const [rank, setRank] = useState6(() => ({ metric: rankBy === "payments" ? "payments" : "members", period: "30d" }));
+  const [tables, setTables] = useState6(() => (api && api.peekCountryRanking ? { "30d": api.peekCountryRanking("30d"), all: api.peekCountryRanking("all") } : {}));
+  // Members of all time, from the older count, for a server that cannot rank yet.
+  const [fallback, setFallback] = useState6(() => (api && api.peekPlatformCountryCounts ? api.peekPlatformCountryCounts() : null));
   useEffect6(() => {
     let live = true;
-    if (typeof GloobalApi !== "undefined" && GloobalApi.getPlatformCountryCounts) {
-      GloobalApi.getPlatformCountryCounts().then((c) => { if (live && c) setCounts(c); }).catch(() => {});
-    }
+    if (api && api.getCountryRanking) api.getCountryRanking(rank.period).then((d) => { if (live && d) setTables((t) => ({ ...t, [rank.period]: d })); }).catch(() => {});
+    if (api && api.getPlatformCountryCounts && !fallback) api.getPlatformCountryCounts().then((c) => { if (live && c) setFallback(c); }).catch(() => {});
     return () => { live = false; };
-  }, []);
+  }, [rank.period]);
+  const [peekIso, setPeekIso] = useState6(null);
+  const table = tables[rank.period];
+  const tableCounts = table && table[rank.metric] && Object.values(table[rank.metric]).some((v) => v > 0) ? table[rank.metric] : null;
+  const counts = tableCounts || (!table && fallback ? fallback : null);
+  const words = tableCounts ? countryRankWords(rank.metric, rank.period) : countryRankWords("members", "all");
   const q = search.trim().toLowerCase();
   const filtered = q ? (typeof countrySearch === "function" ? countrySearch(countries, search) : countries.filter((c) => countryMatches(c, search))) : [];
   const top = countryPickerTopSeven(countries, topCountries, counts);
@@ -548,7 +609,7 @@ function CountryPickerScreen({ topCountries, countries, search, onSearch, onSele
       aria-selected={isActive}
       onClick={() => onSelect(c)}
       data-testid={rank ? "country-top-row" : "country-row"}
-      aria-label={`${rank ? `Number ${rank}, ` : ""}${c.name}, ${c.dialCode}${members != null && rank ? `, ${members} members` : ""}${live(c) ? "" : ", not live yet"}`}
+      aria-label={`${rank ? `Number ${rank}, ` : ""}${c.name}, ${c.dialCode}${members != null && rank ? `, ${countryRankAmount(words, members)}` : ""}${live(c) ? "" : ", not live yet"}`}
       className="v2-row"
       style={{
         width: "100%", display: "flex", alignItems: "center", gap: 12, padding: "11px 12px", border: isActive ? `1.5px solid ${T.accent}` : "1.5px solid transparent",
@@ -559,7 +620,7 @@ function CountryPickerScreen({ topCountries, countries, search, onSearch, onSele
       fontSize: 12, fontWeight: 800, color: rank <= 3 ? "#fff" : T.inkSoft, background: rank <= 3 ? T.accent : T.surfaceAlt
     }}>{rank}</span> : null}<FlagEmoji flag={c.flag} size={30} radius={9} dropShadow={`drop-shadow(0 1px 3px rgba(${T.accentDeepRgb},0.12))`} /><span style={{ flex: 1, minWidth: 0 }}><span style={{
       display: "block", fontSize: 14.5, color: T.ink, fontWeight: 700, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap"
-    }}>{c.name}</span>{!live(c) ? <span style={{ display: "block", fontSize: 11.5, color: T.inkFaint, fontWeight: 600 }}>not live yet</span> : null}{rank && members != null ? <span style={{ display: "block", fontSize: 12, color: T.inkFaint, fontWeight: 600 }}>{members ? `${members.toLocaleString("en-IN")} ${members === 1 ? "member" : "members"}` : "Be the first"}</span> : null}</span><span style={{
+    }}>{c.name}</span>{!live(c) ? <span style={{ display: "block", fontSize: 11.5, color: T.inkFaint, fontWeight: 600 }}>not live yet</span> : null}{rank && members != null ? <span style={{ display: "block", fontSize: 12, color: T.inkFaint, fontWeight: 600 }}>{members ? countryRankAmount(words, members) : "Be the first"}</span> : null}</span><span style={{
       fontSize: 13, color: T.inkSoft, fontWeight: 700, flexShrink: 0
     }}>{c.dialCode}</span></button>;
   };
@@ -630,9 +691,9 @@ function CountryPickerScreen({ topCountries, countries, search, onSearch, onSele
   /></div></div><div style={{ flex: 1, minHeight: 0, overflowY: "auto", padding: "16px 14px 24px" }}>{q ? (filtered.length === 0 ? <div style={{ padding: 32, textAlign: "center", color: T.inkFaint, fontSize: 13 }}>
             No country matches {"\u201C"}{search.trim()}{"\u201D"}. Try its name, or its dialling code.
           </div> : <div role="listbox" aria-label="Choose a country" style={{ display: "flex", flexDirection: "column", gap: 4 }}>{filtered.map((c) => row(c, 0))}</div>) : <>
-      <style>{`@keyframes quickPayIn { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }`}</style><div style={{ padding: "0 4px 14px", textAlign: "center" }}><div style={{ fontSize: 15, fontWeight: 800, color: T.ink }}>Top 7 on <GloobalWordmark /></div><div style={{ fontSize: 12, color: T.inkFaint, fontWeight: 600, marginTop: 2 }}>{counts ? "Ranked by members. Bring your people to climb." : "Most used countries."}</div></div>
-      <CountryTopFlower top={top} counts={counts} selectedIso={selectedIso} live={live} onSelect={onSelect} />
-      {ranked ? <CountryRaceCard ranked={ranked} counts={counts} selectedIso={selectedIso} onSelect={onSelect} /> : null}
+      <style>{`@keyframes quickPayIn { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }`}</style><div style={{ padding: "0 4px 14px", textAlign: "center" }}><div style={{ fontSize: 15, fontWeight: 800, color: T.ink }}>Top 7 on <GloobalWordmark /></div><div style={{ fontSize: 12, color: T.inkFaint, fontWeight: 600, marginTop: 2 }}>{counts ? `${words.title}.` : table ? `No ${words.money ? "money sent" : words.many} yet${rank.period === "all" ? "" : " in the last 30 days"}. Be the first.` : "Most used countries."}</div></div>
+      {filter ? <CountryRankFilter metric={rank.metric} period={rank.period} onChange={setRank} /> : null}<CountryTopFlower top={top} counts={counts} selectedIso={selectedIso} peekIso={peekIso} live={live} onSelect={(c) => (peekIso === c.iso ? onSelect(c) : setPeekIso(c.iso))} words={words} />
+      {peekIso && top.some((c) => c.iso === peekIso) ? <CountryPeekCard c={top.find((c) => c.iso === peekIso)} ranked={ranked} counts={counts} words={words} period={rank.period} onChoose={() => onSelect(top.find((c) => c.iso === peekIso))} onClose={() => setPeekIso(null)} /> : <div data-testid="country-peek-hint" style={{ textAlign: "center", fontSize: 12, color: T.inkFaint, fontWeight: 600, marginTop: -4 }}>Tap a flag to see its numbers</div>}
       {chosen && !ranked ? <><div style={{ padding: "16px 4px 8px", fontSize: 12, fontWeight: 800, color: T.inkFaint, letterSpacing: 0.3, textTransform: "uppercase" }}>Your choice</div>{row(chosen, 0)}</> : null}
       <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 8, marginTop: 18, padding: "13px 0", borderRadius: T.radiusMd, border: `1px dashed ${T.line}`, color: T.inkSoft, fontSize: 12.5, fontWeight: 700 }}><Globe2 size={14} color={T.accent} />Search for any of the other {others} countries</div>
     </>}</div></div>;

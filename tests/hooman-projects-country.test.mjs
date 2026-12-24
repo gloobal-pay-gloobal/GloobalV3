@@ -220,7 +220,7 @@ describe("the number on the card counts what the list shows", () => {
     // would have rendered the picker underneath the screen that asked for it
     // — a tap that appears to do nothing.
     const src = code(SCREEN);
-    const at = src.indexOf("{showHoomanCountryPicker && (");
+    const at = src.indexOf("{showHoomanCountryPicker && <div");
     assert.ok(at > 0, "the projects country picker is gone");
     const z = Number((src.slice(at, at + 1500).match(/zIndex: (\d+)/) || [])[1]);
     assert.ok(z > 340, `the picker sits at z-index ${z}, under the projects screen (340)`);

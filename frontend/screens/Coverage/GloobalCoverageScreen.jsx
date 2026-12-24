@@ -1417,42 +1417,18 @@ function GloobalCoverageScreen({ onClose, dialCountry, sendHistory: sendHistoryP
       // still mounted once Send Money opens over the top of this one.
       if (project && onContributeToProject) onContributeToProject({ project, showName });
     }}
-  />{showHoomanCountryPicker && (() => {
-    const q = hoomanCountryQuery.trim();
-    const matches = COVERAGE_ALL_COUNTRIES.filter((c) => countryMatches(c, hoomanCountryQuery));
-    // dialCountry is the country this ACCOUNT is registered in — not the one
-    // the screen is showing, which is what the person is here to change.
-    // Absent on an account that has not finished registering, and then the
-    // section is simply not drawn rather than guessed at.
-    const mine = dialCountry ? COVERAGE_ALL_COUNTRIES.find((c) => c.code === dialCountry.iso) : null;
-    // The pinned country is not repeated below it. A row that appears twice,
-    // both times with the same tick beside it, reads as a glitch rather than
-    // as a shortcut — and the second section is honestly titled for what is
-    // actually in it rather than claiming to be "all" while one is missing.
-    const rest = mine ? matches.filter((c) => c.code !== mine.code) : matches;
-    const row = (c, pinned) => <button
-      key={(pinned ? "mine-" : "all-") + c.code}
-      onClick={() => pickHoomanCountry(c.code)}
-      className="v2-tap"
-      aria-label={`${c.name}${c.code === country.code ? ", showing now" : ""}`}
-      style={{ width: "100%", display: "flex", alignItems: "center", gap: 12, padding: "11px 16px", border: "none", background: c.code === country.code ? T.accentSoft : "none", cursor: "pointer", textAlign: "left" }}
-    ><FlagEmoji flag={c.flag} size={30} shape="circle" /><span style={{ flex: 1, minWidth: 0, fontSize: 13.5, fontWeight: 700, color: c.code === country.code ? T.accent : T.ink, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{c.name}</span>{c.code === country.code && <Check5 size={16} color={T.accent} style={{ flexShrink: 0 }} />}</button>;
-    return <div style={{ position: "fixed", inset: 0, zIndex: 352, background: T.bg, display: "flex", flexDirection: "column", overflow: "hidden" }}><div style={{ display: "flex", alignItems: "center", gap: 12, padding: "calc(18px + env(safe-area-inset-top, 0px)) 18px 14px", flexShrink: 0 }}><NavBackButton onClick={() => {
-      setShowHoomanCountryPicker(false);
-      setHoomanCountryQuery("");
-    }} /><span style={{ fontSize: 16, fontWeight: 800, color: T.ink, fontFamily: T.fontDisplay }}>Choose a country</span></div><div style={{ padding: "0 18px 14px", flexShrink: 0 }}><div style={{ display: "flex", alignItems: "center", gap: 8, borderRadius: T.radiusMd, background: T.surfaceAlt, padding: "10px 14px" }}><Search5 size={16} color={T.inkFaint} style={{ flexShrink: 0 }} /><input
-      type="text"
-      value={hoomanCountryQuery}
-      onChange={(e) => setHoomanCountryQuery(e.target.value)}
-      placeholder="Search countries"
-      aria-label="Search countries"
-      style={{ flex: 1, minWidth: 0, border: "none", outline: "none", background: "none", fontSize: 14, color: T.ink, fontFamily: "inherit" }}
-    />{hoomanCountryQuery && <button onClick={() => setHoomanCountryQuery("")} aria-label="Clear country search" style={{ border: "none", background: "none", cursor: "pointer", padding: 0, display: "flex", flexShrink: 0 }}><X5 size={14} color={T.inkFaint} /></button>}</div></div><div style={{ flex: 1, minHeight: 0, overflowY: "auto", WebkitOverflowScrolling: "touch", padding: "0 18px 30px", display: "flex", flexDirection: "column", gap: 14 }}>{
-      /* Hidden while searching: somebody typing a name is looking for a
-         particular country, and a pinned row above the results is one more
-         thing to read past. */
-    }{!q && mine && <div><div style={{ fontSize: 11, fontWeight: 800, color: T.inkFaint, textTransform: "uppercase", letterSpacing: 0.4, margin: "0 0 7px 2px" }}>Your country</div><div style={{ borderRadius: T.radiusLg, background: T.surface, boxShadow: T.shadowCard, overflow: "hidden" }}>{row(mine, true)}</div></div>}<div>{!q && <div style={{ fontSize: 11, fontWeight: 800, color: T.inkFaint, textTransform: "uppercase", letterSpacing: 0.4, margin: "0 0 7px 2px" }}>{mine ? "Everywhere else" : "All countries"}</div>}<div style={{ borderRadius: T.radiusLg, background: T.surface, boxShadow: T.shadowCard, overflow: "hidden" }}>{rest.length === 0 ? <div style={{ padding: "20px 16px", textAlign: "center", fontSize: 12, color: T.inkFaint }}>No countries match "{q}"</div> : rest.map((c) => row(c, false))}</div></div></div></div>;
-  })()}</div>}{
+  />{showHoomanCountryPicker && <div data-testid="coverage-country-picker" style={{ position: "fixed", inset: 0, zIndex: 352 }}><CountryPickerScreen
+    // The same top-7 list as everywhere else (24 Dec 2026), with Coverage's
+    // own filter: rank by members, payments or money, for 30 days or all time.
+    filter
+    topCountries={TOP_COUNTRIES}
+    countries={ALL_COUNTRIES}
+    search={hoomanCountryQuery}
+    onSearch={setHoomanCountryQuery}
+    selectedIso={country.code}
+    onSelect={(c) => pickHoomanCountry(c.iso)}
+    onClose={() => { setShowHoomanCountryPicker(false); setHoomanCountryQuery(""); }}
+  /></div>}</div>}{
     /* Spending breakdown — every country, each in its own currency
        (not mine converted awkwardly into theirs as a display
        gimmick — a genuine conversion, same convert() used

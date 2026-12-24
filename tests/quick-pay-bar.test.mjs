@@ -87,7 +87,7 @@ test("twelve ID symbols check at once, Paste checks at once", () => {
 test("a number abroad: the flag chip picks the country code", () => {
   const s = bar();
   assert.match(s, /onClick=\{\(\) => setPicking\(true\)\}/);
-  assert.match(s, /<CountryPickerScreen\s+topCountries=\{TOP_COUNTRIES\}/);
+  assert.match(s, /<CountryPickerScreen\s+rankBy=\"payments\"\s+topCountries=\{TOP_COUNTRIES\}/);
   assert.match(s, /quickPayMobile\(what\.value, dialCountry \? dialCountry\.dialCode : dialCode\)/);
   const c = classify();
   assert.equal(c.quickPayMobile("07700900123", "+44"), "+447700900123", "a leading 0 is dropped before the code");

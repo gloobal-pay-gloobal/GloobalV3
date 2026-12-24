@@ -875,6 +875,12 @@ export async function installApi(context, options = {}) {
       const wanted = url.searchParams.get("symbolId") || url.searchParams.get("identifier");
       return json(200, { available: !byIdentifier(wanted) });
     }
+    if (pathname === "/api/stats/countries") {
+      const all = url.searchParams.get("period") === "all";
+      return json(200, all
+        ? { period: "all", currency: "INR", members: { IN: 61, JP: 4, GB: 3, MX: 1 }, payments: { IN: 410, JP: 38, GB: 21, PH: 9, MX: 4 }, money: { IN: 1840000, JP: 520000, GB: 260000, PH: 41000, MX: 12000 } }
+        : { period: "30d", days: 30, currency: "INR", members: { IN: 9, PH: 7, JP: 6, NG: 4, GB: 3, BR: 3, MX: 2, US: 1 }, payments: { JP: 31, IN: 28, PH: 14, GB: 9, AE: 6, US: 5, SG: 4, MX: 2 }, money: { JP: 410000, GB: 190000, IN: 160000, AE: 98000, US: 76000, SG: 52000, PH: 21000, MX: 6000 } });
+    }
     if (pathname === "/api/stats") return json(200, { totalUsers: 85, byCountry: { IN: 61, JP: 4, GB: 3, MX: 1 } });
 
     // --- money ---

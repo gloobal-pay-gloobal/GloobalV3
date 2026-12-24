@@ -129,9 +129,11 @@ describe("Send uses the full-screen country list", () => {
     assert.doesNotMatch(src, /className="country-menu"/, "the pop-over list is back");
     assert.match(src, /onSelect=\{\(c\) => selectSearchCountry\(c\)\}/);
   });
-  test("seven on show, ranked by members; the rest by search", () => {
+  test("seven on show, ranked by recent activity (members of all time on an older server); the rest by search", () => {
     assert.match(picker, /const top = countryPickerTopSeven\(countries, topCountries, counts\);/);
-    assert.match(picker, /GloobalApi\.getPlatformCountryCounts\(\)/);
+    assert.match(picker, /api\.getCountryRanking\(rank\.period\)/);
+    assert.match(picker, /api\.getPlatformCountryCounts\(\)/);
+    assert.match(src, /rankBy="payments"/, "Send ranks by payments");
     assert.match(picker, /Search for any of the other \{others\} countries/);
   });
   test("the seven are drawn as a flower: number 1 in the middle, 2 to 7 around it", () => {
@@ -140,11 +142,13 @@ describe("Send uses the full-screen country list", () => {
     assert.match(all, /if \(i === 0\) return \{ x: cx, y: cy, d: big \};/);
     assert.match(all, /const a = \(-90 \+ \(i - 1\) \* 60\) \* Math\.PI \/ 180;/);
   });
-  test("the numbers are in one card: the seven as bars, next in line, your country", () => {
-    assert.match(picker, /\{ranked \? <CountryRaceCard ranked=\{ranked\}/);
+  test("a flag's numbers come on a tap, in one small card; Choose (or a second tap) picks it", () => {
+    assert.match(picker, /onSelect=\{\(c\) => \(peekIso === c\.iso \? onSelect\(c\) : setPeekIso\(c\.iso\)\)\}/);
+    assert.match(picker, /<CountryPeekCard c=\{top\.find/);
+    assert.ok(!/<CountryRaceCard /.test(picker), "the bars card is back on the list");
     const all = code("frontend/components/dialogs/registerLogin.jsx");
-    assert.match(all, /const need = next \? Math\.max\(1, \(counts\[top\[6\]\.iso\] \|\| 0\) - \(counts\[next\.iso\] \|\| 0\) \+ 1\) : 0;/);
-    assert.match(all, /is next in line: /);
+    assert.match(all, /is next in line, /);
+    assert.match(all, /to pass \{above\.name\} for #\{at\}/);
   });
   test("a row carries a name and a dialling code, not just a flag", () => {
     assert.match(picker, /\{c\.name\}<\/span>/);

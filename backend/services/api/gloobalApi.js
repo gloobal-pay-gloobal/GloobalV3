@@ -1037,6 +1037,27 @@ var GloobalApi = {
     return stats.byCountry;
   },
 
+  // The top 7's ranking ({ members, payments, money }, each { IN: n, … })
+  // for period "30d" or "all", kept ten minutes like the counts above.
+  // null when the server can't say (an older server: the list then falls
+  // back to members of all time).
+  peekCountryRanking(period = "30d") {
+    const kept = (this._countryRanking || {})[period];
+    return kept && Date.now() - kept.at < 10 * 60e3 ? kept.data : null;
+  },
+  async getCountryRanking(period = "30d") {
+    const kept = this.peekCountryRanking(period);
+    if (kept) return kept;
+    try {
+      const data = await gloobalApiClient.get(`/api/stats/countries?period=${period === "all" ? "all" : "30d"}`, { timeoutMs: GLOOBAL_API_COLD_START_TIMEOUT_MS });
+      if (!data || typeof data.members !== "object") return null;
+      this._countryRanking = { ...(this._countryRanking || {}), [period]: { at: Date.now(), data } };
+      return data;
+    } catch (e) {
+      return null;
+    }
+  },
+
   async getPlatformUserCount() {
     const stats = await this._fetchPlatformStats();
     return stats ? stats.total : null;

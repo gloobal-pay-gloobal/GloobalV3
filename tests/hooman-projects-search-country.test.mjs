@@ -199,36 +199,32 @@ describe("Hooman Projects: searching, choosing a country, choosing a category", 
     await tap(page.getByRole("button", { name: /Change country/i }).first());
     await page.waitForTimeout(1300);
 
+    // Since 24 Dec 2026 it is the same top-7 list as everywhere else, with
+    // Coverage's own filter, and still nothing about "unlocked".
+    await page.getByTestId("coverage-country-picker").waitFor({ timeout: 10000 });
+    await page.getByTestId("country-rank-filter").waitFor();
     const text = await screen();
-    assert.match(text, /Choose a country/, "the chip did not open the projects picker");
-    assert.match(text, /YOUR COUNTRY|Your country/i, "the account's own country is not pinned");
     assert.ok(!/unlocked/i.test(text), "the Coverage picker's unlock language is on a projects screen");
   });
 
-  test("the pinned country is not listed twice", async () => {
-    // It was, with the same tick beside both, which reads as a glitch rather
-    // than as a shortcut.
-    // Counted by aria-label, not textContent: a row is a flag followed by a
-    // name, so its text reads "🇮🇳India" and an equality test on it finds
-    // nothing while happily reporting success.
-    const indiaRows = await page.evaluate(() =>
-      [...document.querySelectorAll("button")]
-        .filter((b) => /^India(,|$)/.test(b.getAttribute("aria-label") || "")).length
-    );
-    assert.equal(indiaRows, 1, `India appears ${indiaRows} times in the picker`);
+  test("the flag chip's country is shown as chosen", async () => {
+    const chosen = await page.evaluate(() =>
+      [...document.querySelectorAll('[data-testid="country-top-row"][aria-selected="true"]')].map((b) => b.getAttribute("aria-label")));
+    assert.equal(chosen.length, 1);
+    assert.match(chosen[0], /India/);
   });
 
   test("picking a country changes the list and stays on the screen", async () => {
-    await page.getByLabel("Search countries").fill("Nigeria");
+    await page.getByPlaceholder("Search country or code").fill("Nigeria");
     await page.waitForTimeout(800);
     calls.length = 0;
-    await tap(page.getByRole("button", { name: /^Nigeria$/ }).first());
+    await tap(page.getByTestId("country-row").first());
     await page.waitForTimeout(2200);
 
     assert.equal(calls.at(-1).iso, "NG", "the country did not reach the request");
 
     const text = await screen();
-    assert.ok(!/Choose a country/.test(text), "the picker stayed open");
+    assert.equal(await page.getByTestId("coverage-country-picker").count(), 0, "the picker stayed open");
     // Still on Hooman Projects — not dropped back onto Coverage, which is
     // what the old picker felt like.
     assert.match(text, /Categories/, "the picker navigated away from Hooman Projects");

@@ -494,7 +494,25 @@ function CountryTopFlower({ top, counts, selectedIso, peekIso = null, live, onSe
     const a = (-90 + (i - 1) * 60) * Math.PI / 180;
     return { x: cx + ring * Math.cos(a), y: cy + ring * Math.sin(a), d: small };
   };
-  return <div data-testid="country-top-seven" role="listbox" aria-label="Top 7 countries" style={{ position: "relative", width: W, maxWidth: "100%", height: H, margin: "0 auto" }}>{top.map((c, i) => {
+  // THE SIX GO ROUND (25 Dec 2026, the founder: "can we rotate those
+  // flags"). Every few seconds the ring turns one place, along the circle,
+  // and rests, so a flag is never a moving target when someone taps it.
+  // Each flag turns back by the same amount, so flags and names stay
+  // upright. It stops while a country's card is open (the tapped flag
+  // stays where it was tapped) and never runs for reduced motion.
+  const [turn, setTurn] = useState6(0);
+  useEffect6(() => {
+    if (peekIso) return undefined;
+    let still = false;
+    try { still = window.matchMedia("(prefers-reduced-motion: reduce)").matches; } catch (e) { /* old browser */ }
+    if (still) return undefined;
+    const t = setInterval(() => setTurn((n) => n + 1), 3200);
+    return () => clearInterval(t);
+  }, [peekIso]);
+  const deg = turn * 60;
+  const spin = "transform 0.9s cubic-bezier(.45,0,.2,1)";
+  return <div data-testid="country-top-seven" role="listbox" aria-label="Top 7 countries" style={{ position: "relative", width: W, maxWidth: "100%", height: H, margin: "0 auto" }}>{top[0] ? flag(top[0], 0) : null}<div data-testid="country-top-ring" data-turn={turn} style={{ position: "absolute", inset: 0, pointerEvents: "none", transformOrigin: `50% ${cy}px`, transform: `rotate(${deg}deg)`, transition: spin }}>{top.slice(1).map((c, j) => flag(c, j + 1))}</div></div>;
+  function flag(c, i) {
     const p = at(i);
     const rank = i + 1;
     const members = counts ? counts[c.iso] || 0 : null;
@@ -509,7 +527,7 @@ function CountryTopFlower({ top, counts, selectedIso, peekIso = null, live, onSe
       aria-label={`Number ${rank}, ${c.name}, ${c.dialCode}${members != null ? `, ${countryRankAmount(words, members)}` : ""}${live(c) ? "" : ", not live yet"}`}
       className="v2-tap"
       style={{
-        position: "absolute", left: `${(p.x / W) * 100}%`, top: p.y - p.d / 2, transform: "translateX(-50%)", width: i === 0 ? 120 : 106,
+        position: "absolute", pointerEvents: "auto", left: `${(p.x / W) * 100}%`, top: p.y - p.d / 2, transform: i === 0 ? "translateX(-50%)" : `translateX(-50%) rotate(${-deg}deg)`, transformOrigin: `50% ${p.d / 2}px`, transition: i === 0 ? undefined : spin, width: i === 0 ? 120 : 106,
         display: "flex", flexDirection: "column", alignItems: "center", gap: 4, border: "none", background: "none", padding: 0, cursor: "pointer", fontFamily: T.fontBody
       }}
     ><span style={{ position: "relative", width: p.d, height: p.d, borderRadius: "50%", background: "#fff", padding: 4, boxSizing: "border-box",
@@ -518,7 +536,7 @@ function CountryTopFlower({ top, counts, selectedIso, peekIso = null, live, onSe
       display: "inline-flex", alignItems: "center", justifyContent: "center", fontSize: 11.5, fontWeight: 800,
       color: rank <= 3 ? "#fff" : T.inkSoft, background: rank <= 3 ? T.accent : "#fff", border: rank <= 3 ? "2px solid #fff" : `1px solid ${T.line}`, boxShadow: "0 1px 4px rgba(0,0,0,0.15)"
     }}>{rank}</span></span><span style={{ maxWidth: "100%", fontSize: i === 0 ? 13.5 : 11.5, fontWeight: 800, color: T.ink, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{c.name}</span></button>;
-  })}</div>;
+  }
 }
 // The numbers, in one place under the flower (24 Dec 2026: "show the data in
 // a better way"). Scattered under seven flags round a circle, 61 and 4 could
@@ -675,7 +693,9 @@ function CountryPickerScreen({ topCountries, countries, search, onSearch, onSele
       border: `1px solid ${T.line}`
     }}
   ><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke={T.inkFaint} strokeWidth="2.4"><circle cx="11" cy="11" r="7" /><path d="M21 21l-4.3-4.3" strokeLinecap="round" /></svg><input
-    autoFocus
+    // No auto-focus (25 Dec 2026, the founder): the keyboard covered the top
+    // 7 the moment the picker opened. It comes up when the search is tapped.
+    data-testid="country-search"
     value={search}
     onChange={(e) => onSearch(e.target.value)}
     placeholder="Search country or code"

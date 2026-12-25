@@ -42,54 +42,8 @@ var PAYMENT_UNLOCK_HEAD_IN = "linear-gradient(135deg,#064E3B 0%,#047857 55%,#0FA
 // it becomes. Shrink only the head and the money appears to shrink as the
 // card turns, which is the one thing a reward screen must never look like.
 var PAYMENT_UNLOCK_FIGURE_COUPON = 26;
-var PAYMENT_UNLOCK_FIGURE_HEAD = 30;
+var PAYMENT_UNLOCK_FIGURE_HEAD = 46;
 
-// The line over the share, which used to be the single word "Nice one" on
-// every reveal a person ever saw.
-//
-// Every line here says the same thing the old one did — something came back
-// — and NONE of them states or implies a figure. The amount and the rate are
-// two lines above, from the server's own record; a headline that said "a lot"
-// or "a good one" would be this screen deciding how much twelve rupees is.
-// That is the whole constraint on anything added to this list.
-var PAYMENT_UNLOCK_HEADLINES = [
-  "Nice one",
-  "That came back",
-  "Some of it returned",
-  "Back to you",
-  "There it is",
-  "Yours again",
-  "A little came home",
-  "Look at that",
-  "Worth the tap",
-  "Small, and yours",
-  "That one paid you"
-];
-// A shuffle bag, not a random pick. Random repeats — roughly one reveal in
-// twelve would show the line the person just saw, which reads as a bug in a
-// screen whose whole job is to feel like a small event. The bag hands out
-// every line once before any of them comes round again.
-var paymentUnlockHeadlineBag = [];
-var paymentUnlockLastHeadline = null;
-
-function paymentUnlockNextHeadline(random = Math.random) {
-  if (!paymentUnlockHeadlineBag.length) {
-    paymentUnlockHeadlineBag = PAYMENT_UNLOCK_HEADLINES.slice();
-    for (let i = paymentUnlockHeadlineBag.length - 1; i > 0; i--) {
-      const j = Math.floor(random() * (i + 1));
-      const swap = paymentUnlockHeadlineBag[i];
-      paymentUnlockHeadlineBag[i] = paymentUnlockHeadlineBag[j];
-      paymentUnlockHeadlineBag[j] = swap;
-    }
-    // A refilled bag can still hand out the line the last bag ended on. Move
-    // it to the far end rather than reshuffling, which could do it again.
-    if (paymentUnlockHeadlineBag[paymentUnlockHeadlineBag.length - 1] === paymentUnlockLastHeadline && paymentUnlockHeadlineBag.length > 1) {
-      paymentUnlockHeadlineBag.unshift(paymentUnlockHeadlineBag.pop());
-    }
-  }
-  paymentUnlockLastHeadline = paymentUnlockHeadlineBag.pop();
-  return paymentUnlockLastHeadline;
-}
 // The four ways to say thanks, and what the server calls them.
 var PAYMENT_UNLOCK_THANKS = [["heart", HeartUnlock, "#E11D48", "Heart"], ["star", StarUnlock, "#F59E0B", "Star"], ["thumbs", ThumbsUnlock, "#0E7C86", "Thumbs up"], ["coffee", CoffeeUnlock, "#8B5E34", "Coffee"]];
 
@@ -141,7 +95,6 @@ function PaymentUnlock({ receipt, onClose, onViewShareReceipt, onToast }) {
   const [saving, setSaving] = useState39(false);
   // "question" | "share"
   const [face, setFace] = useState39("question");
-  const [headline] = useState39(() => paymentUnlockNextHeadline());
   const [turning, setTurning] = useState39(false);
   const [keep, setKeep] = useState39("grow"); // "grow" | "adding" | "added"
   const [thanked, setThanked] = useState39(null);
@@ -262,6 +215,131 @@ function PaymentUnlock({ receipt, onClose, onViewShareReceipt, onToast }) {
   const PartIcon = question && question.item.icon;
   const hint = receipt && receipt.hoomanHint;
 
+  // ── The share, full screen (25 Dec 2026, the founder chose "A") ─────────
+  // A green sky over a line of soil, a sprout coming up through it: the
+  // share is planted, and grows. Under it, who planted it and how much.
+  // At the bottom, thanks (they send, as before) and the two choices:
+  // Add to balance claims it now; Keep it growing leaves it planted.
+  const claimNow = async () => {
+    if (keep !== "grow") return;
+    const me = typeof gloobalCurrentSymbolId === "function" ? gloobalCurrentSymbolId() : null;
+    if (!me || !transactionId) { onToast?.("Sign in to move it to your balance"); return; }
+    setKeep("adding");
+    try {
+      const out = await GloobalApi.claimPaymentShare(me, transactionId);
+      setKeep("added");
+      onToast?.(out.claimed > 0 ? `${geuLensBarMoney(out.claimed, out.currency || shareCurrency, lens, viewerCurrency)} added to your balance` : "Nothing to add yet");
+      if (typeof window !== "undefined") window.dispatchEvent(new Event("gloobal:balanceChanged"));
+    } catch (error) {
+      setKeep("grow");
+      onToast?.((error && error.message) || "Couldn't add it just now");
+    }
+  };
+  const sendThanks = async (kind) => {
+    if (thanked === kind) return;
+    const before = thanked;
+    setThanked(kind);
+    try {
+      await GloobalApi.sendPaymentThanks(transactionId, kind);
+    } catch (error) {
+      setThanked(before);
+      onToast?.("Couldn't send that just now");
+    }
+  };
+  if (face === "share") {
+    const firstName = String(payeeName).split(" ")[0] || payeeName;
+    const thankedLabel = thanked ? (PAYMENT_UNLOCK_THANKS.find((t) => t[0] === thanked) || [])[3] : null;
+    return (
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Your Creator Share"
+        data-testid="payment-unlock"
+        style={{ position: "fixed", inset: 0, zIndex: 540, display: "flex", flexDirection: "column", background: T.surface, color: T.ink, fontFamily: T.fontBody, animation: "unlock-fade 0.3s ease" }}
+      >
+        <style>{`
+          @keyframes unlock-fade { from { opacity: 0; } to { opacity: 1; } }
+          @keyframes unlock-sprout { from { transform: translateY(26px) scale(0.6); opacity: 0; } to { transform: none; opacity: 1; } }
+          @media (prefers-reduced-motion: reduce) { [data-unlock-sprout] { animation: none !important; } }
+        `}</style>
+        <GoldenRainField active />
+        <div data-testid="unlock-face-share" style={{ flex: 1.05, position: "relative", background: "linear-gradient(180deg,#ECFDF5 0%,#D1FAE5 100%)", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "flex-end", padding: "0 20px", overflow: "hidden" }}>
+          <button
+            type="button"
+            onClick={onViewShareReceipt}
+            data-testid="unlock-view-share-receipt"
+            style={{ position: "absolute", top: "calc(14px + env(safe-area-inset-top, 0px))", left: 20, height: 40, padding: "0 14px", borderRadius: 999, border: "none", background: "rgba(255,255,255,0.75)", color: "#0B7A57", fontSize: 13, fontWeight: 800, cursor: "pointer" }}
+          >
+            Receipt
+          </button>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close"
+            style={{ position: "absolute", top: "calc(14px + env(safe-area-inset-top, 0px))", right: 20, width: 40, height: 40, borderRadius: "50%", border: "none", background: "rgba(255,255,255,0.75)", color: T.ink, fontSize: 18, fontWeight: 800, cursor: "pointer" }}
+          >
+            {"\u00D7"}
+          </button>
+          <div data-unlock-sprout aria-hidden="true" style={{ fontSize: 104, lineHeight: 1, marginBottom: -14, animation: "unlock-sprout 0.6s cubic-bezier(.2,.9,.3,1.2) both" }}>{"\u{1F331}"}</div>
+          <div aria-hidden="true" style={{ alignSelf: "stretch", margin: "0 -20px", height: 44, background: "linear-gradient(180deg,#8B5A2B 0%,#6B4423 100%)", borderTopLeftRadius: "50% 30px", borderTopRightRadius: "50% 30px" }} />
+        </div>
+        <div style={{ flex: 1, display: "flex", flexDirection: "column", textAlign: "center", padding: "22px 20px calc(18px + env(safe-area-inset-bottom, 0px))" }}>
+          <div data-testid="unlock-headline" style={{ fontSize: 14, fontWeight: 700, color: T.inkFaint }}>{`${payeeName} planted this for you`}</div>
+          <div data-testid="unlock-earned" style={{ fontFamily: T.fontDisplay, fontSize: PAYMENT_UNLOCK_FIGURE_HEAD, fontWeight: 800, color: "#0B7A57", letterSpacing: -2, lineHeight: 1.1, fontVariantNumeric: "tabular-nums" }}>
+            {shareParts ? shareFigure(PAYMENT_UNLOCK_FIGURE_HEAD) : "Nothing this time"}
+          </div>
+          {/* One line under the amount (25 Dec 2026, the founder: "too much
+              text"). What share of the payment it is, and that it grows
+              where it is until claimed. The Hooman Score already said
+              "Saved" on the question; it isn't repeated here. */}
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 8, marginTop: 8, flexWrap: "wrap" }}>
+            <span data-testid="unlock-rate" style={{ padding: "5px 10px", borderRadius: 999, background: T.positiveSoft, color: "#0B7A57", fontSize: 12.5, fontWeight: 800 }}>{`${shareRate.toFixed(2).replace(/\.?0+$/, "")}% back`}</span>
+            <span data-testid="unlock-grows" style={{ fontSize: 13, fontWeight: 600, color: T.inkSoft }}>Grows in My Assets until you claim it</span>
+          </div>
+          <div style={{ flex: 1, minHeight: 16 }} />
+          {transactionId && signedIn && shareParts ? (
+            <div data-testid="unlock-thanks" style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 10, marginBottom: 14 }}>
+              <span style={{ fontSize: 13, fontWeight: 700, color: thanked ? T.positive : T.inkSoft, marginRight: 2, minWidth: 92, textAlign: "right" }}>{thanked ? "Thanks sent" : `Thank ${firstName}`}</span>
+              {PAYMENT_UNLOCK_THANKS.map(([kind, Icon, colour, label]) => {
+                const on = thanked === kind;
+                return <button
+                  key={kind}
+                  type="button"
+                  aria-label={on ? `${label}, sent` : label}
+                  aria-pressed={on}
+                  data-testid={`unlock-thanks-${kind}`}
+                  onClick={() => sendThanks(kind)}
+                  className="v2-tap"
+                  style={{ width: 44, height: 44, borderRadius: "50%", border: "none", cursor: "pointer", display: "grid", placeItems: "center", background: on ? `${colour}22` : T.surfaceAlt, boxShadow: on ? `0 0 0 2px ${colour}` : "none", transform: on ? "scale(1.08)" : "none", transition: "transform 0.15s ease, box-shadow 0.15s ease" }}
+                ><Icon size={19} color={colour} strokeWidth={2.3} fill={on ? colour : "none"} /></button>;
+              })}
+            </div>
+          ) : null}
+          {thankedLabel ? <span role="status" style={{ position: "absolute", width: 1, height: 1, overflow: "hidden", clip: "rect(0 0 0 0)" }}>{`${thankedLabel} sent to ${payeeName}`}</span> : null}
+          <div role="radiogroup" aria-label="What to do with it" data-testid="unlock-keep" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+            <button
+              type="button"
+              role="radio"
+              aria-checked={keep !== "grow"}
+              data-testid="unlock-keep-add"
+              disabled={!shareParts || keep === "adding" || keep === "added"}
+              onClick={claimNow}
+              style={{ minHeight: 54, borderRadius: 16, border: `1.5px solid ${keep === "added" ? T.positive : T.line}`, background: keep === "added" ? T.positiveSoft : T.surface, color: keep === "added" ? "#0B7A57" : T.ink, fontSize: 15, fontWeight: 800, cursor: "pointer", opacity: shareParts ? 1 : 0.5 }}
+            >{keep === "added" ? "Added \u2713" : keep === "adding" ? "Adding\u2026" : "Add to balance"}</button>
+            <button
+              type="button"
+              role="radio"
+              aria-checked={keep === "grow"}
+              data-testid="unlock-done"
+              onClick={onClose}
+              style={{ minHeight: 54, borderRadius: 16, border: "none", background: `linear-gradient(135deg,#047857 0%,${T.positive} 100%)`, color: "#fff", fontSize: 15, fontWeight: 800, cursor: "pointer" }}
+            ><span data-testid="unlock-keep-grow">{keep === "added" ? "Done" : "Keep it growing"}</span></button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div
       role="dialog"
@@ -285,7 +363,6 @@ function PaymentUnlock({ receipt, onClose, onViewShareReceipt, onToast }) {
         @keyframes unlock-in { from { opacity: 0; transform: translateY(10px) scale(0.98); } to { opacity: 1; transform: none; } }
         @media (prefers-reduced-motion: reduce) { [data-unlock-card] { transition: none !important; animation: none !important; } }
       `}</style>
-      <GoldenRainField active={face === "share"} />
       <div style={{ width: "100%", maxWidth: 400, display: "flex", flexDirection: "column", gap: 10, position: "relative" }}>
         <div
           data-unlock-card
@@ -359,106 +436,7 @@ function PaymentUnlock({ receipt, onClose, onViewShareReceipt, onToast }) {
               </button>
             </>
             )
-          ) : (
-            <>
-              <div style={{ padding: "18px 16px 18px", color: "#fff", background: PAYMENT_UNLOCK_HEAD_IN, textAlign: "center" }}>
-                <div data-testid="unlock-headline" style={{ fontSize: 13, fontWeight: 800, opacity: 0.95 }}>{headline}</div>
-                <div data-testid="unlock-earned" style={{ fontFamily: T.fontDisplay, fontSize: PAYMENT_UNLOCK_FIGURE_HEAD, fontWeight: 800, letterSpacing: -1.4, marginTop: 4, fontVariantNumeric: "tabular-nums" }}>
-                  {shareParts ? shareFigure(PAYMENT_UNLOCK_FIGURE_HEAD) : "Nothing this time"}
-                </div>
-                <div style={{ fontSize: 11.5, fontWeight: 700, opacity: 0.92, marginTop: 4 }}>
-                  {`Creator Share from ${payeeName} \xB7 `}<span data-testid="unlock-rate">{`${shareRate.toFixed(2)}% of what you paid`}</span>
-                </div>
-              </div>
-              {saved && question ? (
-                <div data-testid="unlock-point" style={{ margin: "12px 16px 0", display: "flex", alignItems: "center", justifyContent: "center", gap: 6, padding: "8px 12px", borderRadius: 12, background: `${partColor}14`, color: partColor, fontSize: 12, fontWeight: 800 }}>
-                  <CheckUnlock size={13} strokeWidth={3} aria-hidden="true" />{`Counted in your Hooman Score \xB7 ${question.cat.label}`}
-                </div>
-              ) : null}
-              <div style={{ padding: "12px 18px 0", display: "flex", alignItems: "flex-start", gap: 10, textAlign: "left" }}>
-                <span aria-hidden="true" style={{ width: 34, height: 34, flexShrink: 0, borderRadius: 11, background: T.positiveSoft, display: "flex", alignItems: "center", justifyContent: "center" }}><SproutUnlock size={17} color="#0B7A57" strokeWidth={2.4} /></span>
-                <span style={{ flex: 1, minWidth: 0 }}>
-                  {/* WHERE IT IS LEADS, AND IT IS NOT THE BALANCE: planted in
-                      My Assets, earning there until claimed. Why it exists
-                      follows, smaller. */}
-                  <span style={{ display: "block", fontSize: 13.5, fontWeight: 800, color: T.ink }}>Planted in My Assets</span>
-                  <span data-testid="unlock-grows" style={{ display: "block", fontSize: 12, fontWeight: 600, color: T.inkSoft, marginTop: 2, lineHeight: 1.4 }}>{"Grows each day PayLater is used, until you claim it."}</span>
-                  <span style={{ display: "block", fontSize: 11.5, color: T.inkFaint, marginTop: 2 }}>{`${payeeName} shares part of every payment back.`}</span>
-                </span>
-              </div>
-              {shareParts ? (
-                <div style={{ padding: "14px 16px 0", display: "flex", flexDirection: "column", gap: 12 }}>
-                  <div role="radiogroup" aria-label="What to do with it" data-testid="unlock-keep" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 4, padding: 4, borderRadius: 16, background: T.surfaceAlt }}>
-                    {[["grow", "Keep it growing"], ["add", keep === "added" ? "Added ✓" : keep === "adding" ? "Adding…" : "Add to balance"]].map(([k, label]) => {
-                      const on = k === "grow" ? keep === "grow" : keep !== "grow";
-                      return <button
-                        key={k}
-                        type="button"
-                        role="radio"
-                        aria-checked={on}
-                        data-testid={`unlock-keep-${k}`}
-                        disabled={keep === "adding" || keep === "added"}
-                        onClick={async () => {
-                          if (k === "grow" || keep !== "grow") return;
-                          const me = typeof gloobalCurrentSymbolId === "function" ? gloobalCurrentSymbolId() : null;
-                          if (!me || !transactionId) { onToast?.("Sign in to move it to your balance"); return; }
-                          setKeep("adding");
-                          try {
-                            const out = await GloobalApi.claimPaymentShare(me, transactionId);
-                            setKeep("added");
-                            onToast?.(out.claimed > 0 ? `${geuLensBarMoney(out.claimed, out.currency || shareCurrency, lens, viewerCurrency)} added to your balance` : "Nothing to add yet");
-                            if (typeof window !== "undefined") window.dispatchEvent(new Event("gloobal:balanceChanged"));
-                          } catch (error) {
-                            setKeep("grow");
-                            onToast?.((error && error.message) || "Couldn't add it just now");
-                          }
-                        }}
-                        style={{ minHeight: 40, borderRadius: 12, border: "none", fontSize: 13, fontWeight: 800, cursor: "pointer", background: on ? T.surface : "transparent", color: on ? "#0B7A57" : T.inkSoft, boxShadow: on ? "0 1px 4px rgba(20,20,40,0.12)" : "none", transition: "background 0.15s ease" }}
-                      >{label}</button>;
-                    })}
-                  </div>
-                  {transactionId && signedIn ? (
-                    <div data-testid="unlock-thanks" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, padding: "10px 2px 0", borderTop: `1px solid ${T.line}` }}>
-                      <span style={{ fontSize: 12.5, fontWeight: 800, color: T.ink }}>{thanked ? `Thanks sent to ${payeeName}` : `Say thanks to ${payeeName}`}</span>
-                      <span style={{ display: "flex", gap: 6 }}>
-                        {PAYMENT_UNLOCK_THANKS.map(([kind, Icon, colour, label]) => <button
-                          key={kind}
-                          type="button"
-                          aria-label={label}
-                          aria-pressed={thanked === kind}
-                          data-testid={`unlock-thanks-${kind}`}
-                          onClick={async () => {
-                            const before = thanked;
-                            setThanked(kind);
-                            try { await GloobalApi.sendPaymentThanks(transactionId, kind); } catch (error) { setThanked(before); onToast?.("Couldn't send that just now"); }
-                          }}
-                          style={{ width: 36, height: 36, borderRadius: "50%", border: "none", cursor: "pointer", display: "grid", placeItems: "center", background: thanked === kind ? `${colour}22` : T.surfaceAlt, boxShadow: thanked === kind ? `0 0 0 2px ${colour}` : "none" }}
-                        ><Icon size={17} color={colour} strokeWidth={2.3} fill={thanked === kind ? colour : "none"} /></button>)}
-                      </span>
-                    </div>
-                  ) : null}
-                </div>
-              ) : null}
-              <div style={{ padding: "12px 16px 14px", display: "flex", flexDirection: "column", gap: 4 }}>
-                <button
-                  type="button"
-                  onClick={onClose}
-                  data-testid="unlock-done"
-                  style={{ minHeight: 50, borderRadius: 16, border: "none", background: `linear-gradient(135deg,#047857 0%,${T.positive} 100%)`, color: "#fff", fontSize: 14.5, fontWeight: 800, cursor: "pointer" }}
-                >
-                  Done
-                </button>
-                <button
-                  type="button"
-                  onClick={onViewShareReceipt}
-                  data-testid="unlock-view-share-receipt"
-                  style={{ border: "none", background: "transparent", color: T.accent, fontSize: 12.5, fontWeight: 800, padding: "8px 0", cursor: "pointer" }}
-                >
-                  View Creator Share receipt
-                </button>
-              </div>
-            </>
-          )}
+          ) : null}
         </div>
         {face !== "share" ? (
           <button

@@ -27,32 +27,6 @@ import { readSource } from "./harness.mjs";
 const SENDER = ACCOUNTS.india;
 const RECEIVER = ACCOUNTS.japan;
 
-// The pool and its selector live in a frontend file, which loadDomain does
-// not reach (it builds the backend tree only). Lifted out of the source the
-// same way cross-border-history.test.mjs lifts historyAmountIn: by name and
-// to the end of the declaration, never by a fixed character window.
-const { PAYMENT_UNLOCK_HEADLINES, paymentUnlockNextHeadline } = (() => {
-  const src = readSource("frontend/components/dialogs/PaymentUnlock.jsx");
-
-  const poolAt = src.indexOf("var PAYMENT_UNLOCK_HEADLINES = [");
-  assert.ok(poolAt > 0, "PAYMENT_UNLOCK_HEADLINES not found in PaymentUnlock.jsx");
-  const poolEnd = src.indexOf("];", poolAt);
-  assert.ok(poolEnd > poolAt, "could not find the end of PAYMENT_UNLOCK_HEADLINES");
-  const pool = src.slice(poolAt, poolEnd + 2);
-
-  const fnAt = src.indexOf("function paymentUnlockNextHeadline(");
-  assert.ok(fnAt > 0, "paymentUnlockNextHeadline not found in PaymentUnlock.jsx");
-  const fnEnd = src.indexOf("\n}\n", fnAt);
-  assert.ok(fnEnd > fnAt, "could not find the end of paymentUnlockNextHeadline");
-  const fn = src.slice(fnAt, fnEnd + 2);
-
-  // eslint-disable-next-line no-new-func
-  return new Function(
-    `${pool}\nvar paymentUnlockHeadlineBag = [];\nvar paymentUnlockLastHeadline = null;\n${fn}\n` +
-    "return { PAYMENT_UNLOCK_HEADLINES, paymentUnlockNextHeadline };"
-  )();
-})();
-
 async function tap(locator) {
   await locator.waitFor({ timeout: 20000 });
   await locator.evaluate((node) => node.click());
@@ -126,51 +100,13 @@ after(async () => {
   await teardown();
 });
 
+// 25 Dec 2026: the share opens full screen, "<payee> planted this for you"
+// over the amount; the rotating headlines it used to draw from are gone.
 describe("the headline over the share", () => {
-  test("every line comes up before any line comes up twice", () => {
-    const pool = PAYMENT_UNLOCK_HEADLINES.length;
-    assert.ok(pool >= 6, `a pool of ${pool} is small enough that repeats are the normal case`);
-    const seen = [];
-    for (let i = 0; i < pool; i++) seen.push(paymentUnlockNextHeadline());
-    assert.equal(new Set(seen).size, pool, "a line repeated before the pool was exhausted");
-    for (const line of seen) {
-      assert.ok(PAYMENT_UNLOCK_HEADLINES.includes(line), `"${line}" is not one of the headlines`);
-    }
-  });
-
-  test("and no line follows itself across a refill", () => {
-    // The bag is emptied and refilled many times over; the join between two
-    // bags is the only place a repeat can hide, so this walks over hundreds
-    // of them rather than one.
-    let previous = paymentUnlockNextHeadline();
-    for (let i = 0; i < PAYMENT_UNLOCK_HEADLINES.length * 40; i++) {
-      const next = paymentUnlockNextHeadline();
-      assert.notEqual(next, previous, `"${next}" was shown twice in a row`);
-      previous = next;
-    }
-  });
-
-  test("not one of them states a figure", () => {
-    // The amount and the rate are the server's record. A headline that
-    // carried a number, a currency, or a size would be a second opinion
-    // about money that this screen is not entitled to have.
-    for (const line of PAYMENT_UNLOCK_HEADLINES) {
-      assert.doesNotMatch(line, /\d/, `"${line}" contains a figure`);
-      assert.doesNotMatch(line, /[₹$€£¥%]/, `"${line}" contains a currency or a rate`);
-      assert.doesNotMatch(
-        line,
-        /\b(big|huge|lot|lots|loads|massive|tiny|fortune|rich|jackpot|win|won)\b/i,
-        `"${line}" sizes the amount`
-      );
-    }
-  });
-
-  test("the pool is still what the screen renders, not a list beside it", () => {
-    const source = readSource("frontend/components/dialogs/PaymentUnlock.jsx");
-    assert.match(source, /data-testid="unlock-headline"[^>]*>\{headline\}/,
-      "the share face is no longer rendering the rotating headline");
-    assert.doesNotMatch(source, />Nice one</,
-      "the hardcoded headline is back in the markup");
+  test("it names who planted it, and states no figure", () => {
+    const src = readSource("frontend/components/dialogs/PaymentUnlock.jsx");
+    assert.match(src, /data-testid="unlock-headline"[^>]*>\{`\$\{payeeName\} planted this for you`\}/);
+    assert.ok(!/PAYMENT_UNLOCK_HEADLINES/.test(src), "the rotating headlines are back");
   });
 });
 
@@ -210,9 +146,7 @@ describe("the reveal itself", () => {
         .evaluate((node) => getComputedStyle(node).pointerEvents);
       assert.equal(blocking, "none", "the rain is swallowing taps meant for the card");
 
-      const headline = (await page.getByTestId("unlock-headline").innerText()).trim();
-      assert.ok(PAYMENT_UNLOCK_HEADLINES.includes(headline),
-        `the share face says "${headline}", which is not one of the headlines`);
+      assert.match(await page.getByTestId("unlock-headline").innerText(), /planted this for you$/);
 
       assert.deepEqual(errors, []);
     } finally {

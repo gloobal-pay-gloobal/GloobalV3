@@ -203,7 +203,8 @@ describe("after a payment", () => {
       await page.getByTestId("unlock-question-text").waitFor({ timeout: 15000 });
       const part = (await page.getByTestId("unlock-part").innerText()).trim();
       await firstOption(page).click();
-      await page.getByTestId("unlock-point").waitFor({ timeout: 15000 });
+      await page.getByTestId("unlock-saved").waitFor({ timeout: 15000 });
+      const savedLine = await page.getByTestId("unlock-saved").innerText();
       await page.getByTestId("unlock-earned").waitFor({ timeout: 15000 });
       const sent = hooman(api);
       assert.equal(sent.length, 1, "expected exactly one saved answer");
@@ -218,7 +219,7 @@ describe("after a payment", () => {
       assert.equal(stored[0].value, "4");
       assert.notEqual(stored[0].item, "mental");
       assert.ok(part.toLowerCase().startsWith(stored[0].pillar), `the card said ${part} but saved ${stored[0].pillar}`);
-      assert.match(await page.getByTestId("unlock-point").innerText(), /Counted in your Hooman Score/);
+      assert.match(savedLine, /^Saved to (Self|Community|Environment|Finance) · /);
     } finally {
       await context.close();
     }
@@ -236,10 +237,43 @@ describe("after a payment", () => {
       assert.match(await page.getByTestId("unlock-question-status").innerText(), /Your tap saves to your Hooman Score/);
       await firstOption(page).click();
       await page.getByTestId("unlock-saved").waitFor({ timeout: 10000 });
-      await page.getByTestId("unlock-point").waitFor({ timeout: 10000 });
+      await page.getByTestId("unlock-earned").waitFor({ timeout: 10000 });
       assert.equal(api.calls.filter((c) => c.path === "/api/hooman/consent").length, 1);
       assert.equal(hooman(api).length, 1);
       assert.equal(api.state.hooman[SENDER.symbolId].answers.length, 1);
+    } finally {
+      await context.close();
+    }
+  });
+
+  // 25 Dec 2026: the share is full screen; the thanks at the bottom and
+  // the two choices are real, not decoration.
+  test("full screen: thanks send for this payment, Add to balance claims it, then Done", async () => {
+    const { page, context, api } = await open();
+    try {
+      await login(page, SENDER);
+      await pay(page);
+      await revealAndSkip(page);
+      const box = await page.getByTestId("payment-unlock").boundingBox();
+      const view = page.viewportSize();
+      assert.ok(box.width >= view.width - 1 && box.height >= view.height - 1, "the share is not full screen");
+      assert.match(await page.getByTestId("unlock-headline").innerText(), /Kenji Sato planted this for you/);
+
+      await tap(page.getByTestId("unlock-thanks-heart"));
+      await page.getByTestId("unlock-thanks").getByText("Thanks sent").waitFor({ timeout: 5000 });
+      const thanks = api.calls.filter((c) => /\/api\/transactions\/[^/]+\/thanks$/.test(c.path));
+      assert.equal(thanks.length, 1, "the heart was only an icon");
+      const sentBody = typeof thanks[0].body === "string" ? JSON.parse(thanks[0].body) : thanks[0].body;
+      assert.equal(sentBody && sentBody.kind, "heart");
+      assert.equal(await page.getByTestId("unlock-thanks-heart").getAttribute("aria-pressed"), "true");
+
+      await tap(page.getByTestId("unlock-keep-add"));
+      await page.getByTestId("unlock-keep-add").getByText("Added").waitFor({ timeout: 5000 });
+      const claims = api.calls.filter((c) => c.path === "/api/assets/claim-interest");
+      assert.equal(claims.length, 1, "Add to balance did not claim");
+      assert.match(await page.getByTestId("unlock-done").innerText(), /^Done$/);
+      await tap(page.getByTestId("unlock-done"));
+      await page.getByTestId("payment-unlock").waitFor({ state: "detached", timeout: 5000 });
     } finally {
       await context.close();
     }
@@ -279,7 +313,7 @@ describe("after a payment", () => {
       assert.doesNotMatch(dot.label, /\d/, "the dot's label gives the rate away");
       await revealAndSkip(page);
       await page.getByTestId("unlock-rate").waitFor({ timeout: 15000 });
-      assert.match(await page.getByTestId("unlock-rate").innerText(), /^\d+\.\d{2}% of what you paid$/);
+      assert.match(await page.getByTestId("unlock-rate").innerText(), /^\d+(\.\d{1,2})?% back$/);
     } finally {
       await context.close();
     }

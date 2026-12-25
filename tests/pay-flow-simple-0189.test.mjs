@@ -79,7 +79,7 @@ describe("after paying", () => {
 
   test("what it does if left: it grows with PayLater use, and no figure is promised", () => {
     const s = code(UNLOCK);
-    assert.match(s, /Grows each day PayLater is used, until you claim it\./);
+    assert.match(s, /Grows in My Assets until you claim it/);
     assert.doesNotMatch(s, /in a month if you leave it|ASSET_GROWTH_RATE_MONTHLY/);
   });
 

@@ -312,17 +312,11 @@ describe("the Creator Share figures keep their order", () => {
     assert.doesNotMatch(s, /shareFigure\(\d/, "a face is sized with a loose number again");
   });
 
-  test("where it is leads, and why it exists follows", () => {
+  test("one line: what share it is, and that it grows where it is until claimed", () => {
+    // (25 Dec 2026, "too much text": the two sentences became one line.)
     const s = code(UNLOCK);
-    const at = s.indexOf("Planted in My Assets");
-    assert.ok(at > 0, "the line no longer says where the share went");
-    const after = s.slice(at, at + 420);
-    assert.match(after, /shares part of every payment back/,
-      "the reason the share exists was dropped rather than moved");
-    assert.ok(
-      after.indexOf("Planted in My Assets") < after.indexOf("shares part of every payment back"),
-      "the payee's name is back in front of the useful half"
-    );
-    assert.match(after, /color: T\.inkFaint/, "both halves carry the same weight");
+    assert.match(s, /% back`/);
+    assert.match(s, /Grows in My Assets until you claim it/);
+    assert.doesNotMatch(s, /in your Gloobal balance already/, "the share is said to be in the balance again");
   });
 });

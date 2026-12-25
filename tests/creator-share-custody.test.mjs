@@ -302,7 +302,8 @@ describe("the app stops telling people the share is spendable", () => {
     // comes first, which made "Planted in My Assets" the start of its own
     // sentence. What this guards is that the screen still names the place,
     // not where the capital letter falls.
-    assert.match(unlock, /planted in My Assets/i);
+    // (25 Dec 2026: the one line under the amount reads "Grows in My Assets".)
+    assert.match(unlock, /(planted|grows) in My Assets/i);
   });
 
   test("the help sheet already said this, and still does", () => {

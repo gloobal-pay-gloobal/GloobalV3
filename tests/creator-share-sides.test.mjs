@@ -164,7 +164,7 @@ test("paying: the person's side shares 0%, the shop's side shares 4%", async () 
     await page.getByTestId("unlock-skip").waitFor({ timeout: 15000 });
     await tap(page.getByTestId("unlock-skip"));
     await page.getByTestId("unlock-rate").waitFor({ timeout: 15000 });
-    assert.equal(await page.getByTestId("unlock-rate").innerText(), "4.00% of what you paid");
+    assert.equal(await page.getByTestId("unlock-rate").innerText(), "4% back");
     if (SHOT) await page.screenshot({ path: join(SHOT, "creator-share-sides-revealed.png") });
   } finally {
     await context.close();

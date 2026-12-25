@@ -63,8 +63,7 @@ var PAYMENT_UNLOCK_HEADLINES = [
   "Look at that",
   "Worth the tap",
   "Small, and yours",
-  "That one paid you",
-  "Returned, in full view"
+  "That one paid you"
 ];
 // A shuffle bag, not a random pick. Random repeats — roughly one reveal in
 // twelve would show the line the person just saw, which reads as a bug in a
@@ -140,8 +139,6 @@ function PaymentUnlock({ receipt, onClose, onViewShareReceipt, onToast }) {
   const [picked, setPicked] = useState39(null); // the face tapped ("1".."5")
   const [saved, setSaved] = useState39(false);
   const [saving, setSaving] = useState39(false);
-  // Someone who has not agreed to saving yet is asked once, after their tap.
-  const [askToSave, setAskToSave] = useState39(false);
   // "question" | "share"
   const [face, setFace] = useState39("question");
   const [headline] = useState39(() => paymentUnlockNextHeadline());
@@ -244,28 +241,16 @@ function PaymentUnlock({ receipt, onClose, onViewShareReceipt, onToast }) {
     if (picked !== null || !question) return;
     setPicked(value);
     if (typeof warmRewardSound === "function") warmRewardSound();
-    if (!consented) { setAskToSave(true); return; }
-    await save(value);
-    after(PAYMENT_UNLOCK_SAVED_MS, () => turnTo("share"));
-  };
-
-  // "Save to my Hooman Score": the same agreement the score screen asks for,
-  // then this one answer. "Not now" turns to the share and saves nothing.
-  const agreeAndSave = async () => {
-    if (saving || picked === null) return;
-    setSaving(true);
-    try {
-      await GloobalApi.setHoomanConsent();
-      setConsented(true);
-      setSaving(false);
-      setAskToSave(false);
-      await save(picked);
-      after(PAYMENT_UNLOCK_SAVED_MS, () => turnTo("share"));
-    } catch {
-      setSaving(false);
-      onToast?.("Couldn't save right now");
-      turnTo("share");
+    // Saved by the tap itself (25 Dec 2026, the founder: "make it auto
+    // save"). The card says so before anyone taps, and the Hooman Score
+    // screen deletes every answer in one tap. The first tap also records
+    // the agreement the server keeps, so nothing is asked a second time.
+    if (!consented) {
+      try { await GloobalApi.setHoomanConsent(); setConsented(true); } catch { /* the save below says if it failed */ }
     }
+    const ok = await save(value);
+    if (!ok) onToast?.("Couldn't save that answer just now");
+    after(PAYMENT_UNLOCK_SAVED_MS, () => turnTo("share"));
   };
 
   const shareParts = share > 0 ? geuLensBarParts(share, shareCurrency, lens, viewerCurrency) : null;
@@ -276,18 +261,6 @@ function PaymentUnlock({ receipt, onClose, onViewShareReceipt, onToast }) {
   const partColor = question ? paymentUnlockPartColor(question.cat.key) : T.accent;
   const PartIcon = question && question.item.icon;
   const hint = receipt && receipt.hoomanHint;
-
-  // One line under the card once the answer is saved: which part it counted
-  // in. Not in the card: a point on a score is a different kind of thing
-  // from the money on it.
-  const pointLine = saved && question ? (
-    <div
-      data-testid="unlock-point"
-      style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 6, padding: "9px 12px", borderRadius: 12, background: T.positiveSoft, color: "#0B7A57", fontSize: 11.5, fontWeight: 800 }}
-    >
-      <CheckUnlock size={13} strokeWidth={3} aria-hidden="true" />{`Counted in your Hooman Score \xB7 ${question.cat.label}`}
-    </div>
-  ) : null;
 
   return (
     <div
@@ -333,17 +306,13 @@ function PaymentUnlock({ receipt, onClose, onViewShareReceipt, onToast }) {
               <div data-testid="unlock-loading" style={{ minHeight: 200, display: "flex", alignItems: "center", justifyContent: "center", color: T.inkFaint, fontSize: 13, fontWeight: 700 }}>Just a moment…</div>
             ) : (
             <>
-              <div style={{ padding: "16px 18px 18px", color: "#fff", background: PAYMENT_UNLOCK_HEAD_OUT, textAlign: "center" }}>
-                <div style={{ fontSize: 9.5, fontWeight: 800, letterSpacing: 2, opacity: 0.85 }}>ONE QUESTION · FOR YOUR HOOMAN SCORE</div>
-                <div data-testid="unlock-question-text" style={{ fontSize: 17, fontWeight: 800, marginTop: 8, lineHeight: 1.3 }}>{question.text}</div>
+              <div style={{ padding: "18px 18px 20px", color: "#fff", background: `linear-gradient(150deg, ${partColor} 0%, ${partColor}cc 100%)`, textAlign: "center", position: "relative" }}>
+                <div aria-hidden="true" style={{ width: 44, height: 44, margin: "0 auto", borderRadius: "50%", background: "rgba(255,255,255,0.22)", display: "flex", alignItems: "center", justifyContent: "center", boxShadow: "inset 0 0 0 1.5px rgba(255,255,255,0.35)" }}>{PartIcon ? <PartIcon size={22} color="#fff" /> : null}</div>
+                <div data-testid="unlock-part" style={{ fontSize: 10.5, fontWeight: 800, letterSpacing: 1.6, marginTop: 9, opacity: 0.92, textTransform: "uppercase" }}>{`${question.cat.label} \xB7 ${question.item.label}`}</div>
+                <div data-testid="unlock-question-text" style={{ fontFamily: T.fontDisplay, fontSize: 19, fontWeight: 800, marginTop: 6, lineHeight: 1.28 }}>{question.text}</div>
+                {question.why === "fits" && hint ? <div data-testid="unlock-why" style={{ fontSize: 11.5, fontWeight: 700, marginTop: 7, opacity: 0.85 }}>{`Asked because this payment was for ${hint}`}</div> : null}
               </div>
-              <div data-testid="unlock-question" style={{ padding: "14px 14px 6px", display: "flex", flexDirection: "column", gap: 12 }}>
-                <div data-testid="unlock-part" style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 8 }}>
-                  <span style={{ display: "inline-flex", alignItems: "center", gap: 6, padding: "5px 11px 5px 7px", borderRadius: 999, background: `${partColor}1f`, color: partColor, fontSize: 12, fontWeight: 800 }}>
-                    {PartIcon ? <PartIcon size={14} color={partColor} /> : null}{`${question.cat.label} \xB7 ${question.item.label}`}
-                  </span>
-                  {question.why === "fits" && hint ? <span data-testid="unlock-why" style={{ fontSize: 11.5, fontWeight: 700, color: T.inkFaint }}>{`because it was for ${hint}`}</span> : null}
-                </div>
+              <div data-testid="unlock-question" style={{ padding: "16px 14px 4px", display: "flex", flexDirection: "column", gap: 12 }}>
                 <div role="radiogroup" aria-label="Your answer" style={{ display: "grid", gridTemplateColumns: "repeat(5, 1fr)", gap: 6 }}>
                   {PAYMENT_UNLOCK_FACES.map((f) => {
                     const chosen = picked === f.value;
@@ -355,87 +324,71 @@ function PaymentUnlock({ receipt, onClose, onViewShareReceipt, onToast }) {
                       aria-label={f.label}
                       data-testid={`unlock-face-${f.value}`}
                       onClick={() => answer(f.value)}
-                      disabled={picked !== null}
+                      aria-disabled={picked !== null}
+                      className="v2-tap"
                       style={{
-                        display: "flex", flexDirection: "column", alignItems: "center", gap: 4, padding: "10px 2px 8px",
-                        borderRadius: 16, border: `2px solid ${chosen ? partColor : "transparent"}`,
-                        background: chosen ? `${partColor}1a` : T.surfaceAlt,
-                        opacity: picked !== null && !chosen ? 0.45 : 1,
-                        transform: chosen ? "scale(1.06)" : "none", transition: "transform 0.15s ease, opacity 0.2s ease",
+                        display: "flex", flexDirection: "column", alignItems: "center", gap: 6, padding: "12px 2px 9px",
+                        borderRadius: 18, border: "none",
+                        background: chosen ? `${partColor}18` : T.surface,
+                        boxShadow: chosen ? `0 0 0 2.5px ${partColor}` : `0 0 0 1px ${T.line}`,
+                        opacity: picked !== null && !chosen ? 0.35 : 1,
+                        transform: chosen ? "translateY(-3px) scale(1.06)" : "none", transition: "transform 0.18s ease, opacity 0.25s ease, box-shadow 0.18s ease",
                         cursor: picked === null ? "pointer" : "default", fontFamily: "inherit"
                       }}
-                    ><span aria-hidden="true" style={{ fontSize: 26, lineHeight: 1 }}>{f.emoji}</span><span style={{ fontSize: 9.5, fontWeight: 800, color: T.inkSoft, lineHeight: 1.15, textAlign: "center" }}>{f.label}</span></button>;
+                    ><span aria-hidden="true" style={{ fontSize: 32, lineHeight: 1 }}>{f.emoji}</span><span style={{ fontSize: 10, fontWeight: 800, color: chosen ? partColor : T.inkSoft, lineHeight: 1.15, textAlign: "center" }}>{f.label}</span></button>;
                   })}
                 </div>
-                {askToSave ? (
-                  <div data-testid="unlock-ask-save" style={{ borderRadius: 14, background: T.surfaceAlt, padding: "11px 12px", display: "flex", flexDirection: "column", gap: 9 }}>
-                    <span style={{ fontSize: 12.5, fontWeight: 700, color: T.ink, lineHeight: 1.4 }}>Save your answers to your Hooman Score? Only you see them, and you can delete them any time.</span>
-                    <span style={{ display: "flex", gap: 8 }}>
-                      <button type="button" data-testid="unlock-save-yes" onClick={agreeAndSave} disabled={saving} style={{ flex: 1, minHeight: 40, borderRadius: 12, border: "none", background: T.accent, color: "#fff", fontSize: 13, fontWeight: 800, cursor: "pointer" }}>{saving ? "Saving…" : "Save"}</button>
-                      <button type="button" data-testid="unlock-save-no" onClick={() => { setAskToSave(false); turnTo("share"); }} style={{ flex: 1, minHeight: 40, borderRadius: 12, border: `1px solid ${T.line}`, background: T.surface, color: T.inkSoft, fontSize: 13, fontWeight: 800, cursor: "pointer" }}>Not now</button>
-                    </span>
-                  </div>
-                ) : (
-                  <div role="status" style={{ fontSize: 11.5, fontWeight: 700, color: saved ? T.positive : T.inkFaint, textAlign: "center", minHeight: 16 }}>
-                    {saved ? `Counted in ${question.cat.label}` : picked !== null ? "Saving…" : "Your share is the same, whatever you answer"}
-                  </div>
-                )}
+                <div role="status" data-testid="unlock-question-status" style={{ minHeight: 34, display: "flex", alignItems: "center", justifyContent: "center", textAlign: "center" }}>
+                  {saved ? (
+                    <span data-testid="unlock-saved" style={{ display: "inline-flex", alignItems: "center", gap: 6, padding: "7px 13px", borderRadius: 999, background: T.positiveSoft, color: "#0B7A57", fontSize: 12.5, fontWeight: 800, animation: "unlock-in 0.22s ease" }}><CheckUnlock size={14} strokeWidth={3} aria-hidden="true" />{`Saved to ${question.cat.label} \xB7 ${question.item.label}`}</span>
+                  ) : picked !== null ? (
+                    <span style={{ fontSize: 12, fontWeight: 700, color: T.inkFaint }}>Saving…</span>
+                  ) : (
+                    <span style={{ fontSize: 11.5, fontWeight: 600, color: T.inkFaint, lineHeight: 1.45 }}>Your tap saves to your Hooman Score. Your share stays the same, whatever you pick.</span>
+                  )}
+                </div>
               </div>
               <button
                 type="button"
                 data-testid="unlock-skip"
                 onClick={() => { if (picked !== null) return; if (typeof warmRewardSound === "function") warmRewardSound(); turnTo("share"); }}
                 disabled={picked !== null}
-                style={{ width: "100%", border: "none", borderTop: `1px solid ${T.line}`, background: "transparent", color: T.inkFaint, fontSize: 13, fontWeight: 800, padding: "13px 0", cursor: picked === null ? "pointer" : "default", opacity: picked === null ? 1 : 0.4 }}
+                style={{ width: "100%", border: "none", borderTop: `1px solid ${T.line}`, background: "transparent", color: T.inkSoft, fontSize: 13, fontWeight: 800, padding: "14px 0", cursor: picked === null ? "pointer" : "default", opacity: picked === null ? 1 : 0.35 }}
               >
-                Skip
+                Skip this one
               </button>
             </>
             )
           ) : (
             <>
-              <div style={{ padding: "18px 16px 20px", color: "#fff", background: PAYMENT_UNLOCK_HEAD_IN, textAlign: "center" }}>
-                <div aria-hidden="true" style={{ fontSize: 17, letterSpacing: 6 }}>★ ✦ ★</div>
-                <div style={{ fontSize: 9.5, fontWeight: 800, letterSpacing: 2, opacity: 0.85, marginTop: 9 }}>CREATOR SHARE EARNED</div>
-                <div data-testid="unlock-earned" style={{ fontFamily: T.fontDisplay, fontSize: PAYMENT_UNLOCK_FIGURE_HEAD, fontWeight: 800, letterSpacing: -1.4, marginTop: 2, fontVariantNumeric: "tabular-nums" }}>
+              <div style={{ padding: "18px 16px 18px", color: "#fff", background: PAYMENT_UNLOCK_HEAD_IN, textAlign: "center" }}>
+                <div data-testid="unlock-headline" style={{ fontSize: 13, fontWeight: 800, opacity: 0.95 }}>{headline}</div>
+                <div data-testid="unlock-earned" style={{ fontFamily: T.fontDisplay, fontSize: PAYMENT_UNLOCK_FIGURE_HEAD, fontWeight: 800, letterSpacing: -1.4, marginTop: 4, fontVariantNumeric: "tabular-nums" }}>
                   {shareParts ? shareFigure(PAYMENT_UNLOCK_FIGURE_HEAD) : "Nothing this time"}
                 </div>
-                <div data-testid="unlock-rate" style={{ fontSize: 11.5, fontWeight: 800, opacity: 0.92, marginTop: 2 }}>
-                  {`${shareRate.toFixed(2)}% of what you paid`}
+                <div style={{ fontSize: 11.5, fontWeight: 700, opacity: 0.92, marginTop: 4 }}>
+                  {`Creator Share from ${payeeName} \xB7 `}<span data-testid="unlock-rate">{`${shareRate.toFixed(2)}% of what you paid`}</span>
                 </div>
               </div>
-              <div style={{ padding: "14px 18px 4px", textAlign: "center" }}>
-                <div data-testid="unlock-headline" style={{ fontFamily: T.fontDisplay, fontSize: 17, fontWeight: 800, color: T.ink }}>{headline}</div>
-                <div style={{ fontSize: 12.5, color: T.inkSoft, marginTop: 5, lineHeight: 1.45 }}>
-                  {/* WHERE IT IS, AND IT IS NOT THE BALANCE.
-                        This read "It's in your Gloobal balance already",
-                        which was true of the old behaviour and is now the
-                        opposite of what happened: the share is planted in
-                        My Assets, earns there, and reaches the balance when
-                        it is claimed. The app's own explainer has always
-                        described it this way — this line was the one
-                        telling people something else. */}
-                  {/* WHERE IT IS LEADS; WHY IT EXISTS FOLLOWS.
-                        This was one sentence that opened with the payee's
-                        name and arrived at the useful half last, so the
-                        line had to be read to the end to answer the only
-                        question anybody has here: where did it go. The
-                        two halves are the same two facts, reordered and
-                        weighted. */}
-                  <span style={{ color: T.ink, fontWeight: 600 }}>Planted in My Assets, earning until you claim it.</span>
-                  <span style={{ display: "block", color: T.inkFaint, marginTop: 3 }}>{`${payeeName} shares part of every payment back.`}</span>
+              {saved && question ? (
+                <div data-testid="unlock-point" style={{ margin: "12px 16px 0", display: "flex", alignItems: "center", justifyContent: "center", gap: 6, padding: "8px 12px", borderRadius: 12, background: `${partColor}14`, color: partColor, fontSize: 12, fontWeight: 800 }}>
+                  <CheckUnlock size={13} strokeWidth={3} aria-hidden="true" />{`Counted in your Hooman Score \xB7 ${question.cat.label}`}
                 </div>
+              ) : null}
+              <div style={{ padding: "12px 18px 0", display: "flex", alignItems: "flex-start", gap: 10, textAlign: "left" }}>
+                <span aria-hidden="true" style={{ width: 34, height: 34, flexShrink: 0, borderRadius: 11, background: T.positiveSoft, display: "flex", alignItems: "center", justifyContent: "center" }}><SproutUnlock size={17} color="#0B7A57" strokeWidth={2.4} /></span>
+                <span style={{ flex: 1, minWidth: 0 }}>
+                  {/* WHERE IT IS LEADS, AND IT IS NOT THE BALANCE: planted in
+                      My Assets, earning there until claimed. Why it exists
+                      follows, smaller. */}
+                  <span style={{ display: "block", fontSize: 13.5, fontWeight: 800, color: T.ink }}>Planted in My Assets</span>
+                  <span data-testid="unlock-grows" style={{ display: "block", fontSize: 12, fontWeight: 600, color: T.inkSoft, marginTop: 2, lineHeight: 1.4 }}>{"Grows each day PayLater is used, until you claim it."}</span>
+                  <span style={{ display: "block", fontSize: 11.5, color: T.inkFaint, marginTop: 2 }}>{`${payeeName} shares part of every payment back.`}</span>
+                </span>
               </div>
               {shareParts ? (
-                <div style={{ padding: "12px 16px 0", display: "flex", flexDirection: "column", gap: 10 }}>
-                  {/* What happens if they leave it. No figure: growth is what
-                      people using PayLater pay each day, shared with holders,
-                      so there is no rate to promise. */}
-                  <div data-testid="unlock-grows" style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 6, fontSize: 12.5, fontWeight: 700, color: "#0B7A57" }}>
-                    <SproutUnlock size={15} strokeWidth={2.4} aria-hidden="true" />
-                    {"Grows each day PayLater is used, if you leave it"}
-                  </div>
-                  <div role="radiogroup" aria-label="What to do with it" data-testid="unlock-keep" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+                <div style={{ padding: "14px 16px 0", display: "flex", flexDirection: "column", gap: 12 }}>
+                  <div role="radiogroup" aria-label="What to do with it" data-testid="unlock-keep" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 4, padding: 4, borderRadius: 16, background: T.surfaceAlt }}>
                     {[["grow", "Keep it growing"], ["add", keep === "added" ? "Added ✓" : keep === "adding" ? "Adding…" : "Add to balance"]].map(([k, label]) => {
                       const on = k === "grow" ? keep === "grow" : keep !== "grow";
                       return <button
@@ -460,12 +413,12 @@ function PaymentUnlock({ receipt, onClose, onViewShareReceipt, onToast }) {
                             onToast?.((error && error.message) || "Couldn't add it just now");
                           }
                         }}
-                        style={{ minHeight: 44, borderRadius: 14, border: "none", fontSize: 13, fontWeight: 800, cursor: "pointer", background: on ? T.positive : T.surfaceAlt, color: on ? "#fff" : T.inkSoft }}
+                        style={{ minHeight: 40, borderRadius: 12, border: "none", fontSize: 13, fontWeight: 800, cursor: "pointer", background: on ? T.surface : "transparent", color: on ? "#0B7A57" : T.inkSoft, boxShadow: on ? "0 1px 4px rgba(20,20,40,0.12)" : "none", transition: "background 0.15s ease" }}
                       >{label}</button>;
                     })}
                   </div>
                   {transactionId && signedIn ? (
-                    <div data-testid="unlock-thanks" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, padding: "2px 2px" }}>
+                    <div data-testid="unlock-thanks" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, padding: "10px 2px 0", borderTop: `1px solid ${T.line}` }}>
                       <span style={{ fontSize: 12.5, fontWeight: 800, color: T.ink }}>{thanked ? `Thanks sent to ${payeeName}` : `Say thanks to ${payeeName}`}</span>
                       <span style={{ display: "flex", gap: 6 }}>
                         {PAYMENT_UNLOCK_THANKS.map(([kind, Icon, colour, label]) => <button
@@ -507,7 +460,6 @@ function PaymentUnlock({ receipt, onClose, onViewShareReceipt, onToast }) {
             </>
           )}
         </div>
-        {pointLine}
         {face !== "share" ? (
           <button
             type="button"

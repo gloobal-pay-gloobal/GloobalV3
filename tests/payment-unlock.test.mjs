@@ -16,7 +16,7 @@
 //   - the revealed figure is the receipt's own;
 //   - with the Hooman Score saved, the face is stored as a PAYMENT answer
 //     naming that payment, in the part the server picked; without it, the
-//     card asks once and nothing is sent unless the person says Save;
+//     tap saves it anyway (auto-save, 25 Dec 2026: the card says so first);
 //   - the question fits the My Choices label; after three today, none.
 
 import { test, describe, before, after } from "node:test";
@@ -110,7 +110,7 @@ describe("after a payment", () => {
       );
       await tap(reveal);
       await page.getByTestId("unlock-question-text").waitFor({ timeout: 15000 });
-      assert.match(await page.getByTestId("unlock-part").innerText(), /^(Self|Community|Environment|Finance) · /, "the question is not a Hooman one");
+      assert.match(await page.getByTestId("unlock-part").innerText(), /^(Self|Community|Environment|Finance) · /i, "the question is not a Hooman one");
       assert.equal(await page.getByTestId("unlock-face-1").count(), 1);
       assert.equal(await page.getByTestId("unlock-face-5").count(), 1);
       assert.ok(!(await page.getByText(/\d+ \+ \d+/).count()), "a sum is back");
@@ -165,7 +165,7 @@ describe("after a payment", () => {
       await pay(page);
       await tap(page.getByTestId("receipt-reveal-share"));
       await page.getByTestId("unlock-face-question").waitFor({ timeout: 15000 });
-      await page.getByRole("button", { name: "Skip", exact: true }).click();
+      await page.getByRole("button", { name: "Skip this one", exact: true }).click();
       await page.getByTestId("unlock-earned").waitFor({ timeout: 15000 });
       await page.waitForTimeout(400);
       assert.equal(hooman(api).length, 0, "skipping saved an answer");
@@ -224,17 +224,18 @@ describe("after a payment", () => {
     }
   });
 
-  test("without it, nothing is sent unless the person asks", async () => {
+  test("not saved before: the tap saves it (and records the agreement), and Skip sends nothing", async () => {
     const { page, context, api } = await open();
     try {
       await login(page, SENDER);
       await pay(page);
       await tap(page.getByTestId("receipt-reveal-share"));
       await page.getByTestId("unlock-face-question").waitFor({ timeout: 15000 });
+      // Auto-save (25 Dec 2026): the card says before the tap that the tap
+      // saves; the tap records the agreement and saves the answer.
+      assert.match(await page.getByTestId("unlock-question-status").innerText(), /Your tap saves to your Hooman Score/);
       await firstOption(page).click();
-      await page.getByTestId("unlock-ask-save").waitFor({ timeout: 10000 });
-      assert.equal(hooman(api).length, 0, "an answer was sent before the person agreed");
-      await tap(page.getByTestId("unlock-save-yes"));
+      await page.getByTestId("unlock-saved").waitFor({ timeout: 10000 });
       await page.getByTestId("unlock-point").waitFor({ timeout: 10000 });
       assert.equal(api.calls.filter((c) => c.path === "/api/hooman/consent").length, 1);
       assert.equal(hooman(api).length, 1);
@@ -308,7 +309,7 @@ describe("the questions", () => {
   });
 
   test("the answer never changes the share, and the card says so", () => {
-    assert.match(SRC, /Your share is the same, whatever you answer/);
+    assert.match(SRC, /Your share stays the same, whatever you pick/);
     assert.ok(!/shareAmount[^;]*picked|picked[^;]*shareAmount/.test(SRC), "the share is read from the answer");
   });
 

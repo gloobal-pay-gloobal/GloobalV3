@@ -188,11 +188,10 @@ describe("the reveal itself", () => {
 
       // A face tapped: still the question (asking to save), still no rain.
       await firstOption(page).click();
-      await page.getByTestId("unlock-ask-save").waitFor({ timeout: 15000 });
+      await page.getByTestId("unlock-saved").waitFor({ timeout: 15000 });
       assert.equal(await page.getByTestId("reward-rain").count(), 0,
         "the rain is falling over the question once it is answered");
 
-      await tap(page.getByTestId("unlock-save-no"));
       await page.getByTestId("unlock-earned").waitFor({ timeout: 15000 });
       await page.getByTestId("reward-rain").waitFor({ timeout: 10000 });
 
@@ -230,7 +229,6 @@ describe("the reveal itself", () => {
     await tap(page.getByTestId("receipt-reveal-share"));
     await page.getByTestId("unlock-face-question").waitFor({ timeout: 15000 });
     await firstOption(page).click();
-    await tap(page.getByTestId("unlock-save-no"));
     await page.getByTestId("unlock-earned").waitFor({ timeout: 15000 });
     // The shower is scattered over about two seconds; every oscillator in it
     // is built up front, but the wait keeps this honest if that ever changes.

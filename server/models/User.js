@@ -306,6 +306,13 @@ const userSchema = new mongoose.Schema({
     type: Date,
     default: null
   },
+  // Which of the three set the stamp above (25 Dec 2026): 'pin_change',
+  // 'pin_reset' or 'sign_out_others'. Only so a signed-out phone can say the
+  // true reason; it was always told "Your PIN was changed".
+  credentialsInvalidatedWhy: {
+    type: String,
+    default: null
+  },
 
   // One device per app (23 Dec 2026, the founder: "open one ID at only one
   // device"). The newest sign-in's session number for each app — 'gloobal'

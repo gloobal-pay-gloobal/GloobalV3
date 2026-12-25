@@ -1304,10 +1304,10 @@ const authFailureReason = async (req) => {
     try { claims = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')); } catch (error) { return { reason: 'malformed' }; }
     if (!claims || typeof claims.exp !== 'number') return { reason: 'malformed' };
     if (claims.exp < Date.now()) return { reason: 'expired', iat: claims.iat, exp: claims.exp };
-    const user = await User.findById(claims.sub).select('credentialsInvalidatedAt activeSessions').lean();
+    const user = await User.findById(claims.sub).select('credentialsInvalidatedAt credentialsInvalidatedWhy activeSessions').lean();
     if (!user) return { reason: 'no_account' };
     const stamp = user.credentialsInvalidatedAt ? new Date(user.credentialsInvalidatedAt).getTime() : 0;
-    if (stamp && typeof claims.iat === 'number' && claims.iat < stamp) return { reason: 'revoked', iat: claims.iat, stamp };
+    if (stamp && typeof claims.iat === 'number' && claims.iat < stamp) return { reason: 'revoked', why: user.credentialsInvalidatedWhy || null, iat: claims.iat, stamp };
     // Signed in on another phone or browser since (one device per app).
     if (oneDevice.isReplaced(claims, user)) return { reason: 'replaced', iat: claims.iat };
     return { reason: 'unknown' };
@@ -1325,11 +1325,13 @@ const requireAuth = async (req, res, next) => {
     // there because "revoked" with a stamp in the future, or "expired" on a
     // token minutes old, is a clock problem and not the person's.
     if (why.reason !== 'no_token') {
-      console.warn(`Auth refused: ${why.reason} ${req.method} ${req.path} now=${Date.now()}${why.iat ? ` iat=${why.iat}` : ''}${why.exp ? ` exp=${why.exp}` : ''}${why.stamp ? ` stamp=${why.stamp}` : ''}`);
+      console.warn(`Auth refused: ${why.reason}${why.why ? `(${why.why})` : ''} ${req.method} ${req.path} now=${Date.now()}${why.iat ? ` iat=${why.iat}` : ''}${why.exp ? ` exp=${why.exp}` : ''}${why.stamp ? ` stamp=${why.stamp}` : ''}`);
     }
     return res.status(401).json({
       success: false,
       reason: why.reason,
+      // For 'revoked': what did it ('pin_change', 'pin_reset', 'sign_out_others').
+      ...(why.why ? { why: why.why } : {}),
       // Names the reason for the 401, because status alone cannot carry it.
       // POST /api/pin/verify, /api/pin/change and /api/login all answer 401
       // for a wrong PIN in the BODY while the bearer token in the header is
@@ -2303,7 +2305,7 @@ app.post(
       // Stamped BEFORE the replacement token is minted, so the new token's
       // iat cannot be older than the stamp.
       const invalidatedAt = new Date();
-      await User.updateOne({ _id: user._id }, { $set: { credentialsInvalidatedAt: invalidatedAt } });
+      await User.updateOne({ _id: user._id }, { $set: { credentialsInvalidatedAt: invalidatedAt, credentialsInvalidatedWhy: 'pin_change' } });
 
       recordAudit({
         userId: user._id, action: 'pin.change', status: 'success',
@@ -2533,7 +2535,7 @@ app.post('/api/pin/reset', credentialLimit, credentialAccountLimit, async (req, 
     // person turns fingerprint / Face ID on again from this phone.
     await User.updateOne(
       { _id: user._id },
-      { $set: { credentialsInvalidatedAt: invalidatedAt, passkeys: [], currentChallenge: null, ...(user.securitySettings?.paymentCheck === 'device' ? { 'securitySettings.paymentCheck': 'pin' } : {}) } }
+      { $set: { credentialsInvalidatedAt: invalidatedAt, credentialsInvalidatedWhy: 'pin_reset', passkeys: [], currentChallenge: null, ...(user.securitySettings?.paymentCheck === 'device' ? { 'securitySettings.paymentCheck': 'pin' } : {}) } }
     );
 
     recordAudit({
@@ -7721,7 +7723,7 @@ app.post('/api/sessions/sign-out-others', credentialLimit, requireAuth, requireS
   try {
     const user = await User.findById(req.authUser._id);
     if (!user) return res.status(404).json({ success: false, message: 'Secure ID not found.' });
-    await User.updateOne({ _id: user._id }, { $set: { credentialsInvalidatedAt: new Date() } });
+    await User.updateOne({ _id: user._id }, { $set: { credentialsInvalidatedAt: new Date(), credentialsInvalidatedWhy: 'sign_out_others' } });
     recordAudit({ userId: user._id, action: 'sessions.sign_out_others', status: 'success', message: 'Signed out of other devices', req, metadata: { symbolId: user.symbolId } });
     const keptApp = (readAuthToken(bearerFrom(req)) || {}).app;
     return res.status(200).json({ success: true, token: await sessionToken(req, user, keptApp), message: 'Signed out of every other phone and browser.' });

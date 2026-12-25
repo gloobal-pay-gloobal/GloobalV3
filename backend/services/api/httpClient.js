@@ -281,7 +281,7 @@ async function gloobalApiRequestNetwork(method, path, body, options) {
         if (typeof window !== "undefined") {
           // `detail` says which call was refused and why the server says so
           // (requireAuth's `reason`), so a sign-out can be explained.
-          window.dispatchEvent(new CustomEvent(GLOOBAL_SESSION_EXPIRED_EVENT, { detail: { path, reason: (parsed && parsed.reason) || "" } }));
+          window.dispatchEvent(new CustomEvent(GLOOBAL_SESSION_EXPIRED_EVENT, { detail: { path, reason: (parsed && parsed.reason) || "", why: (parsed && parsed.why) || "" } }));
         }
       }
       const message = (parsed && parsed.message) || `Request to ${path} failed with ${res.status}`;

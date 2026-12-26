@@ -190,7 +190,7 @@ describe("the dashboard hydration effects watch every id they read", () => {
     // Without this, account B inherited A's "error" (or A's "ready") until
     // B's own read landed - the same class of bug as the stale ledger the
     // test below covers, in the balance rather than the seeds.
-    const startOver = src.match(/const handleStartOver = \(\) => \{[\s\S]*?\n  \};/);
+    const startOver = src.match(/const handleStartOver = \((?:opts)?\) => \{[\s\S]*?\n  \};/);
     assert.ok(startOver, "handleStartOver must exist");
     assert.ok(
       /setBalanceStatus\("loading"\)/.test(startOver[0]),

@@ -590,8 +590,27 @@ export async function installApi(context, options = {}) {
     }
 
     // --- auth ---
+    // The new-phone code (server/lib/trustedDevice.js). options.newDeviceCode
+    // turns the gate on: a phone (deviceId) the account has not used needs
+    // the code "123456" before the PIN is looked at, as the real server does.
+    if (pathname === "/api/login/device-code") {
+      const account = byIdentifier(body && body.identifier);
+      if (!account) return json(404, { message: "No account found." });
+      state.deviceCodesSent = (state.deviceCodesSent || 0) + 1;
+      return json(200, { sent: true, sentTo: "+\u2022\u2022\u2022\u2022\u2022\u2022\u2022" + String(account.mobileNumber).slice(-3) });
+    }
     if (pathname === "/api/login") {
       const account = byIdentifier(body && (body.identifier || body.symbolId));
+      if (options.newDeviceCode && account) {
+        state.trustedDevices = state.trustedDevices || {};
+        const known = (state.trustedDevices[account.symbolId] || []).includes(body && body.deviceId);
+        const sentTo = "+\u2022\u2022\u2022\u2022\u2022\u2022\u2022" + String(account.mobileNumber).slice(-3);
+        if (!known) {
+          if (!body.deviceCode) return json(403, { code: "new_device", message: "This is a new phone for this GLOOBAL ID. Enter the code sent to your number.", sentTo });
+          if (body.deviceCode !== "123456") return json(401, { code: "new_device_code_wrong", message: "That code is not right.", sentTo });
+        }
+        if (body.pin === account.pin && body.deviceId) state.trustedDevices[account.symbolId] = [...(state.trustedDevices[account.symbolId] || []), body.deviceId];
+      }
       if (!account || (body && body.pin) !== account.pin) return json(401, { message: "Invalid credentials" });
       // ASCII only, like the real one. The production token is an HMAC over a
       // base64url payload, so it is Latin-1 by construction — and it has to

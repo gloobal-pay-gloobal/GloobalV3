@@ -1132,6 +1132,40 @@ const issueAuthToken = (user, app, extra) => {
 // already holds the session (a PIN change, "sign out other devices", a PIN
 // check while signed in) keeps its number.
 const oneDevice = require('./lib/oneDevice');
+// A new phone proves itself with a code (26 Dec 2026, lib/trustedDevice.js).
+// Phones are remembered on every sign-in from today; the code is asked only
+// when NEW_DEVICE_CODE=on AND real codes are being sent.
+const trustedDevice = require('./lib/trustedDevice');
+const { trust: trustDevice } = trustedDevice.createTrustedDevices({ User });
+const newDeviceCodeOn = () => trustedDevice.codeRequired({ realCodes: otpGuard.codeMayOpenExistingAccount() });
+const newDeviceGate = async (req, user) => {
+  if (!newDeviceCodeOn()) return {};
+  if (trustedDevice.isTrusted(user, trustedDevice.deviceIdFrom(req))) return {};
+  const sentTo = trustedDevice.maskMobile(user.mobileNumber);
+  const code = String((req.body && req.body.deviceCode) || '').trim();
+  if (!code) {
+    return { stop: { status: 403, body: { code: 'new_device', message: 'This is a new phone for this GLOOBAL ID. Enter the code sent to your number.', sentTo } } };
+  }
+  const latest = await Otp.findOne({ mobileNumber: user.mobileNumber, purpose: 'login', verifiedAt: null, consumedAt: null }).sort({ createdAt: -1 });
+  if (!latest || latest.expiresAt < new Date()) {
+    return { stop: { status: 403, body: { code: 'new_device_code_expired', message: 'That code has expired. Send a new one.', sentTo } } };
+  }
+  if (latest.attempts >= latest.maxAttempts) {
+    return { stop: { status: 429, body: { code: 'new_device_code_locked', message: 'Too many wrong codes. Send a new one.', sentTo } } };
+  }
+  if (!(await bcrypt.compare(code, latest.otpHash))) {
+    latest.attempts += 1;
+    await latest.save();
+    return { stop: { status: 401, body: { code: 'new_device_code_wrong', message: 'That code is not right.', sentTo } } };
+  }
+  return { otp: latest };
+};
+const consumeDeviceOtp = async (gate) => {
+  if (!gate || !gate.otp) return;
+  gate.otp.verifiedAt = new Date();
+  gate.otp.consumedAt = new Date();
+  await gate.otp.save();
+};
 const sessionAppKey = oneDevice.sessionAppKey;
 // Tokens the server makes for its own calls to itself (rent, ads, Helloo
 // calls, paid videos, offline pay): not a device, never replaced.
@@ -1146,6 +1180,11 @@ const sessionToken = async (req, user, app) => {
     } catch (error) { /* no usable bearer */ }
   }
   const key = sessionAppKey(app);
+  // Remember this phone for the account (lib/trustedDevice.js).
+  const deviceId = trustedDevice.deviceIdFrom(req);
+  if (deviceId && user && user._id) {
+    try { await trustDevice(user, deviceId, { app: key, ua: (req && req.headers && req.headers['user-agent']) || '' }); } catch (error) { console.warn('trustDevice failed:', error && error.message); }
+  }
   const held = oneDevice.heldSession(user, app);
   let sid = null;
   try { sid = oneDevice.sidToKeep(readAuthToken(bearerFrom(req)), user, app); } catch (error) { /* no usable bearer: a new device */ }
@@ -2138,6 +2177,10 @@ app.post('/api/pin/verify', credentialLimit, credentialAccountLimit, async (req,
     // in the sign-in run; inside the account's own session it is a check.
     const verifySignedIn = await authenticatedUser(req);
     const verifyLane = verifySignedIn && String(verifySignedIn._id) === String(user._id) ? 'session' : 'signin';
+    // Without a session this route signs in (it mints a token), so a new
+    // phone needs the code here too (lib/trustedDevice.js).
+    const verifyGate = verifyLane === 'signin' ? await newDeviceGate(req, user) : {};
+    if (verifyGate.stop) return res.status(verifyGate.stop.status).json({ verified: false, ...verifyGate.stop.body });
     await beginPinAttempt(pinRecord, verifyLane);
 
     if (pinLockRemainingMs(pinRecord) > 0) {
@@ -2167,6 +2210,7 @@ app.post('/api/pin/verify', credentialLimit, credentialAccountLimit, async (req,
     }
 
     await registerPinSuccess(pinRecord);
+    await consumeDeviceOtp(verifyGate);
 
     // This route is the primary re-authentication step after a restored
     // session (see Frontend's session.js — a lock screen always costs a
@@ -2882,6 +2926,27 @@ app.post('/api/register-symbol', registerLimit, async (req, res) => {
 // Gloobal ID, which is an unauthenticated oracle mapping phone numbers to
 // accounts. The PIN is the credential either way, so the resolution happens
 // here, behind it, and that lookup can go back to being a signed-in operation.
+// POST /api/login/device-code — send the new-phone code (lib/trustedDevice.js)
+// to the account's OWN registered number. The caller names the account (ID or
+// number) and never supplies where the code goes, so this cannot be pointed
+// at somebody else's phone. Same code source as /api/otp/send: the fixed
+// prototype code today, the real sender once it is connected.
+app.post('/api/login/device-code', otpLimit, otpAccountLimit, async (req, res) => {
+  try {
+    const identifier = String((req.body && (req.body.identifier || req.body.symbolId)) || '').trim();
+    if (!identifier) return res.status(400).json({ message: 'GLOOBAL ID or mobile number is required.' });
+    const resolved = await resolveTransactionUserByIdentifier(identifier);
+    const user = resolved?.user || (await User.findOne({ symbolId: identifier }));
+    if (!user || !/\d/.test(String(user.mobileNumber || ''))) return res.status(404).json({ message: 'No account found.' });
+    const code = process.env.PROTOTYPE_OTP || '123456';
+    await Otp.create({ mobileNumber: user.mobileNumber, otpHash: await bcrypt.hash(code, 10), purpose: 'login', expiresAt: new Date(Date.now() + 5 * 60 * 1000) });
+    return res.status(200).json({ sent: true, sentTo: trustedDevice.maskMobile(user.mobileNumber) });
+  } catch (error) {
+    console.error('Device code error:', error);
+    return res.status(500).json({ message: 'Server error while sending the code.' });
+  }
+});
+
 app.post('/api/login', credentialLimit, credentialAccountLimit, async (req, res) => {
   try {
     const { secureId, symbolId, identifier, mobileNumber, pin } = req.body;
@@ -2919,6 +2984,11 @@ app.post('/api/login', credentialLimit, credentialAccountLimit, async (req, res)
       });
     }
 
+    // A phone this account has never used needs the code first, before the
+    // PIN is checked or counted (lib/trustedDevice.js; off until real codes).
+    const deviceGate = await newDeviceGate(req, user);
+    if (deviceGate.stop) return res.status(deviceGate.stop.status).json(deviceGate.stop.body);
+
     await beginPinAttempt(pinRecord, 'signin');
 
     if (pinLockRemainingMs(pinRecord) > 0) {
@@ -2946,6 +3016,7 @@ app.post('/api/login', credentialLimit, credentialAccountLimit, async (req, res)
     }
 
     await registerPinSuccess(pinRecord);
+    await consumeDeviceOtp(deviceGate);
 
     return res.status(200).json({
       message: 'Login successful.',

@@ -133,6 +133,25 @@ async function gloobalCareCall(run) {
 var gloobalClientApp = "";
 function gloobalSetClientApp(app) { gloobalClientApp = app === "helloo" ? "helloo" : ""; }
 
+// THIS PHONE'S OWN ID (26 Dec 2026, server/lib/trustedDevice.js). A random
+// id made once per app install and kept across sign-outs (it says "this
+// install", never who). Sent with sign-ins so the server can remember the
+// phones an account uses, and later ask a code only on a phone it has never
+// seen. Not a secret and not a login: on its own it opens nothing.
+var GLOOBAL_DEVICE_ID_KEY = "gloobal.deviceId";
+function gloobalDeviceId() {
+  try {
+    let id = localStorage.getItem(GLOOBAL_DEVICE_ID_KEY);
+    if (!id || !/^[A-Za-z0-9_-]{16,64}$/.test(id)) {
+      const bytes = new Uint8Array(18);
+      (globalThis.crypto || window.crypto).getRandomValues(bytes);
+      id = btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+      localStorage.setItem(GLOOBAL_DEVICE_ID_KEY, id);
+    }
+    return id;
+  } catch (e) { return ""; }
+}
+
 var GloobalApi = {
   baseUrl: GLOOBAL_API_BASE,
   isUnreachable: gloobalApiIsUnreachable,
@@ -186,7 +205,7 @@ var GloobalApi = {
   // rejects this with 403 unless a verified registration OTP exists for
   // the number.
   async register(payload) {
-    const result = await gloobalApiClient.post("/api/register-symbol", payload, {
+    const result = await gloobalApiClient.post("/api/register-symbol", Object.assign({}, payload, { deviceId: gloobalDeviceId() }), {
       timeoutMs: GLOOBAL_API_COLD_START_TIMEOUT_MS
     });
     // The account exists from this moment, and the registration OTP that
@@ -264,7 +283,7 @@ var GloobalApi = {
   async verifyPin(symbolId, pin) {
     const result = await gloobalApiClient.post(
       "/api/pin/verify",
-      { symbolId, pin },
+      { symbolId, pin, deviceId: gloobalDeviceId() },
       { credentialCheck: true }
     );
     if (!result || !result.verified) throw new Error((result && result.message) || "That PIN wasn't recognized.");
@@ -299,14 +318,16 @@ var GloobalApi = {
   // GET /api/users/resolve first to turn the number into a Gloobal ID, which is
   // an unauthenticated phone-number-to-account oracle; that lookup is now a
   // signed-in operation and this route does the resolution itself.
-  async login(identifier, pin) {
+  // `deviceCode`: the code sent to the account's number when the server says
+  // this is a new phone (err.body.code === "new_device", lib/trustedDevice.js).
+  async login(identifier, pin, { deviceCode = "" } = {}) {
     gloobalRateCheck("login");
     try {
       const result = await gloobalApiClient.post(
         "/api/login",
         // Helloo says so (gloobalSetClientApp, called by Helloo): its sign-in
         // lasts 90 days unused instead of GLOOBAL's seven.
-        Object.assign({ symbolId: identifier, secureId: identifier, identifier, pin }, gloobalClientApp ? { app: gloobalClientApp } : {}),
+        Object.assign({ symbolId: identifier, secureId: identifier, identifier, pin, deviceId: gloobalDeviceId() }, deviceCode ? { deviceCode } : {}, gloobalClientApp ? { app: gloobalClientApp } : {}),
         // credentialCheck: a wrong PIN here is a 401 about the PIN, not about
         // any token this device is still holding. Signing in on a device that
         // already had a live session must not destroy that session because
@@ -328,6 +349,13 @@ var GloobalApi = {
       }
       throw err;
     }
+  },
+
+  // POST /api/login/device-code — the new-phone code, sent to the account's
+  // own registered number. Returns where it went, masked ("+••••••364").
+  async sendDeviceCode(identifier) {
+    const result = await gloobalApiClient.post("/api/login/device-code", { identifier }, { timeoutMs: GLOOBAL_API_COLD_START_TIMEOUT_MS, credentialCheck: true });
+    return { sentTo: (result && result.sentTo) || "" };
   },
 
   // --- Lookup ----------------------------------------------------------

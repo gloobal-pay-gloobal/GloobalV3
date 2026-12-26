@@ -324,6 +324,14 @@ const userSchema = new mongoose.Schema({
     type: mongoose.Schema.Types.Mixed,
     default: () => ({})
   },
+  // Phones (app installs) this account has signed in on, hashed with the
+  // account id, newest first, at most 10 (26 Dec 2026, lib/trustedDevice.js).
+  // A sign-in from a phone not on this list needs a code to the registered
+  // mobile once NEW_DEVICE_CODE is switched on.
+  trustedDevices: {
+    type: [{ h: String, app: String, at: Date, ua: String, _id: false }],
+    default: () => []
+  },
 
   // When this account's PIN was last reset, newest first, at most three.
   // /api/pin/reset allows three resets in any 24 hours (the fourth is

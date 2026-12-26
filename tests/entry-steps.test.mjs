@@ -20,8 +20,8 @@ describe("one set of screens, one way to make an account", () => {
     assert.match(app, /stage === "phone" && <GloobalPhoneStep\s+purpose="create"/);
     assert.match(app, /stage === "otp" && <GloobalCodeStep/);
     assert.match(app, /stage === "secureId" && !isLoginAttempt && <GloobalSymbolStep\s+purpose="create"/);
-    assert.match(app, /loginEntryMode === "mobile" && <GloobalPhoneStep\s+purpose="login"/);
-    assert.match(app, /loginEntryMode !== "mobile" && <GloobalSymbolStep\s+purpose="login"/);
+    assert.match(app, /loginEntryMode === "mobile" && (?:!lockedLoginId && )?<GloobalPhoneStep\s+purpose="login"/);
+    assert.match(app, /\(loginEntryMode !== "mobile" \|\| lockedLoginId\) && <GloobalSymbolStep\s+purpose="login"/);
     assert.match(app, /stage === "referral" && <GloobalSymbolStep\s+purpose="referral"/);
     assert.doesNotMatch(app, /<PhoneConnector/, "the old card is gone");
   });

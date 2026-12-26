@@ -4416,6 +4416,8 @@ function GloobalId() {
     purpose="login"
     value={lockedLoginId || secureId}
     locked={Boolean(lockedLoginId)}
+    lockedName={lockedLoginId ? String(documentedName || "").trim().split(/\s+/)[0] || "" : ""}
+    lockedPhoto={lockedLoginId && profilePhoto && profilePhoto !== G_LOGO_DATA_URI ? profilePhoto : ""}
     length={SECURE_ID_LENGTH}
     onChange={(v) => {
       if (lockedLoginId) return;

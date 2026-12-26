@@ -277,9 +277,36 @@ function GloobalCodeStep({ to, value = "", length = 6, onChange, onSubmit, busy 
     footer={onResend ? <>Didn't get it? <GloobalEntryLink onClick={onResend} testid="gloobal-code-resend">Resend code</GloobalEntryLink></> : null} />;
 }
 
+// THE PHONE'S OWN ID, LOCKED (26 Dec 2026, the founder: "improve this UI").
+// One card in the middle of the screen: who (photo or initial, "Welcome
+// back", the name), their twelve symbols, and that the phone is locked to
+// this ID. Replaces the bare boxes up top and the lock line at the bottom
+// that left the middle of the screen empty.
+function GloobalLockedIdCard({ value = "", length = 12, name = "", photo = "", card = T.surface }) {
+  const first = String(name || "").trim();
+  const initial = first ? Array.from(first)[0].toUpperCase() : "";
+  const lockIcon = (size, color) => <svg viewBox="0 0 24 24" width={size} height={size} fill="none" stroke={color} strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="4.5" y="11" width="15" height="9.5" rx="2.5" /><path d="M8 11V8a4 4 0 0 1 8 0v3" /></svg>;
+  return <div data-testid="gloobal-id-locked" style={{ width: "100%", maxWidth: 420, boxSizing: "border-box", display: "flex", flexDirection: "column", alignItems: "center", gap: 14, padding: "26px 14px 18px", borderRadius: 30, background: card, border: `1px solid ${T.line}`, boxShadow: T.shadowCard, flexShrink: 0 }}>
+    <div style={{ position: "relative", width: 92, height: 92, flexShrink: 0 }}>
+      <div style={{ width: 92, height: 92, borderRadius: "50%", overflow: "hidden", display: "flex", alignItems: "center", justifyContent: "center", background: T.gradButton || T.accent, boxShadow: `0 0 0 4px ${card}, 0 0 0 6px ${T.accentSoft}` }}>
+        {photo ? <img src={photo} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+          : initial ? <span style={{ fontSize: 38, fontWeight: 900, color: "#fff", fontFamily: T.fontDisplay }}>{initial}</span>
+          : lockIcon(38, "#fff")}
+      </div>
+      <span aria-hidden="true" style={{ position: "absolute", right: -2, bottom: -2, width: 32, height: 32, borderRadius: "50%", background: T.positive, display: "flex", alignItems: "center", justifyContent: "center", boxShadow: `0 0 0 3px ${card}` }}>{lockIcon(16, "#fff")}</span>
+    </div>
+    <div style={{ textAlign: "center", lineHeight: 1.2 }}>
+      <div style={{ fontSize: 13, fontWeight: 700, color: T.inkSoft }}>Welcome back</div>
+      {first ? <div data-testid="gloobal-locked-name" style={{ fontSize: 22, fontWeight: 900, color: T.ink, fontFamily: T.fontDisplay, marginTop: 3, letterSpacing: -0.3, maxWidth: 300, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{first}</div> : null}
+    </div>
+    <GloobalSlotsBox value={value} length={length} done testid="gloobal-symbol-slots" label={`${Array.from(String(value || "")).length} of ${length} symbols`} card={card} />
+    <span style={{ display: "inline-flex", alignItems: "center", gap: 7, padding: "7px 13px", borderRadius: 999, background: T.positiveSoft, color: T.positive, fontSize: 12.5, fontWeight: 800 }}>{lockIcon(14, T.positive)}Locked to this phone · next, your PIN</span>
+  </div>;
+}
+
 // Twelve symbols: choosing a new ID, logging in with one, or saying who
 // invited you.
-function GloobalSymbolStep({ purpose = "create", value = "", length = 12, onChange, onSubmit, busy = false, waking = false, error = "", found = false, preview = null, suggestion = null, onSkip, onBack, help = null, modes = null, footer = null, notice = null, locked = false, mark, title, subtitle, background, Button = GloobalEntryButton, testid = "gloobal-symbol-step", card }) {
+function GloobalSymbolStep({ purpose = "create", value = "", length = 12, onChange, onSubmit, busy = false, waking = false, error = "", found = false, preview = null, suggestion = null, onSkip, onBack, help = null, modes = null, footer = null, notice = null, locked = false, lockedName = "", lockedPhoto = "", mark, title, subtitle, background, Button = GloobalEntryButton, testid = "gloobal-symbol-step", card }) {
   const chars = Array.from(String(value || ""));
   const complete = chars.length === length;
   const login = purpose === "login";
@@ -292,7 +319,7 @@ function GloobalSymbolStep({ purpose = "create", value = "", length = 12, onChan
     : waking ? <GloobalEntryHint>Waking the server · up to a minute the first time today</GloobalEntryHint>
     : busy ? <GloobalEntryHint>{login ? "Checking…" : referral ? "Checking…" : "Checking it's free…"}</GloobalEntryHint>
     : referral && complete && preview ? (preview.status === "checking" ? <GloobalEntryHint>Checking…</GloobalEntryHint> : preview.status === "found" ? <GloobalEntryHint tone="ok">{preview.name ? `${preview.name} invited you` : "Found on GLOOBAL"}</GloobalEntryHint> : preview.status === "none" ? <GloobalEntryHint tone="bad">No GLOOBAL account uses that ID</GloobalEntryHint> : <GloobalEntryHint>12 symbols</GloobalEntryHint>)
-    : login && locked ? <GloobalEntryHint tone="ok">This phone's GLOOBAL ID · next, your PIN</GloobalEntryHint>
+    : login && locked ? null
     : login && found ? <GloobalEntryHint tone="ok">Account found · next, your PIN</GloobalEntryHint>
     : complete ? <GloobalEntryHint tone="ok">{login ? "12 symbols · next, your PIN" : referral ? "12 symbols" : "12 symbols · next, who invited you"}</GloobalEntryHint>
     : <GloobalEntryHint>{chars.length ? `${length - chars.length} more` : (purpose === "create" ? "Tap the symbols, or use the one suggested" : "")}</GloobalEntryHint>;
@@ -302,18 +329,19 @@ function GloobalSymbolStep({ purpose = "create", value = "", length = 12, onChan
   // (29 Nov) The twelve dots sit in the round pad's own top row, beside the
   // ear switch.
   const dots = <GloobalSymbolDots count={chars.length} length={length} tone={bad ? "bad" : complete ? "ok" : ""} />;
-  return <GloobalEntryScreen testid={testid} mark={!title && !referral ? null : mark} background={background} onBack={onBack} help={help} lowGap={suggestion ? 1.1 : 2.2}
+  return <GloobalEntryScreen testid={testid} mark={!title && !referral ? null : mark} background={background} onBack={onBack} help={help} lowGap={locked ? 0.9 : suggestion ? 1.1 : 2.2}
     title={title || (referral ? "Who invited you?" : <GloobalLoginHead />)}
     subtitle={subtitle}
     modes={modes}
-    field={<GloobalSlotsBox value={value} length={length} done={complete && !bad && (!login || found || !error)} bad={bad} testid="gloobal-symbol-slots" label={`${chars.length} of ${length} symbols`} card={card} />}
+    field={locked ? <GloobalLockedIdCard value={value} length={length} name={lockedName} photo={lockedPhoto} card={card} />
+      : <GloobalSlotsBox value={value} length={length} done={complete && !bad && (!login || found || !error)} bad={bad} testid="gloobal-symbol-slots" label={`${chars.length} of ${length} symbols`} card={card} />}
     hint={hint}
     note={suggestion || notice ? <>{notice}{suggestion}</> : null}
     // LOCKED (26 Dec 2026, the founder): a phone that already holds a
     // GLOOBAL ID logs in to that ID only. No pad, so the ID cannot be
     // changed here; "Use another account" (the footer) asks this ID's PIN
     // first, then signs the phone out properly.
-    pad={locked ? <div data-testid="gloobal-id-locked" style={{ flexShrink: 0, display: "flex", flexDirection: "column", alignItems: "center", gap: 10, width: "100%", padding: "8px 0" }}><svg viewBox="0 0 24 24" width="40" height="40" fill="none" stroke={T.positive} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2.5" /><path d="M8 11V8a4 4 0 0 1 8 0v3" /></svg><div style={{ fontSize: 13.5, fontWeight: 600, color: T.inkSoft, textAlign: "center", lineHeight: 1.45, maxWidth: 280 }}>Only this ID can log in on this phone.</div></div>
+    pad={locked ? null
       : <div style={{ flexShrink: 0, display: "flex", justifyContent: "center", width: "100%" }}><SymbolDialPad value={value} onChange={onChange} length={length} soundWhileTyping showDots={false} dotsSlot={dots} /></div>}
     button={<Button onClick={go} disabled={!complete || busy || (referral && preview && preview.status === "none")} label={login ? "Log in" : referral ? "Continue" : "Choose"} testid="gloobal-symbol-go">{busy ? "Checking…" : login ? "Log in" : referral ? "Continue" : "Choose"}</Button>}
     footer={referral && onSkip ? <GloobalEntryLink onClick={onSkip} testid="gloobal-referral-skip">Skip for now</GloobalEntryLink> : footer} />;

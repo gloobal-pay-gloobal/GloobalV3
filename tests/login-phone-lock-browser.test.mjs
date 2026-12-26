@@ -23,7 +23,7 @@ test("a phone that holds an ID: locked to it, no pad, no login by number", async
     await page.getByTestId("gloobal-id-locked").waitFor({ timeout: 20000 });
     assert.equal(await page.getByLabel("Symbol +", { exact: true }).count(), 0, "the symbol pad is still there, so the ID can be changed");
     assert.equal(await page.getByLabel("Delete last symbol", { exact: true }).count(), 0);
-    assert.match(await page.getByTestId("gloobal-symbol-step").innerText(), /This phone's GLOOBAL ID/);
+    assert.match(await page.getByTestId("gloobal-id-locked").innerText(), /Welcome back[\s\S]*Locked to this phone/);
     // No switch to logging in by mobile number on a locked phone.
     assert.equal(await page.getByRole("button", { name: /mobile|number/i }).filter({ hasText: /^(Mobile|Number)/i }).count(), 0);
     assert.equal(await page.getByTestId("gloobal-use-another").count(), 1);

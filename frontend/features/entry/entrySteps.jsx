@@ -90,6 +90,8 @@ function GloobalNumberKeys({ digits = "", onDigits, max = 13, testid = "gloobal-
 // is read out) or six in two threes (a code). Filled places hold their
 // symbol, the next waits with a soft ring, the rest are quiet. Always
 // there, so nothing jumps when the first one lands.
+// (26 Dec 2026, the founder) The boxes sit together inside one thin frame,
+// so the twelve symbols (and the code digits) read as one field.
 function GloobalSlotsBox({ value = "", length = 12, done = false, bad = false, testid = "gloobal-slots", label, card = T.surface }) {
   const tone = bad ? T.negative : done ? T.positive : T.accent;
   const soft = bad ? `${T.negative}14` : done ? T.positiveSoft : T.accentSoft;
@@ -101,7 +103,7 @@ function GloobalSlotsBox({ value = "", length = 12, done = false, bad = false, t
   };
   const groups = [];
   for (let g = 0; g < length; g += group) groups.push(g);
-  return <div data-testid={testid} aria-label={label || `${chars.length} of ${length}`} style={{ width: "100%", display: "flex", justifyContent: "center", gap: length === 12 ? 10 : 18, padding: "12px 2px", boxSizing: "border-box", flexShrink: 0 }}><style>{"@keyframes gloobalEntryCaret{0%{opacity:1}50%{opacity:0}}"}</style>{groups.map((g) => <span key={g} style={{ flex: length === 12 ? 1 : "0 1 auto", minWidth: 0, display: "flex", gap: length === 12 ? 3 : 8, width: length === 12 ? undefined : 156 }}>{Array.from({ length: Math.min(group, length - g) }, (_, k) => slot(g + k))}</span>)}</div>;
+  return <div data-testid={testid} aria-label={label || `${chars.length} of ${length}`} style={{ width: "100%", display: "flex", justifyContent: "center", gap: length === 12 ? 10 : 18, padding: length === 12 ? "10px 10px" : "12px 12px", boxSizing: "border-box", flexShrink: 0, border: `1px solid ${T.line}`, borderRadius: 22, background: card }}><style>{"@keyframes gloobalEntryCaret{0%{opacity:1}50%{opacity:0}}"}</style>{groups.map((g) => <span key={g} style={{ flex: length === 12 ? 1 : "0 1 auto", minWidth: 0, display: "flex", gap: length === 12 ? 3 : 8, width: length === 12 ? undefined : 156 }}>{Array.from({ length: Math.min(group, length - g) }, (_, k) => slot(g + k))}</span>)}</div>;
 }
 
 // A keyboard works too (a laptop, or a phone with one): digits, delete, Enter.

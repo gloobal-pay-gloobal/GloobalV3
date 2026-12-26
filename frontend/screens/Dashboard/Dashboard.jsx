@@ -857,7 +857,6 @@ function DashboardScreen({ dialCountry, onLogout, onOpenSend, onPayCreator, onPa
   })) : null;
   const paylaterSending = serverPaylaterRows ? serverPaylaterRows.filter((t) => t.direction === "out") : paylaterHistory.filter((t) => t.direction === "out");
   const paylaterReceiving = serverPaylaterRows ? serverPaylaterRows.filter((t) => t.direction === "in") : paylaterHistory.filter((t) => t.direction === "in");
-  const [showIdTag, setShowIdTag] = useState14(false);
   const [toast, setToast] = useState14(null);
   const [showReceive, setShowReceive] = useState14(false);
   // Earn: the orb at the centre of the four tiles on the personal side
@@ -2884,10 +2883,6 @@ function DashboardScreen({ dialCountry, onLogout, onOpenSend, onPayCreator, onPa
       setRoleFlipping(false);
     }, 180);
   };
-  const revealGloobalId = () => {
-    setShowIdTag(true);
-    setTimeout(() => setShowIdTag(false), 2500);
-  };
   const showToast2 = (msg) => {
     setToast(msg);
     setTimeout(() => setToast(null), 1800);
@@ -3161,10 +3156,8 @@ function DashboardScreen({ dialCountry, onLogout, onOpenSend, onPayCreator, onPa
 
        A Creator keeps their own badge in both: what they are outranks
        which unit they happen to be reading in. */
-  }<button
-    onClick={revealGloobalId}
-    className="v2-tap"
-    aria-label="Show my Gloobal ID"
+  }<span
+    data-testid="card-side-badge"
     style={{
       position: "absolute",
       top: -11,
@@ -3185,10 +3178,9 @@ function DashboardScreen({ dialCountry, onLogout, onOpenSend, onPayCreator, onPa
       whiteSpace: "nowrap",
       overflow: "hidden",
       textOverflow: "ellipsis",
-      cursor: "pointer",
       zIndex: 1
     }}
-  ><GloobalWordmark suffix={shareRole === "merchant" ? " Creator" : geuLensBadgeSuffix(displayLens, dialCountry.name)} withSymbols /></button><div style={{ position: "relative", display: "flex", alignItems: "center", justifyContent: "space-between", marginTop: 20, gap: 10 }}><span style={{
+  ><GloobalWordmark suffix={shareRole === "merchant" ? " Creator" : geuLensBadgeSuffix(displayLens, dialCountry.name)} withSymbols /></span><div style={{ position: "relative", display: "flex", alignItems: "center", justifyContent: "space-between", marginTop: 20, gap: 10 }}><span style={{
       // One line, always. The figure and its unit are a single fact, and
       // the size above is chosen so they fit as one — so there is nothing
       // left for a wrap to do except break the fact in half.
@@ -3276,21 +3268,7 @@ function DashboardScreen({ dialCountry, onLogout, onOpenSend, onPayCreator, onPa
        the chart is the part of the card worth looking at — flattening
        it to protect a figure that is already hidden takes away the
        reason the card is there. */
-  }<DailySpendingChart weeks={dailySpending.weeks} totals={dailySpending.totals} currencyCode={ccyCode} lens={displayLens} /></div>{showIdTag && <div
-    style={{
-      position: "absolute",
-      top: 66,
-      left: 22,
-      zIndex: 5,
-      background: "rgba(15,12,35,0.94)",
-      backdropFilter: "blur(6px)",
-      color: "#fff",
-      borderRadius: 14,
-      padding: "9px 14px",
-      boxShadow: T.shadowFloat,
-      whiteSpace: "nowrap"
-    }}
-  ><div style={{ fontSize: 9, fontWeight: 800, letterSpacing: 0.6, opacity: 0.7, textTransform: "uppercase" }}><GloobalWordmark suffix=" ID" /></div><div style={{ fontSize: 13, fontWeight: 700, letterSpacing: 0.3, marginTop: 1, fontFamily: T.fontDisplay }}>{gloobalIdTag}</div></div>}</div><div style={{ position: "relative", display: "grid", gridTemplateColumns: "repeat(2, 1fr)", gap: 12, justifyItems: "center" }}>{
+  }<DailySpendingChart weeks={dailySpending.weeks} totals={dailySpending.totals} currencyCode={ccyCode} lens={displayLens} /></div>{/* (26 Dec 2026, the founder: "remove that GLOOBAL ID part") The dark ID peek that sat over the card for 2.5 s after tapping the badge is gone. */}</div><div style={{ position: "relative", display: "grid", gridTemplateColumns: "repeat(2, 1fr)", gap: 12, justifyItems: "center" }}>{
     /* ── THE SHOP, IN THE MIDDLE OF THE FOUR ──────────────────────────
        Creator side only: a small round button at the centre of Send /
        Add Bank / Scanner / Receive that opens your own shop, the way a
@@ -5889,7 +5867,7 @@ function DashboardScreen({ dialCountry, onLogout, onOpenSend, onPayCreator, onPa
     }}
   >
                 Current ID
-              </span><SymbolChipRow length={12} value={shareableGloobalId} masked={false} /></div><div style={{ position: "relative", borderRadius: T.radiusLg, background: T.surface, boxShadow: T.shadowCard, padding: "20px 16px 14px" }}><span
+              </span><SymbolChipRow length={12} value={shareableGloobalId} masked={false} frame={false} /></div><div style={{ position: "relative", borderRadius: T.radiusLg, background: T.surface, boxShadow: T.shadowCard, padding: "20px 16px 14px" }}><span
     style={{
       position: "absolute",
       top: 0,
@@ -5906,7 +5884,7 @@ function DashboardScreen({ dialCountry, onLogout, onOpenSend, onPayCreator, onPa
     }}
   >
                 New ID
-              </span><SymbolChipRow length={12} value={newIdBuffer} masked={false} /></div><SymbolDialPad value={newIdBuffer} onChange={setNewIdBuffer} length={12} /><SuggestedIdRow id={suggestedUpdateId} onPick={setNewIdBuffer} /><button
+              </span><SymbolChipRow length={12} value={newIdBuffer} masked={false} frame={false} /></div><SymbolDialPad value={newIdBuffer} onChange={setNewIdBuffer} length={12} /><SuggestedIdRow id={suggestedUpdateId} onPick={setNewIdBuffer} /><button
     onClick={handleRequestSaveNewGloobalId}
     disabled={newIdBuffer.length !== 12}
     className="v2-tap"

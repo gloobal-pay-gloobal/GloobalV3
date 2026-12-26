@@ -8,51 +8,24 @@ import {
 
 
 // src/components/inputs/dialPads.jsx
-function SymbolChipRow({ length, value, masked, boxSize = 21, justify = "flex-start", fitWidth = false }) {
-  const chars = value.split("");
+// (26 Dec 2026, the founder: "on Send the 12 boxes' UI is broken") The same
+// look as the sign-in boxes: groups of four, square, filling the width,
+// all inside one thin frame. Before, they were small fixed boxes pushed
+// to the left, with no groups. Each symbol keeps its position colour.
+function SymbolChipRow({ length, value, masked, frame = true }) {
+  const chars = Array.from(String(value || ""));
+  const group = length % 4 === 0 ? 4 : 3;
+  const groups = [];
+  for (let g = 0; g < length; g += group) groups.push(g);
+  const slot = (i) => {
+    const ch = chars[i]; const next = i === chars.length;
+    return <span key={i} data-filled={ch ? "1" : undefined} style={{ flex: "1 1 0", minWidth: 0, aspectRatio: "1 / 1", borderRadius: "30%", display: "flex", alignItems: "center", justifyContent: "center", background: ch ? T.accentSoft : next ? T.surface : T.surfaceSunk || T.surfaceAlt, boxShadow: next ? `inset 0 0 0 2px ${T.accent}` : ch ? `inset 0 0 0 1px ${T.accent}33` : "none", color: ch && !masked ? gloobalReadable(POSITION_COLORS[i % POSITION_COLORS.length], T.accentSoft, 3) : T.ink, fontSize: "min(4.2vw, 16px)", fontWeight: 800, lineHeight: 1, transition: "background 0.15s ease, box-shadow 0.15s ease" }}>{ch ? (masked ? "\u2022" : ch) : null}</span>;
+  };
   return <div
+    data-testid="symbol-chip-row"
     aria-label={`${chars.length} of ${length} entered`}
-    style={{
-      display: "flex",
-      alignItems: "center",
-      gap: 10,
-      width: "100%"
-    }}
-  ><div
-    style={{
-      flex: 1,
-      minWidth: 0,
-      display: "flex",
-      flexWrap: "nowrap",
-      justifyContent: fitWidth ? void 0 : justify,
-      gap: fitWidth ? 4 : boxSize > 21 ? 8 : 3,
-      // Clipped, never scrolled. `overflowX: auto` painted a scrollbar
-      // track under the boxes — the dark horizontal line on the
-      // REFERRAL ID and LOGIN cards. The row is sized to fit its
-      // boxes, so there is nothing to scroll to in the first place.
-      overflowX: "hidden",
-      overflowY: "hidden"
-    }}
-  >{Array.from({ length }).map((_, i) => <span
-    key={i}
-    style={{
-      width: fitWidth ? void 0 : boxSize,
-      flex: fitWidth ? "1 1 0" : void 0,
-      height: fitWidth ? "2.4em" : boxSize * 1.2,
-      minWidth: 0,
-      flexShrink: fitWidth ? 1 : 0,
-      display: "flex",
-      alignItems: "center",
-      justifyContent: "center",
-      fontSize: fitWidth ? "min(4.5vw, 18px)" : boxSize > 21 ? 18 : 13,
-      fontWeight: 800,
-      color: chars[i] && !masked ? gloobalReadable(POSITION_COLORS[i % POSITION_COLORS.length], T.accentSoft, 3) : T.ink,
-      background: chars[i] ? T.accentSoft : T.surfaceAlt,
-      border: "1.5px solid " + (chars[i] ? T.accent : T.line),
-      borderRadius: 9,
-      transition: "border-color 0.15s ease, background 0.15s ease"
-    }}
-  >{chars[i] ? masked ? "\u2022" : chars[i] : ""}</span>)}</div></div>;
+    style={{ width: "100%", boxSizing: "border-box", display: "flex", justifyContent: "center", gap: 8, padding: frame ? "9px 9px" : 0, border: frame ? `1px solid ${T.line}` : "none", borderRadius: 20, background: frame ? T.surface : "transparent" }}
+  >{groups.map((g) => <div key={g} style={{ flex: "1 1 0", minWidth: 0, display: "flex", gap: 4 }}>{Array.from({ length: Math.min(group, length - g) }).map((_, k) => slot(g + k))}</div>)}</div>;
 }
 // `soundWhileTyping`: the sound (ear) button stays hidden until the first
 // symbol is in, and goes again when the box is cleared — the pay pad wants

@@ -567,9 +567,8 @@ describe("on screen", () => {
       // instead and the real badge goes unchecked.
       let card = pill && pill.parentElement;
       while (card && getComputedStyle(card).borderRadius === "0px") card = card.parentElement;
-      const badge = card && [...card.querySelectorAll("button")].find(
-        (b) => b !== pill && !/balance/i.test(b.getAttribute("aria-label") || "")
-      );
+      // (26 Dec 2026) The badge is a label now, not a button: found by its id.
+      const badge = document.querySelector('[data-testid="card-side-badge"]');
       const targets = [
         ["the display-unit pill", pill],
         ["the name badge", badge],
@@ -626,15 +625,16 @@ describe("on screen", () => {
     assert.equal(aria, "Amounts are shown in INR. Switch to CEL.");
   });
 
-  test("the Gloobal ID kept a tap, on the badge the flag vacated", async () => {
-    // The flag used to be a badge of its own and opening the Gloobal ID
-    // was its tap — the only entry point on this card. The flag is inside
-    // the switch now, so the name badge took it rather than the feature
-    // being quietly dropped.
-    const found = await page.evaluate(() =>
-      Boolean([...document.querySelectorAll("button")]
-        .find((b) => (b.getAttribute("aria-label") || "") === "Show my Gloobal ID")));
-    assert.ok(found, "nothing on the card opens the Gloobal ID any more");
+  test("the card's badge is a label, and no ID peek opens over the card", async () => {
+    // 26 Dec 2026, the founder: "remove that GLOOBAL ID part". The badge
+    // used to open a dark ID box over the balance for 2.5 s; it's gone.
+    // The ID itself is still on Receive and in Profile.
+    const r = await page.evaluate(() => ({
+      button: Boolean([...document.querySelectorAll("button")].find((b) => (b.getAttribute("aria-label") || "") === "Show my Gloobal ID")),
+      badge: Boolean(document.querySelector('[data-testid="card-side-badge"]')),
+    }));
+    assert.equal(r.button, false, "the ID peek button is back");
+    assert.equal(r.badge, true, "the side badge went missing");
   });
 
   test("switching changes the badge from the country to Hooman", async () => {

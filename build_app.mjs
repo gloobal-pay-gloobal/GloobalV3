@@ -425,6 +425,8 @@ const FRONTEND_MODULES = [
   "features/hooman/HoomanScoreFlow.jsx",
   "screens/Dashboard/Dashboard.jsx",
   "screens/SendMoney/SendMoney.jsx",
+  // The people list behind Send's contacts icon (27 Dec 2026).
+  "screens/SendMoney/peopleSheet.jsx",
   // Giving to a Hooman Project, and the list of who has. Emitted before the
   // Coverage screen, which renders all three of its exports. Nothing in it
   // moves money — see server/models/Contribution.js for why that matters.

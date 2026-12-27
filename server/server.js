@@ -8965,6 +8965,54 @@ app.get('/api/users/resolve', lookupLimit, requireAuth, async (req, res) => {
   }
 });
 
+// ── WHICH OF MY CONTACTS ARE ON GLOOBAL (27 Dec 2026) ────────────────────
+//
+// The people list behind Send's contacts icon (peopleSheet.jsx): contacts
+// the person ticked in their phone's picker, kept on their phone. This only
+// answers which of those numbers are on GLOOBAL, so each row can show Pay
+// or Invite.
+//
+// Telling whether a number is on GLOOBAL is the same fact /api/users/resolve
+// gives one number at a time, so the same guards and a few more: signed in,
+// lookupLimit, at most 50 numbers a request and CONTACT_CHECK_DAILY a day
+// per account. The numbers are not saved or logged, and the answer carries
+// only the numbers that ARE on GLOOBAL — the person's ID, name and country,
+// never their stored number in any other form than the one asked about.
+const CONTACT_CHECK_DAILY = 600;
+const contactCheckDay = new Map();
+app.post('/api/contacts/check', lookupLimit, requireAuth, async (req, res) => {
+  try {
+    const list = req.body && Array.isArray(req.body.numbers) ? req.body.numbers : null;
+    if (!list) return res.status(400).json({ success: false, message: 'numbers must be a list.' });
+    const numbers = [...new Set(list.slice(0, 200).map((n) => (typeof n === 'string' ? n.trim() : '')).filter((n) => /^\+\d{8,15}$/.test(n)))].slice(0, 50);
+    if (!numbers.length) return res.json({ success: true, matches: [] });
+    const me = String(req.authUser._id);
+    const day = new Date().toISOString().slice(0, 10);
+    const used = contactCheckDay.get(me);
+    const count = used && used.day === day ? used.n : 0;
+    if (count + numbers.length > CONTACT_CHECK_DAILY) {
+      return res.status(429).json({ success: false, code: 'contact_check_daily', message: 'That is enough checking for today. Try again tomorrow.' });
+    }
+    contactCheckDay.set(me, { day, n: count + numbers.length });
+    if (contactCheckDay.size > 50000) contactCheckDay.clear();
+    const users = await User.find({ mobileNumber: { $in: numbers } })
+      .select('symbolId fullName mobileNumber countryIso country')
+      .lean();
+    const matches = users
+      .filter((u) => String(u._id) !== me && u.symbolId)
+      .map((u) => ({
+        number: u.mobileNumber,
+        symbolId: u.symbolId,
+        name: u.fullName && normalizeText(u.fullName) !== normalizeText(u.mobileNumber) ? u.fullName : null,
+        countryIso: accountCountryIso(u) || null,
+      }));
+    return res.json({ success: true, matches });
+  } catch (error) {
+    console.error('Contacts check error:', error);
+    return res.status(500).json({ success: false, message: 'Could not check your contacts just now.' });
+  }
+});
+
 // One answer for every way of not finding them, so the route cannot be used
 // to tell "no such ID" from "an ID you have never dealt with" — which is the
 // distinction a rename tracker would be built out of.

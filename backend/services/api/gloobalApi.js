@@ -1332,6 +1332,21 @@ var GloobalApi = {
     }
   },
 
+  // POST /api/contacts/check (27 Dec 2026) — which of these numbers
+  // (+<country><number>) are on GLOOBAL: [{ number, symbolId, name,
+  // countryIso }] for those that are, in groups of 50. Null when it cannot
+  // be read, so a failed check never turns everyone into "Invite".
+  async checkContacts(numbers) {
+    const list = [...new Set((Array.isArray(numbers) ? numbers : []).map(String))];
+    const out = [];
+    for (let i = 0; i < list.length; i += 50) {
+      const result = await gloobalApiClient.post("/api/contacts/check", { numbers: list.slice(i, i + 50) });
+      if (!result || !Array.isArray(result.matches)) return null;
+      out.push(...result.matches);
+    }
+    return out;
+  },
+
   // GET /api/transactions/:symbolId?type=sent&ref= (27 Dec 2026) — one
   // payment this account made, in the same shape as the history list, so
   // mapServerTransaction and the receipt take it as they take any row. For

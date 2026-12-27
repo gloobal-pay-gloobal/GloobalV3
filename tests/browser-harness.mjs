@@ -838,6 +838,18 @@ export async function installApi(context, options = {}) {
       return json(404, { success: false, message: "Not found." });
     }
 
+    // --- POST /api/contacts/check: which of these numbers are on GLOOBAL ---
+    // Every account here is "on GLOOBAL" under +<its mobileNumber>.
+    if (pathname === "/api/contacts/check" && method === "POST") {
+      const caller = callerOf(request);
+      if (!caller) return json(401, { success: false, message: "Authentication required.", code: "auth_required" });
+      const asked = body && Array.isArray(body.numbers) ? body.numbers : [];
+      const matches = Object.values(accounts)
+        .filter((a) => a.symbolId !== caller.symbolId && asked.includes("+" + String(a.mobileNumber).replace(/^\+/, "")))
+        .map((a) => ({ number: "+" + String(a.mobileNumber).replace(/^\+/, ""), symbolId: a.symbolId, name: a.fullName, countryIso: a.countryIso }));
+      return json(200, { success: true, matches });
+    }
+
     // --- the passport (GET /api/passport/:symbolId) ---
     // options.passport: the server's answer, { paymentsMade, countries,
     // stamps, capped }. Without it the request falls through to the empty

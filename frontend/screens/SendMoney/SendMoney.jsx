@@ -954,6 +954,17 @@ function SendMoneyScreen({ onClose, sender, prefillReceiver = null, prefillChoic
   // than papered over: the button still works everywhere by falling back
   // to a toast instead of silently doing nothing, and manual dial entry
   // next to it is never blocked on this succeeding.
+  // The people list (27 Dec 2026): our own screen behind the contacts icon,
+  // the same on every phone — see peopleSheet.jsx. The phone's own picker
+  // is one way of adding to it (Android only); openContactPicker below is
+  // what the icon did before.
+  const [peopleOpen, setPeopleOpen] = useState15(false);
+  const requestClosePeople = useBackClose(peopleOpen, () => setPeopleOpen(false));
+  function payFromPeople(symbolId) {
+    setPeopleOpen(false);
+    openSearch();
+    resolveSearch({ identifier: symbolId });
+  }
   async function openContactPicker() {
     const supported = typeof navigator !== "undefined" && "contacts" in navigator && typeof window !== "undefined" && "ContactsManager" in window;
     if (!supported) {
@@ -1029,10 +1040,12 @@ function SendMoneyScreen({ onClose, sender, prefillReceiver = null, prefillChoic
   // GET /api/users/resolve takes `identifier` and accepts either a Gloobal
   // ID or a full international mobile number, so one call serves both
   // modes. (Not `?symbolId=` / `?phone=` — this backend reads neither.)
-  async function resolveSearch() {
+  // `direct` (27 Dec 2026): a payee picked on the people list — a GLOOBAL ID
+  // already known to be on GLOOBAL — looked up the same way as a dialled one.
+  async function resolveSearch(direct) {
     if (searchBusy) return;
     const c = effectiveSearchCountry;
-    const identifier = searchMode === "id" ? idBuffer : `${c.dialCode}${mobileBuffer.replace(/\D/g, "")}`;
+    const identifier = direct && direct.identifier ? direct.identifier : searchMode === "id" ? idBuffer : `${c.dialCode}${mobileBuffer.replace(/\D/g, "")}`;
     setSearchBusy(true);
     setSearchError(null);
     let user;
@@ -1106,7 +1119,7 @@ function SendMoneyScreen({ onClose, sender, prefillReceiver = null, prefillChoic
       name: user.fullName && !user.nameIsMobile ? user.fullName : "GLOOBAL User",
       // Already masked by the server. The fallback is the number the sender
       // typed themselves, which needs no hiding from them.
-      phone: user.mobileNumber || (searchMode === "mobile" ? `${c.dialCode} ${grouped}` : ""),
+      phone: user.mobileNumber || (direct ? "" : searchMode === "mobile" ? `${c.dialCode} ${grouped}` : ""),
       currency: COUNTRY_CURRENCY[recipientCountry.iso] || "USD",
       // The receiver's real rate off their own account, not a random one.
       //
@@ -1647,7 +1660,7 @@ function SendMoneyScreen({ onClose, sender, prefillReceiver = null, prefillChoic
        cards together through name → Gloobal ID → mobile number →
        country name. Replaces the old per-card flip button that used
        to sit on the found receiver card's own corner. */
-  }<div className="header"><NavBackButton onClick={onClose} /><div style={{ display: "flex", alignItems: "center", gap: 10 }}>{searchStage === "found" ? <PayLocationChip state={payLocation.state} /> : null}<NavIconButton onClick={openContactPicker} label="Choose from contacts"><ContactIcon size={17} color={T.ink} /></NavIconButton>{
+  }<div className="header"><NavBackButton onClick={onClose} /><div style={{ display: "flex", alignItems: "center", gap: 10 }}>{searchStage === "found" ? <PayLocationChip state={payLocation.state} /> : null}<NavIconButton onClick={() => setPeopleOpen(true)} label="Choose from contacts"><ContactIcon size={17} color={T.ink} /></NavIconButton>{
     /* Scan, beside history, where the founder asked for it. Somebody on
        this screen is about to type twelve symbols they are reading off
        another phone; the code on that phone says the same thing and
@@ -2469,7 +2482,15 @@ function SendMoneyScreen({ onClose, sender, prefillReceiver = null, prefillChoic
        closing it returns to the form rather than leaving Send Money — see
        pastReceipt. No onDone and no share offer: those belong to a payment
        just made, and this one was made earlier. */
-  }<ReceiptModal receipt={pastReceipt} onClose={requestClosePastReceipt} />{unlock && unlockOpen && <PaymentUnlock
+  }<ReceiptModal receipt={pastReceipt} onClose={requestClosePastReceipt} />{peopleOpen && <GloobalPeopleSheet
+    owner={liveSenderId || (sender && sender.symbolId) || "me"}
+    ownDial={(top && top.dialCode) || (sender && sender.dialCode) || "+91"}
+    history={history}
+    inviteUrl={`${typeof GLOOBAL_PAY_ORIGIN !== "undefined" ? GLOOBAL_PAY_ORIGIN : GLOOBAL_API_BASE}/r/${encodeURIComponent(liveSenderId || (sender && sender.symbolId) || "")}`}
+    onPayId={payFromPeople}
+    onClose={requestClosePeople}
+    onToast={showToast2}
+  />}{unlock && unlockOpen && <PaymentUnlock
     receipt={unlock.receipt}
     onToast={showToast2}
     onClose={() => {

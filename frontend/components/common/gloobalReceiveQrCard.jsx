@@ -670,6 +670,42 @@ function GloobalReceiveQrCard({ gloobalId, name, side, style: forcedStyle = null
     chooseQrStyle(next);
     setQrSlide((v) => ({ n: v.n + 1, dir }));
   };
+  // Straight to a picture (a dot), sliding in from the nearer side.
+  const jumpQrStyle = (key) => {
+    const to = qrOrder.indexOf(key);
+    if (to < 0 || key === currentKey) return;
+    const fwd = (to - currentAt + qrOrder.length) % qrOrder.length;
+    chooseQrStyle(key);
+    setQrSlide((v) => ({ n: v.n + 1, dir: fwd <= qrOrder.length / 2 ? 1 : -1 }));
+  };
+  // RECENT PICKS (27 Dec 2026, the founder: "Classic first and fixed; the
+  // other two are what they picked last"). A pick is a picture someone stays
+  // on for a moment (1.2 s), not every one swiped past, newest first, kept on
+  // this phone. So a cat ten swipes away is one tap away next time.
+  const QR_RECENT_KEY = "gloobal.qrRecent";
+  const [qrRecent, setQrRecent] = useState36(() => {
+    try {
+      const v = JSON.parse(localStorage.getItem(QR_RECENT_KEY) || "[]");
+      return Array.isArray(v) ? v.filter((k) => k !== "classic" && qrOrder.includes(k)).slice(0, 5) : [];
+    } catch (e) { return []; }
+  });
+  useEffect31(() => {
+    if (forcedStyle || currentKey === "classic") return undefined;
+    const t = setTimeout(() => {
+      setQrRecent((r) => {
+        const next = [currentKey, ...r.filter((k) => k !== currentKey)].slice(0, 5);
+        try { localStorage.setItem(QR_RECENT_KEY, JSON.stringify(next)); } catch (e) { /* private mode */ }
+        return next;
+      });
+    }, 1200);
+    return () => clearTimeout(t);
+  }, [currentKey, forcedStyle]);
+  // The three dots: Classic (fixed), the picture showing now (it follows a
+  // swipe), and the pick before it. With no picks yet, the first animals.
+  const qrAnimalKeys = GLOOBAL_QR_ANIMALS.map((a) => a.key);
+  const qrDotSecond = currentKey !== "classic" ? currentKey : (qrRecent[0] || qrAnimalKeys[0]);
+  const qrDotThird = [...qrRecent, ...qrAnimalKeys].find((k) => k !== qrDotSecond && k !== "classic");
+  const qrDots = ["classic", qrDotSecond, qrDotThird];
   const qrSwipeHandlers = forcedStyle ? {} : {
     onPointerDown: (e) => { qrSwipe.current = { x: e.clientX, y: e.clientY, id: e.pointerId, t: performance.now(), moved: false }; },
     onPointerMove: (e) => {
@@ -815,38 +851,37 @@ function GloobalReceiveQrCard({ gloobalId, name, side, style: forcedStyle = null
           accessible label (and tooltip). Scrolls sideways if it ever
           outgrows a narrow phone. Absent when the style was forced — a
           random shop code is a picture of the moment, not a choice. */}
-      {/* THREE DOTS, A LOOP (27 Dec 2026, the founder: "a row of three, the
-          rest come during scroll; don't show how many"). The previous
-          picture, this one (ringed, a little bigger), the next; they wrap
-          round, so it reads as an endless loop and more pictures can be
-          added later without a longer row. A side dot steps to it, like a
-          swipe. Absent when the style was forced (a shop's random code). */}
+      {/* THREE DOTS (27 Dec 2026, the founder). Classic first, fixed: our
+          own GLOOBAL code. Then the picture showing now, which follows every
+          swipe, and the pick before it, so a favourite far along the loop is
+          one tap away. No count: swiping and the arrows walk an endless loop.
+          Absent when the style was forced (a shop's random code). */}
       {forcedStyle ? null : <div
         ref={qrPicker}
         role="radiogroup"
         aria-label="QR picture"
         data-testid="qr-style-picker"
-        style={{ display: "flex", justifyContent: "center", alignItems: "center", gap: 10, width: "100%", padding: "2px 0 4px", boxSizing: "border-box" }}
+        style={{ display: "flex", justifyContent: "center", alignItems: "center", gap: 12, width: "100%", padding: "2px 0 4px", boxSizing: "border-box" }}
       >
-        {[-1, 0, 1].map((off) => {
-          const key = qrOrder[(currentAt + off + qrOrder.length) % qrOrder.length];
+        {qrDots.map((key, slot) => {
           const opt = key === "classic" ? { key, label: "Classic", color: null } : GLOOBAL_QR_ANIMALS.find((x) => x.key === key);
-          const selected = off === 0;
+          const selected = key === currentKey;
           const ink = opt.color ? gloobalAnimalQrInk(opt.color) : "#000";
           return (
             <button
-              key={`${qrSlide.n}:${off}`}
+              key={slot === 0 ? "classic" : `${slot}:${key}`}
               type="button"
               role="radio"
               aria-checked={selected}
-              aria-label={selected ? opt.label : `${off < 0 ? "Previous" : "Next"}: ${opt.label}`}
+              aria-label={opt.label}
               title={opt.label}
-              data-testid={selected ? "qr-style-dot-current" : off < 0 ? "qr-style-dot-prev" : "qr-style-dot-next"}
-              onClick={() => { if (!selected) stepQrStyle(off); }}
+              data-testid="qr-style-dot"
+              data-key={key}
+              onClick={() => jumpQrStyle(key)}
               style={{
                 flexShrink: 0,
-                width: selected ? 32 : 24,
-                height: selected ? 32 : 24,
+                width: selected ? 32 : 26,
+                height: selected ? 32 : 26,
                 borderRadius: "50%",
                 padding: 0,
                 display: "flex",
@@ -854,12 +889,12 @@ function GloobalReceiveQrCard({ gloobalId, name, side, style: forcedStyle = null
                 justifyContent: "center",
                 border: selected ? `2px solid ${ink}` : "2px solid transparent",
                 background: T.surface,
-                opacity: selected ? 1 : 0.6,
+                opacity: selected ? 1 : 0.7,
                 cursor: selected ? "default" : "pointer",
-                animation: qrSlide.dir ? `${qrSlide.dir > 0 ? "gqrInFromRight" : "gqrInFromLeft"} 0.24s ease both` : undefined
+                transition: "width 0.2s ease, height 0.2s ease, opacity 0.2s ease"
               }}
             >
-              <span aria-hidden="true" style={{ width: selected ? 20 : 14, height: selected ? 20 : 14, borderRadius: opt.color ? "50%" : 4, background: ink }} />
+              <span aria-hidden="true" style={{ width: selected ? 20 : 16, height: selected ? 20 : 16, borderRadius: opt.color ? "50%" : 4, background: ink }} />
             </button>
           );
         })}

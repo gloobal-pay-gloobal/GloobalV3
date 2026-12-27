@@ -139,7 +139,10 @@ describe("Send uses the full-screen country list", () => {
   test("the seven are drawn as a flower: number 1 in the middle, 2 to 7 around it", () => {
     assert.match(picker, /<CountryTopFlower top=\{top\}/);
     const all = code("frontend/components/dialogs/registerLogin.jsx");
-    assert.match(all, /if \(i === 0\) return \{ x: cx, y: cy, d: big \};/);
+    // (27 Dec 2026) Number 1 in the middle at the biggest size; the sizes
+    // step down by rank (COUNTRY_RANK_SIZES).
+    assert.match(all, /if \(i === 0\) return \{ x: cx, y: cy, d \};/);
+    assert.match(all, /var COUNTRY_RANK_SIZES = \[92, /);
     assert.match(all, /const a = \(-90 \+ \(i - 1\) \* 60\) \* Math\.PI \/ 180;/);
   });
   test("a flag's numbers come on a tap, in one small card; Choose (or a second tap) picks it", () => {

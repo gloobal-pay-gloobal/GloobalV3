@@ -487,55 +487,133 @@ function CountryRankFilter({ metric, period, onChange }) {
     <div style={{ display: "flex", gap: 6 }}>{[["30d", "Last 30 days"], ["all", "All time"]].map(([k, label]) => chip(period === k, label, () => onChange({ metric, period: k }), `country-rank-period-${k}`))}</div>
   </div>;
 }
+// The ring's pace: one full circle in 90 seconds (27 Dec 2026, the founder:
+// "it needs to cover that distance slowly, very slowly").
+var COUNTRY_RING_DEG_PER_MS = 360 / 90000;
+// Flag sizes by rank (27 Dec 2026): #1 biggest in the middle, then each
+// rank a step smaller round the ring, #7 smallest (still a full tap target
+// with its name).
+var COUNTRY_RANK_SIZES = [92, 78, 72, 66, 60, 55, 50];
+var COUNTRY_RANK_NAME_PX = [13.5, 12.5, 12, 11.5, 11.5, 11, 11];
 function CountryTopFlower({ top, counts, selectedIso, peekIso = null, live, onSelect, words = countryRankWords("members", "all") }) {
-  const W = 360, H = 370, cx = W / 2, cy = 176, ring = 138, big = 92, small = 64;
+  const W = 360, H = 370, cx = W / 2, cy = 176, ring = 138;
   const at = (i) => {
-    if (i === 0) return { x: cx, y: cy, d: big };
+    const d = COUNTRY_RANK_SIZES[i] || COUNTRY_RANK_SIZES[COUNTRY_RANK_SIZES.length - 1];
+    if (i === 0) return { x: cx, y: cy, d };
     const a = (-90 + (i - 1) * 60) * Math.PI / 180;
-    return { x: cx + ring * Math.cos(a), y: cy + ring * Math.sin(a), d: small };
+    return { x: cx + ring * Math.cos(a), y: cy + ring * Math.sin(a), d };
   };
-  // THE SIX GO ROUND (25 Dec 2026, the founder: "can we rotate those
-  // flags"). Every few seconds the ring turns one place, along the circle,
-  // and rests, so a flag is never a moving target when someone taps it.
-  // Each flag turns back by the same amount, so flags and names stay
-  // upright. It stops while a country's card is open (the tapped flag
-  // stays where it was tapped) and never runs for reduced motion.
-  const [turn, setTurn] = useState6(0);
+  // THE SIX GO ROUND, SLOWLY (25 Dec 2026, smoothed 27 Dec). The ring turns
+  // continuously, one circle in 90 s, instead of jumping a place every few
+  // seconds. A finger turns it like the dial pad: drag round the middle,
+  // let go and it glides a little, then carries on by itself after 1.5 s.
+  // A tap (no drag) still opens the country's card. Touching stops it at
+  // once, it waits while a card is open, and it never turns by itself for
+  // reduced motion (a finger can still turn it). The angle lives in a CSS
+  // variable written each frame, so React doesn't redraw seven flags 60
+  // times a second; each flag turns back by the same amount to stay upright.
+  const ringRef = useRef4(null);
+  const angleRef = useRef4(0);
+  const velRef = useRef4(0);
+  const holdUntil = useRef4(0);
+  const dragRef = useRef4(null);
+  const eatClick = useRef4(false);
+  const still = useRef4((() => { try { return window.matchMedia("(prefers-reduced-motion: reduce)").matches; } catch (e) { return false; } })());
   useEffect6(() => {
-    if (peekIso) return undefined;
-    let still = false;
-    try { still = window.matchMedia("(prefers-reduced-motion: reduce)").matches; } catch (e) { /* old browser */ }
-    if (still) return undefined;
-    const t = setInterval(() => setTurn((n) => n + 1), 3200);
-    return () => clearInterval(t);
+    let raf = 0, last = 0;
+    const tick = (t) => {
+      const dt = last ? Math.min(64, t - last) : 0;
+      last = t;
+      if (!dragRef.current) {
+        if (Math.abs(velRef.current) > 0.003) {
+          angleRef.current += velRef.current * dt;
+          velRef.current *= Math.pow(0.995, dt);
+        } else if (!peekIso && !still.current && t >= holdUntil.current) {
+          angleRef.current += COUNTRY_RING_DEG_PER_MS * dt;
+        }
+      }
+      const el = ringRef.current;
+      if (el) {
+        el.style.setProperty("--ring-a", `${angleRef.current}deg`);
+        el.dataset.angle = String(Math.round(angleRef.current));
+      }
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
   }, [peekIso]);
-  const deg = turn * 60;
-  const spin = "transform 0.9s cubic-bezier(.45,0,.2,1)";
-  return <div data-testid="country-top-seven" role="listbox" aria-label="Top 7 countries" style={{ position: "relative", width: W, maxWidth: "100%", height: H, margin: "0 auto" }}>{top[0] ? flag(top[0], 0) : null}<div data-testid="country-top-ring" data-turn={turn} style={{ position: "absolute", inset: 0, pointerEvents: "none", transformOrigin: `50% ${cy}px`, transform: `rotate(${deg}deg)`, transition: spin }}>{top.slice(1).map((c, j) => flag(c, j + 1))}</div></div>;
+  const centreOf = (el) => { const r = el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + cy }; };
+  const angleAt = (e, c) => Math.atan2(e.clientY - c.y, e.clientX - c.x) * 180 / Math.PI;
+  const onPointerDown = (e) => {
+    const c = centreOf(e.currentTarget);
+    eatClick.current = false;
+    velRef.current = 0;
+    dragRef.current = { c, id: e.pointerId, el: e.currentTarget, x: e.clientX, y: e.clientY, moved: false, lastA: angleAt(e, c), lastT: performance.now(), vel: 0 };
+  };
+  const onPointerMove = (e) => {
+    const d = dragRef.current;
+    if (!d || d.id !== e.pointerId) return;
+    if (!d.moved) {
+      if (Math.hypot(e.clientX - d.x, e.clientY - d.y) < 8) return;
+      d.moved = true;
+      try { d.el.setPointerCapture(e.pointerId); } catch (err) { /* old browser */ }
+    }
+    const a = angleAt(e, d.c);
+    let delta = a - d.lastA;
+    if (delta > 180) delta -= 360;
+    if (delta < -180) delta += 360;
+    angleRef.current += delta;
+    const now = performance.now();
+    d.vel = 0.6 * d.vel + 0.4 * (delta / Math.max(1, now - d.lastT));
+    d.lastA = a;
+    d.lastT = now;
+  };
+  const onPointerEnd = () => {
+    const d = dragRef.current;
+    dragRef.current = null;
+    holdUntil.current = performance.now() + 1500;
+    if (d && d.moved) {
+      eatClick.current = true;
+      velRef.current = Math.max(-0.5, Math.min(0.5, d.vel));
+    }
+  };
+  return <div
+    data-testid="country-top-seven"
+    role="listbox"
+    aria-label="Top 7 countries"
+    onPointerDown={onPointerDown}
+    onPointerMove={onPointerMove}
+    onPointerUp={onPointerEnd}
+    onPointerCancel={onPointerEnd}
+    onClickCapture={(e) => { if (eatClick.current) { eatClick.current = false; e.preventDefault(); e.stopPropagation(); } }}
+    style={{ position: "relative", width: W, maxWidth: "100%", height: H, margin: "0 auto", touchAction: "none", userSelect: "none", WebkitUserSelect: "none" }}
+  >{top[0] ? flag(top[0], 0) : null}<div ref={ringRef} data-testid="country-top-ring" data-angle="0" style={{ position: "absolute", inset: 0, pointerEvents: "none", transformOrigin: `50% ${cy}px`, transform: "rotate(var(--ring-a, 0deg))" }}>{top.slice(1).map((c, j) => flag(c, j + 1))}</div></div>;
   function flag(c, i) {
     const p = at(i);
     const rank = i + 1;
     const members = counts ? counts[c.iso] || 0 : null;
     const chosen = peekIso ? c.iso === peekIso : c.iso === selectedIso;
+    const badge = p.d >= 64 ? 22 : 20;
     return <button
       key={c.iso}
       type="button"
       role="option"
       aria-selected={chosen}
       data-testid="country-top-row"
+      data-rank={rank}
       onClick={() => onSelect(c)}
       aria-label={`Number ${rank}, ${c.name}, ${c.dialCode}${members != null ? `, ${countryRankAmount(words, members)}` : ""}${live(c) ? "" : ", not live yet"}`}
       className="v2-tap"
       style={{
-        position: "absolute", pointerEvents: "auto", left: `${(p.x / W) * 100}%`, top: p.y - p.d / 2, transform: i === 0 ? "translateX(-50%)" : `translateX(-50%) rotate(${-deg}deg)`, transformOrigin: `50% ${p.d / 2}px`, transition: i === 0 ? undefined : spin, width: i === 0 ? 120 : 106,
-        display: "flex", flexDirection: "column", alignItems: "center", gap: 4, border: "none", background: "none", padding: 0, cursor: "pointer", fontFamily: T.fontBody
+        position: "absolute", pointerEvents: "auto", left: `${(p.x / W) * 100}%`, top: p.y - p.d / 2, transform: i === 0 ? "translateX(-50%)" : "translateX(-50%) rotate(calc(var(--ring-a, 0deg) * -1))", transformOrigin: `50% ${p.d / 2}px`, width: i === 0 ? 120 : 100,
+        display: "flex", flexDirection: "column", alignItems: "center", gap: 4, border: "none", background: "none", padding: 0, cursor: "pointer", fontFamily: T.fontBody, touchAction: "none"
       }}
-    ><span style={{ position: "relative", width: p.d, height: p.d, borderRadius: "50%", background: "#fff", padding: 4, boxSizing: "border-box",
-      boxShadow: chosen ? `0 0 0 3px ${T.accent}, 0 6px 18px rgba(${T.accentDeepRgb},0.25)` : "0 4px 14px rgba(20,33,61,0.16)", animation: `quickPayIn 0.25s ease ${i * 0.03}s both` }}><FlagEmoji flag={c.flag} shape="circle" size={p.d - 8} /><span style={{
-      position: "absolute", top: -2, right: -2, minWidth: 22, height: 22, borderRadius: 11, padding: "0 5px", boxSizing: "border-box",
-      display: "inline-flex", alignItems: "center", justifyContent: "center", fontSize: 11.5, fontWeight: 800,
+    ><span data-testid="country-top-flag" style={{ position: "relative", width: p.d, height: p.d, borderRadius: "50%", background: "#fff", padding: p.d >= 64 ? 4 : 3, boxSizing: "border-box",
+      boxShadow: chosen ? `0 0 0 3px ${T.accent}, 0 6px 18px rgba(${T.accentDeepRgb},0.25)` : "0 4px 14px rgba(20,33,61,0.16)", animation: `quickPayIn 0.25s ease ${i * 0.03}s both` }}><FlagEmoji flag={c.flag} shape="circle" size={p.d - (p.d >= 64 ? 8 : 6)} /><span style={{
+      position: "absolute", top: -2, right: -2, minWidth: badge, height: badge, borderRadius: badge / 2, padding: "0 5px", boxSizing: "border-box",
+      display: "inline-flex", alignItems: "center", justifyContent: "center", fontSize: badge === 22 ? 11.5 : 10.5, fontWeight: 800,
       color: rank <= 3 ? "#fff" : T.inkSoft, background: rank <= 3 ? T.accent : "#fff", border: rank <= 3 ? "2px solid #fff" : `1px solid ${T.line}`, boxShadow: "0 1px 4px rgba(0,0,0,0.15)"
-    }}>{rank}</span></span><span style={{ maxWidth: "100%", fontSize: i === 0 ? 13.5 : 11.5, fontWeight: 800, color: T.ink, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{c.name}</span></button>;
+    }}>{rank}</span></span><span style={{ maxWidth: "100%", fontSize: COUNTRY_RANK_NAME_PX[i] || 11, fontWeight: 800, color: T.ink, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{c.name}</span></button>;
   }
 }
 // The numbers, in one place under the flower (24 Dec 2026: "show the data in

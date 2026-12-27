@@ -16,6 +16,9 @@ const flag = (page, name) => page.getByTestId("country-top-row").filter({ hasTex
 test("Send: seven ranked by payments in 30 days, numbers on a tap, Choose picks", async () => {
   const A = ACCOUNTS.india;
   const { page, context } = await openPage({ account: A });
+  // The ring turns by itself (27 Dec 2026); this file is about the ranking,
+  // so motion is off and the test tool can tap a flag that stands still.
+  await page.emulateMedia({ reducedMotion: "reduce" });
   await login(page, A);
   await page.waitForTimeout(1000);
   await page.getByRole("button", { name: /^Send/ }).first().evaluate((n) => n.click());
@@ -65,6 +68,9 @@ test("Send: seven ranked by payments in 30 days, numbers on a tap, Choose picks"
 
 test("Registration: seven ranked by new members in 30 days", async () => {
   const { page, context } = await openPage({});
+  // The ring turns by itself (27 Dec 2026); this file is about the ranking,
+  // so motion is off and the test tool can tap a flag that stands still.
+  await page.emulateMedia({ reducedMotion: "reduce" });
   await page.getByRole("button", { name: "I am IN" }).click();
   await page.getByRole("button", { name: /^Country: / }).first().click();
   await page.getByText("Most new members in the last 30 days").waitFor({ timeout: 10000 });
@@ -77,6 +83,9 @@ test("Registration: seven ranked by new members in 30 days", async () => {
 test("Coverage: the same list with a filter (members, payments, money; 30 days or all time)", async () => {
   const A = ACCOUNTS.india;
   const { page, context } = await openPage({ account: A });
+  // The ring turns by itself (27 Dec 2026); this file is about the ranking,
+  // so motion is off and the test tool can tap a flag that stands still.
+  await page.emulateMedia({ reducedMotion: "reduce" });
   await context.route("**/api/projects**", (r) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ success: true, projects: [], counts: {}, nextCursor: null }) }));
   await login(page, A);
   await page.getByRole("button", { name: "Accounts", exact: true }).click({ force: true });

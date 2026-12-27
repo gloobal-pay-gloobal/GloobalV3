@@ -41,7 +41,8 @@ describe("the mark turns slowly enough to read as a turn", () => {
     // half the time it was on screen. That is what reads as "flying".
     // Since then every flip in the app is slowed by one shared factor
     // (FLIP_SLOW in theme.js): 3.4s is the base it multiplies.
-    assert.match(flip, /var LIVING_LOGO_FACE_MS = 3400 \* FLIP_SLOW;/);
+    // And rested longer (FLIP_WAIT = FLIP_SLOW x FLIP_REST, 27 Dec 2026).
+    assert.match(flip, /var LIVING_LOGO_FACE_MS = 3400 \* FLIP_WAIT;/);
   });
 
   test("the turn always finishes before the next one is due", () => {
@@ -49,9 +50,12 @@ describe("the mark turns slowly enough to read as a turn", () => {
     // outlasts its face, the box is permanently mid-rotation and the faces
     // stop being distinguishable at all.
     const flipMs = Number(flip.match(/flipMs = (\d+),/)[1]);
-    const slow = Number(readSource("frontend/constants/theme.js").match(/var FLIP_SLOW = ([\d.]+);/)[1]);
+    const theme = readSource("frontend/constants/theme.js");
+    const slow = Number(theme.match(/var FLIP_SLOW = ([\d.]+);/)[1]);
+    const rest = Number(theme.match(/var FLIP_REST = ([\d.]+);/)[1]);
     assert.ok(slow >= 1, "flips are never made faster than they were built");
-    const faceMs = Number(flip.match(/var LIVING_LOGO_FACE_MS = (\d+) \* FLIP_SLOW;/)[1]) * slow;
+    assert.ok(rest >= 1, "flips never rest less than they were built to");
+    const faceMs = Number(flip.match(/var LIVING_LOGO_FACE_MS = (\d+) \* FLIP_WAIT;/)[1]) * slow * rest;
     assert.ok(
       flipMs < faceMs,
       `a ${flipMs}ms turn cannot fit inside a ${faceMs}ms face`
@@ -81,7 +85,7 @@ describe("the mark turns slowly enough to read as a turn", () => {
       `the glyph fills ${Math.round((glyph / dot) * 100)}% of the dot — it must sit inside it, not burst out`
     );
     assert.match(fn, /transition: `transform \$\{0\.9 \* FLIP_SLOW\}s/);
-    assert.match(fn, /\}, 1800 \* FLIP_SLOW\);/);
+    assert.match(fn, /\}, 1800 \* FLIP_WAIT\);/);
   });
 
   test("the mark is the same rounded square on all three screens", () => {

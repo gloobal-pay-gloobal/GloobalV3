@@ -199,7 +199,7 @@ function IdentityStamp({ crossing, slot, name }) {
 function PdIdLine({ id }) {
   const [offset, setOffset] = useState52(0);
   useEffect87(() => {
-    const t = setInterval(() => setOffset((o) => (o + 1) % POSITION_COLORS.length), 2e3 * FLIP_SLOW);
+    const t = setInterval(() => setOffset((o) => (o + 1) % POSITION_COLORS.length), 2e3 * FLIP_WAIT);
     return () => clearInterval(t);
   }, []);
   const chars = [...String(id || "")].filter((c) => c !== " ");
@@ -248,7 +248,7 @@ function PersonalDetailsScreen({
       const color = gloobalReadable(randomLogoFlipColor(), "#FFFFFF", 3);
       setShortcutFlip({ key, on: true, symbol, color });
       back = setTimeout(() => setShortcutFlip((f) => (f.key === key ? { ...f, on: false } : f)), 1600 * FLIP_SLOW);
-    }, 4200 * FLIP_SLOW);
+    }, 4200 * FLIP_WAIT);
     return () => { clearInterval(tick); if (back) clearTimeout(back); };
   }, []);
   const [showMobile, setShowMobile] = useState52(false);

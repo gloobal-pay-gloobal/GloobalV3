@@ -76,5 +76,5 @@ test("the QR's bottom-right mark is off, and every flip is slower", () => {
   assert.match(qr, /if \(!GLOOBAL_QR_CORNER_MARK_ON\) return null;/);
   assert.match(qr, /if \(!GLOOBAL_QR_CORNER_MARK_ON\) return;/);
   assert.match(code("frontend/constants/theme.js"), /var FLIP_SLOW = 2\.2;/);
-  assert.match(code("frontend/components/common/flipIcons.jsx"), /const duration = \(isSymbolStep \? 700 : 1400\) \* FLIP_SLOW;/);
+  assert.match(code("frontend/components/common/flipIcons.jsx"), /const duration = \(isSymbolStep \? 700 : 1400\) \* FLIP_WAIT;/);
 });

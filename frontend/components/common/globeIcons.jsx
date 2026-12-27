@@ -227,7 +227,7 @@ function GloobalGlobeFlip({ size = 36, kinds = GLOBE_KINDS, interval = 4200, bac
     const timer = setInterval(() => {
       setTurning(true);
       swap = setTimeout(() => { setIndex((i) => (i + 1) % kinds.length); setTurning(false); }, 260 * FLIP_SLOW);
-    }, interval * FLIP_SLOW);
+    }, interval * FLIP_WAIT);
     return () => { clearInterval(timer); clearTimeout(swap); };
   }, [spin, kinds.length, interval]);
   const rot = fixedRot != null ? fixedRot : clock.rot;

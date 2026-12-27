@@ -250,8 +250,10 @@ describe("the flipping mark in a list is slow enough to sit behind money", () =>
     const at = flip.indexOf("function FlipSymbolCircle(");
     assert.ok(at > 0, "FlipSymbolCircle not found");
     const fn = flip.slice(at, flip.indexOf("\nfunction ", at + 10));
-    // Then slowed with every other flip (FLIP_SLOW, constants/theme.js).
-    assert.match(fn, /\}, 3200 \* FLIP_SLOW\);/);
+    // Then slowed with every other flip (FLIP_SLOW, constants/theme.js),
+    // and rested longer between flips (FLIP_WAIT = FLIP_SLOW x FLIP_REST,
+    // 27 Dec 2026: "flip less often").
+    assert.match(fn, /\}, 3200 \* FLIP_WAIT\);/);
   });
 
   test("and turns at the same speed as every other mark in the app", () => {
@@ -265,8 +267,10 @@ describe("the flipping mark in a list is slow enough to sit behind money", () =>
   test("a mark is still for most of its cycle", () => {
     const at = flip.indexOf("function FlipSymbolCircle(");
     const fn = flip.slice(at, flip.indexOf("\nfunction ", at + 10));
-    const SLOW = Number(readSource("frontend/constants/theme.js").match(/var FLIP_SLOW = ([\d.]+);/)[1]);
-    const every = Number(fn.match(/\}, (\d+) \* FLIP_SLOW\);/)[1]) * SLOW;
+    const theme = readSource("frontend/constants/theme.js");
+    const SLOW = Number(theme.match(/var FLIP_SLOW = ([\d.]+);/)[1]);
+    const REST = Number(theme.match(/var FLIP_REST = ([\d.]+);/)[1]);
+    const every = Number(fn.match(/\}, (\d+) \* FLIP_WAIT\);/)[1]) * SLOW * REST;
     const turn = Number(fn.match(/transform \$\{([\d.]+) \* FLIP_SLOW\}s cubic-bezier/)[1]) * 1000 * SLOW;
     assert.ok(
       every - turn >= 2000,

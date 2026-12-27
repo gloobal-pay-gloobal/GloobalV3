@@ -641,7 +641,7 @@ function DashboardScreen({ dialCountry, onLogout, onOpenSend, onPayCreator, onPa
       setTimeout(() => {
         setButtonFlips((prev) => ({ ...prev, [chosenKey]: { ...prev[chosenKey], flipped: false } }));
       }, 1300 * FLIP_SLOW);
-    }, 15e3);
+    }, 15e3 * FLIP_REST);
     return () => clearInterval(interval);
   }, []);
   const assetRows = useMemo5(
@@ -916,7 +916,7 @@ function DashboardScreen({ dialCountry, onLogout, onOpenSend, onPayCreator, onPa
   }, [myShareRate]);
   const [myShareIconFlipped, setMyShareIconFlipped] = useState14(false);
   useEffect12(() => {
-    const interval = setInterval(() => setMyShareIconFlipped((f) => !f), 2500 * FLIP_SLOW);
+    const interval = setInterval(() => setMyShareIconFlipped((f) => !f), 2500 * FLIP_WAIT);
     return () => clearInterval(interval);
   }, []);
   const [showMyShare, setShowMyShare] = useState14(false);

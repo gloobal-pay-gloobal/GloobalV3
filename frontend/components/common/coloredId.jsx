@@ -5,7 +5,7 @@ function ColoredGloobalId({ id }) {
   useEffect4(() => {
     const interval = setInterval(() => {
       setColorOffset((o) => (o + 1) % POSITION_COLORS.length);
-    }, 2e3 * FLIP_SLOW);
+    }, 2e3 * FLIP_WAIT);
     return () => clearInterval(interval);
   }, []);
   return <span style={{ display: "inline-flex", flexWrap: "wrap", gap: 3 }}>{id.split("").map(
@@ -73,7 +73,7 @@ function IdSymbolDots({ id, revealed = true, size = 20, oneLine = false }) {
         return next;
       });
       if (Math.random() < 0.3) setColorOffset((o) => (o + 1) % POSITION_COLORS.length);
-    }, 550 * FLIP_SLOW);
+    }, 550 * FLIP_WAIT);
     return () => clearInterval(interval);
   }, [chars.length]);
   return <span
@@ -131,7 +131,7 @@ function ShareRateFlipCircle({ percent, size = 20, staticMode = false }) {
     const interval = setInterval(() => {
       setFlipped((f) => !f);
       setSymbol(DIAL_SYMBOLS[Math.floor(Math.random() * DIAL_SYMBOLS.length)]);
-    }, 1800 * FLIP_SLOW);
+    }, 1800 * FLIP_WAIT);
     return () => clearInterval(interval);
   }, [staticMode]);
   return <span style={{ display: "inline-block", perspective: 200, flexShrink: 0 }}><span

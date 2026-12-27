@@ -33,7 +33,8 @@ test("the round pad's own dots are hidden where the twelve places already show p
 });
 
 test("with a suggestion under the field, the space above the pad is shared more evenly", () => {
-  assert.match(steps, /lowGap=\{suggestion \? 1\.1 : 2\.2\}/);
+  // (26 Dec 2026: the locked login card is centred, `locked ? 0.9 :` first.)
+  assert.match(steps, /lowGap=\{(?:locked \? 0\.9 : )?suggestion \? 1\.1 : 2\.2\}/);
   assert.match(steps, /<div style=\{\{ flex: lowGap, minHeight: 6 \}\} \/>/);
 });
 

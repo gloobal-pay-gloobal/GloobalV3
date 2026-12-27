@@ -35,7 +35,7 @@ function GloobalWordmark({ suffix = "", withSymbols = false }) {
         setC1((prev) => randomColor(prev));
         setC2((prev) => randomColor(prev));
       }
-    }, withSymbols ? 900 * FLIP_SLOW : 3e3);
+    }, withSymbols ? 900 * FLIP_WAIT : 3e3 * FLIP_REST);
     return () => clearInterval(interval);
   }, [withSymbols]);
   const dot = (color, symbol, flipped) => withSymbols ? <span style={{ display: "inline-block", perspective: 160, margin: "0 0.03em", verticalAlign: "-0.05em" }}><span
@@ -138,7 +138,7 @@ function HoomanMark() {
         next[i] = randomColor(prev[i]);
         return next;
       });
-    }, 900 * FLIP_SLOW);
+    }, 900 * FLIP_WAIT);
     return () => clearInterval(interval);
   }, []);
   const dot = (i, key) => <span
@@ -198,7 +198,7 @@ function ZeroPercentMark({ size = 38, color: baseColor }) {
       // three dots something was mid-flip almost continuously and the mark
       // never settled. At 1.8s a dot is at rest for most of its cycle and
       // the movement reads as occasional rather than restless.
-    }, 1800 * FLIP_SLOW);
+    }, 1800 * FLIP_WAIT);
     return () => clearInterval(interval);
   }, []);
   const dot = (i, key) => <span key={key} style={{ display: "inline-block", perspective: 200, margin: "0 0.04em", verticalAlign: "-0.02em" }}><span
@@ -262,7 +262,7 @@ function SingleOMark({ before, after }) {
         else setColor((prev) => randomColor(prev));
         return next;
       });
-    }, 1500 * FLIP_SLOW);
+    }, 1500 * FLIP_WAIT);
     return () => clearInterval(interval);
   }, []);
   return <span style={{ textTransform: "uppercase", fontWeight: 800 }}>{before}<span style={{ display: "inline-block", perspective: 200, margin: "0 0.04em", verticalAlign: "-0.1em" }}><span

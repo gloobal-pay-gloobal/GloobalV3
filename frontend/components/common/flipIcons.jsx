@@ -92,7 +92,7 @@ function LivingLogoBoxVisual({
 // The full nine-face pass is now ~31s. That is fine here and nowhere near
 // fine on the splash, which is why the splash still shows one beat and
 // times itself separately.
-var LIVING_LOGO_FACE_MS = 3400 * FLIP_SLOW;
+var LIVING_LOGO_FACE_MS = 3400 * FLIP_WAIT;
 // The mark's corner, in one place.
 //
 // A rounded square — a squircle, the shape an app icon is — everywhere the
@@ -288,7 +288,7 @@ function GH2HFlipCircle({ size = 40 }) {
   const [symbolChar, setSymbolChar] = useState9(() => DIAL_SYMBOLS[Math.floor(Math.random() * DIAL_SYMBOLS.length)]);
   useEffect9(() => {
     const isSymbolStep = step % 2 === 1;
-    const duration = (isSymbolStep ? 700 : 1400) * FLIP_SLOW;
+    const duration = (isSymbolStep ? 700 : 1400) * FLIP_WAIT;
     const timer = setTimeout(() => {
       const nextIsSymbolStep = (step + 1) % 2 === 1;
       if (nextIsSymbolStep) {
@@ -401,7 +401,7 @@ function FlipSymbolCircle({ size = 34, seed }) {
       // things twitching behind a column of amounts is noise rather than
       // life. At 3.2s each mark is still for most of its cycle and the
       // list settles between flips.
-    }, 3200 * FLIP_SLOW);
+    }, 3200 * FLIP_WAIT);
     return () => clearInterval(interval);
   }, [seeded]);
   return <span style={{ display: "inline-block", perspective: 200, flexShrink: 0 }}><span

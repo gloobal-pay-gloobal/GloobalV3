@@ -491,6 +491,12 @@ var POSITION_COLORS = [
 // the marks keep turning in step with each other.
 // 1.6 -> 2.2 (21 Dec 2026): the founder found the flips still too quick.
 var FLIP_SLOW = 2.2;
+// How much longer every random flip RESTS between turns (27 Dec 2026, the
+// founder: "flip less often", everywhere). The turn itself keeps FLIP_SLOW;
+// only the waiting between flips is multiplied, so the screen moves half as
+// often. FLIP_WAIT is what every repeating flip timer uses.
+var FLIP_REST = 2;
+var FLIP_WAIT = FLIP_SLOW * FLIP_REST;
 var LOGO_FLIP_COLORS = ["#7C3AED", "#DB2777", "#2563EB", "#059669", "#EA580C", "#0891B2", "#DC2626", "#9333EA"];
 var DIAL_SYMBOLS = ["\u2212", "+", "\xD7", "=", "\u25CB", "\u25A1", "\u25CF", "\u25A0"];
 var DIAL_PAD_SYMBOLS = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "\u2212", "+", "\xD7", "=", "\u25CB", "\u25A1", "\u25CF", "\u25A0"];

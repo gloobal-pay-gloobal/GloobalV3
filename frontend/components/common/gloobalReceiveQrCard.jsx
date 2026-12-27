@@ -670,13 +670,6 @@ function GloobalReceiveQrCard({ gloobalId, name, side, style: forcedStyle = null
     chooseQrStyle(next);
     setQrSlide((v) => ({ n: v.n + 1, dir }));
   };
-  useEffect31(() => {
-    const el = qrPicker.current && qrPicker.current.querySelector('[aria-checked="true"]');
-    if (el && el.parentElement) {
-      const box = el.parentElement;
-      box.scrollTo({ left: el.offsetLeft - box.clientWidth / 2 + el.clientWidth / 2, behavior: "smooth" });
-    }
-  }, [currentKey]);
   const qrSwipeHandlers = forcedStyle ? {} : {
     onPointerDown: (e) => { qrSwipe.current = { x: e.clientX, y: e.clientY, id: e.pointerId, t: performance.now(), moved: false }; },
     onPointerMove: (e) => {
@@ -814,7 +807,7 @@ function GloobalReceiveQrCard({ gloobalId, name, side, style: forcedStyle = null
       </div>
       {forcedStyle ? null : <div data-testid="qr-style-name" style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 6, marginTop: -4 }}>
         <button type="button" aria-label="Previous picture" onClick={() => stepQrStyle(-1)} className="v2-tap" style={{ width: 30, height: 30, borderRadius: "50%", border: "none", background: T.surfaceAlt, color: T.inkSoft, display: "inline-flex", alignItems: "center", justifyContent: "center", cursor: "pointer", fontSize: 16, fontWeight: 800 }}>{"\u2039"}</button>
-        <span style={{ minWidth: 130, textAlign: "center", fontSize: 12.5, fontWeight: 800, color: T.ink }}>{currentLabel}<span style={{ color: T.inkFaint, fontWeight: 700 }}>{` \u00b7 ${currentAt + 1} of ${qrOrder.length}`}</span></span>
+        <span style={{ minWidth: 110, textAlign: "center", fontSize: 12.5, fontWeight: 800, color: T.ink }}>{currentLabel}</span>
         <button type="button" aria-label="Next picture" onClick={() => stepQrStyle(1)} className="v2-tap" style={{ width: 30, height: 30, borderRadius: "50%", border: "none", background: T.surfaceAlt, color: T.inkSoft, display: "inline-flex", alignItems: "center", justifyContent: "center", cursor: "pointer", fontSize: 16, fontWeight: 800 }}>{"\u203a"}</button>
       </div>}
 
@@ -822,47 +815,51 @@ function GloobalReceiveQrCard({ gloobalId, name, side, style: forcedStyle = null
           accessible label (and tooltip). Scrolls sideways if it ever
           outgrows a narrow phone. Absent when the style was forced — a
           random shop code is a picture of the moment, not a choice. */}
+      {/* THREE DOTS, A LOOP (27 Dec 2026, the founder: "a row of three, the
+          rest come during scroll; don't show how many"). The previous
+          picture, this one (ringed, a little bigger), the next; they wrap
+          round, so it reads as an endless loop and more pictures can be
+          added later without a longer row. A side dot steps to it, like a
+          swipe. Absent when the style was forced (a shop's random code). */}
       {forcedStyle ? null : <div
         ref={qrPicker}
         role="radiogroup"
         aria-label="QR picture"
         data-testid="qr-style-picker"
-        style={{ display: "flex", justifyContent: "safe center", gap: 5, width: "100%", overflowX: "auto", padding: "4px 2px 6px", boxSizing: "border-box", scrollbarWidth: "none" }}
+        style={{ display: "flex", justifyContent: "center", alignItems: "center", gap: 10, width: "100%", padding: "2px 0 4px", boxSizing: "border-box" }}
       >
-        {[{ key: "classic", label: "Classic", color: null }, ...GLOOBAL_QR_ANIMALS].map((opt) => {
-          const selected = (animalLayout ? qrStyle : "classic") === opt.key;
+        {[-1, 0, 1].map((off) => {
+          const key = qrOrder[(currentAt + off + qrOrder.length) % qrOrder.length];
+          const opt = key === "classic" ? { key, label: "Classic", color: null } : GLOOBAL_QR_ANIMALS.find((x) => x.key === key);
+          const selected = off === 0;
+          const ink = opt.color ? gloobalAnimalQrInk(opt.color) : "#000";
           return (
             <button
-              key={opt.key}
+              key={`${qrSlide.n}:${off}`}
               type="button"
               role="radio"
               aria-checked={selected}
-              aria-label={opt.label}
+              aria-label={selected ? opt.label : `${off < 0 ? "Previous" : "Next"}: ${opt.label}`}
               title={opt.label}
-              onClick={() => chooseQrStyle(opt.key)}
+              data-testid={selected ? "qr-style-dot-current" : off < 0 ? "qr-style-dot-prev" : "qr-style-dot-next"}
+              onClick={() => { if (!selected) stepQrStyle(off); }}
               style={{
                 flexShrink: 0,
-                width: 26,
-                height: 26,
+                width: selected ? 32 : 24,
+                height: selected ? 32 : 24,
                 borderRadius: "50%",
                 padding: 0,
                 display: "flex",
                 alignItems: "center",
                 justifyContent: "center",
-                border: selected ? `2px solid ${opt.color ? gloobalAnimalQrInk(opt.color) : T.ink}` : "2px solid transparent",
+                border: selected ? `2px solid ${ink}` : "2px solid transparent",
                 background: T.surface,
-                cursor: "pointer"
+                opacity: selected ? 1 : 0.6,
+                cursor: selected ? "default" : "pointer",
+                animation: qrSlide.dir ? `${qrSlide.dir > 0 ? "gqrInFromRight" : "gqrInFromLeft"} 0.24s ease both` : undefined
               }}
             >
-              <span
-                aria-hidden="true"
-                style={{
-                  width: 16,
-                  height: 16,
-                  borderRadius: opt.color ? "50%" : 4,
-                  background: opt.color ? gloobalAnimalQrInk(opt.color) : "#000"
-                }}
-              />
+              <span aria-hidden="true" style={{ width: selected ? 20 : 14, height: selected ? 20 : 14, borderRadius: opt.color ? "50%" : 4, background: ink }} />
             </button>
           );
         })}

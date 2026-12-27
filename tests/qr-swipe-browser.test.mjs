@@ -9,7 +9,7 @@ import { buildOnce, openPage, login, teardown, ACCOUNTS } from "./browser-harnes
 after(teardown);
 const A = ACCOUNTS.india;
 
-test("swipe the code: left is the next picture, right the previous, round the ends; arrows and dots agree", async () => {
+test("swipe the code: left is the next picture, right the previous, round the ends; three dots, no count", async () => {
   await buildOnce();
   const { page, context, errors } = await openPage({ account: A, viewport: { width: 390, height: 844 } });
   try {
@@ -17,11 +17,17 @@ test("swipe the code: left is the next picture, right the previous, round the en
     await page.getByRole("button", { name: "Receive", exact: true }).first().evaluate((n) => n.click());
     const sw = page.getByTestId("qr-swipe");
     await sw.waitFor({ timeout: 20000 });
-    const name = async () => (await page.getByTestId("qr-style-name").innerText()).replace(/\s+/g, " ");
-    const checked = () => page.getByTestId("qr-style-picker").locator('[aria-checked="true"]').getAttribute("aria-label");
-    // Start from Classic, picked with a dot (dots still work).
-    await page.getByTestId("qr-style-picker").getByRole("radio", { name: "Classic", exact: true }).click();
-    assert.match(await name(), /Classic · 1 of 21/);
+    const name = async () => (await page.getByTestId("qr-style-name").innerText()).replace(/[\u2039\u203a]/g, "").trim();
+    const current = () => page.getByTestId("qr-style-dot-current").getAttribute("aria-label");
+    // Three dots only (27 Dec 2026), and no "n of 21" anywhere.
+    assert.equal(await page.getByTestId("qr-style-picker").getByRole("radio").count(), 3);
+    assert.doesNotMatch(await page.getByTestId("qr-style-name").innerText(), /\bof\b|\d/);
+    // Go to Classic with the arrows (wherever this phone last was).
+    for (let i = 0; i < 22 && (await name()) !== "Classic"; i++) await page.getByRole("button", { name: "Next picture" }).click();
+    assert.equal(await name(), "Classic");
+    // A loop: before Classic sits the last animal, after it the first.
+    assert.equal(await page.getByTestId("qr-style-dot-prev").getAttribute("aria-label"), "Previous: Pig");
+    assert.equal(await page.getByTestId("qr-style-dot-next").getAttribute("aria-label"), "Next: Elephant");
     const b = await sw.boundingBox();
     const y = b.y + b.height / 2;
     const swipe = async (from, to) => {
@@ -32,24 +38,25 @@ test("swipe the code: left is the next picture, right the previous, round the en
       await page.waitForTimeout(400);
     };
     await swipe(0.85, 0.25);
-    assert.match(await name(), /Elephant · 2 of 21/);
-    assert.equal(await checked(), "Elephant");
+    assert.equal(await name(), "Elephant");
+    assert.equal(await current(), "Elephant");
     await swipe(0.85, 0.25);
-    assert.match(await name(), /Whale · 3 of 21/);
+    assert.equal(await name(), "Whale");
     await swipe(0.25, 0.85);
-    assert.match(await name(), /Elephant · 2 of 21/);
+    assert.equal(await name(), "Elephant");
     // A small up-and-down wobble is not a swipe.
     await page.mouse.move(b.x + b.width / 2, y); await page.mouse.down(); await page.mouse.move(b.x + b.width / 2 + 4, y + 60); await page.mouse.up();
-    assert.match(await name(), /Elephant · 2 of 21/);
-    // Round the ends: back past Classic lands on the last animal.
+    assert.equal(await name(), "Elephant");
+    // A side dot steps like a swipe.
+    await page.getByTestId("qr-style-dot-next").click();
+    assert.equal(await name(), "Whale");
+    await page.getByTestId("qr-style-dot-prev").click();
+    await page.getByTestId("qr-style-dot-prev").click();
+    assert.equal(await name(), "Classic");
     await page.getByRole("button", { name: "Previous picture" }).click();
-    await page.getByRole("button", { name: "Previous picture" }).click();
-    assert.match(await name(), /· 21 of 21/);
-    await page.getByRole("button", { name: "Next picture" }).click();
-    assert.match(await name(), /Classic · 1 of 21/);
-    // Remembered on this phone, like a tapped dot.
-    await swipe(0.85, 0.25);
-    assert.equal(await page.evaluate(() => Object.values(localStorage).some((v) => String(v).includes("elephant"))), true, "the swiped choice isn't remembered");
+    assert.equal(await name(), "Pig");
+    // Remembered on this phone.
+    assert.equal(await page.evaluate(() => Object.values(localStorage).some((v) => String(v).includes("pig"))), true, "the choice isn't remembered");
     assert.deepEqual(errors, []);
   } finally { await context.close(); }
 });

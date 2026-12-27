@@ -211,7 +211,9 @@ describe("the animal QRs", () => {
 describe("the card", () => {
   const CARD = readSource("frontend/components/common/gloobalReceiveQrCard.jsx");
   test("offers Classic plus every animal, and remembers the choice", () => {
-    assert.match(CARD, /\{ key: "classic", label: "Classic", color: null \}, \.\.\.GLOOBAL_QR_ANIMALS/);
+    // (27 Dec 2026) The order is Classic then every animal, a loop the
+    // swipe, the arrows and the three dots all walk.
+    assert.match(CARD, /const qrOrder = \["classic", \.\.\.GLOOBAL_QR_ANIMALS\.map\(\(a\) => a\.key\)\];/);
     assert.match(CARD, /gloobalAnimalQrSaveChoice\(next\)/);
   });
   test("an animal code carries the corner mark but never a centre badge", () => {

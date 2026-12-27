@@ -58,10 +58,10 @@ test("settings: two sides, and the one-time note sets personal to 0% in one tap"
   try {
     await login(page, accounts.india);
     await tap(page.getByRole("button", { name: "Receive", exact: true }).first());
-    const badge = page.getByRole("button", { name: /^My Share, currently/ });
+    const badge = page.getByRole("button", { name: "My Share: your personal and creator rates" });
     await badge.waitFor({ timeout: 20000 });
-    // Before the note is answered, the personal side still reads as 3%.
-    assert.match(await badge.getAttribute("aria-label"), /currently 3%/);
+    // (27 Dec 2026) The icon shows just "%": two rates live inside.
+    assert.equal(await page.getByTestId("receive-share-rate").innerText(), "%");
     await tap(badge);
 
     const note = page.getByTestId("hooman-share-notice");
@@ -184,7 +184,8 @@ test("source: the pieces are wired", () => {
   assert.match(dash, /GloobalApi\.setCreatorCashbackRate\(symbolId, myShareRate \/ 100, side\)/);
   assert.match(dash, /GloobalApi\.setCreatorCashbackRate\(symbolId, 0, "hooman"\)/);
   // The personal Receive badge shows the hooman side; the shop setup the creator side.
-  assert.match(dash, /My Share, currently \$\{myShareRateText\(myShareRates\.hooman\)\}%/);
+  // The Receive icon shows just "%" (27 Dec 2026); both sides are inside.
+  assert.match(dash, /aria-label="My Share: your personal and creator rates"/);
   assert.match(dash, /shareRate=\{myShareRates\.creator\}/);
   assert.match(api, /if \(side === "hooman" \|\| side === "creator"\) body\.side = side;/);
   assert.match(api, /"\/api\/creator\/share-notice"/);

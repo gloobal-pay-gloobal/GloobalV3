@@ -108,7 +108,7 @@ describe("every GLOOBAL QR is drawn by one component", () => {
     assert.ok(at > 0, "the card was not found");
     const tag = code.slice(at, code.indexOf("/>{", code.indexOf("headerAction", at)));
     assert.match(tag, /headerAction=\{/, "My Share is not in the card's title row");
-    assert.match(tag, /My Share, currently/);
+    assert.match(tag, /My Share: your personal and creator rates/);
     const cardCode = stripComments(card);
     const title = cardCode.indexOf('id="gloobal-receive-qr-title"');
     const action = cardCode.indexOf("{headerAction}");
@@ -135,7 +135,7 @@ describe("My Share's disc cannot be squashed or burst", () => {
     return { MY_SHARE_BADGE, MY_SHARE_BADGE_INNER, myShareBadgeFontSize, myShareRateText };`)();
 
   test("the button holds its width, not just the disc inside it", () => {
-    const at = dash.indexOf('aria-label={`My Share, currently');
+    const at = dash.indexOf('aria-label="My Share: your personal and creator rates"');
     assert.ok(at > 0, "the badge is gone");
     const style = dash.slice(at, at + 420);
     assert.match(style, /perspective: 200, flexShrink: 0/,
@@ -201,18 +201,14 @@ describe("My Share's disc cannot be squashed or burst", () => {
     }
   });
 
-  test("the badge draws the formatted rate, not the raw number", () => {
-    // Update 84: the Receive disc shows the hooman side's saved rate.
-    assert.match(dash, /\$\{myShareRateText\(myShareRates\.hooman\)\}%/,
-      "the raw float reaches the disc again");
-    assert.doesNotMatch(dash, />\{`\$\{myShareRate\}%`\}</,
-      "the raw float is still being drawn somewhere");
-  });
-
-  test("the size comes from the string, not from a constant", () => {
-    // A fixed size in a fixed circle works until somebody picks a longer
-    // rate, which is how this broke the first time.
-    assert.match(dash, /fontSize: myShareBadgeFontSize\(`\$\{myShareRateText\(myShareRates\.hooman\)\}%`\)/);
+  test("the badge draws just %, never a rate (27 Dec 2026)", () => {
+    // A rate like 2.23% broke the little circle, and there are two rates
+    // inside (personal side and creator side), so the icon says "%" only;
+    // the screen it opens shows both.
+    assert.match(dash, /data-testid="receive-share-rate"[\s\S]{0,160}>%<\/span>/);
+    assert.doesNotMatch(dash, /fontSize: myShareBadgeFontSize\(`\$\{myShareRateText\(myShareRates\.hooman\)\}%`\)/,
+      "the Receive disc draws a rate again");
+    assert.doesNotMatch(dash, />\{`\$\{myShareRate\}%`\}</, "the raw float is still being drawn somewhere");
   });
 });
 

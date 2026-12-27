@@ -4421,7 +4421,7 @@ function DashboardScreen({ dialCountry, onLogout, onOpenSend, onPayCreator, onPa
           requestCloseReceive();
           openMyShare("hooman");
         }}
-        aria-label={`My Share, currently ${myShareRateText(myShareRates.hooman)}%`}
+        aria-label="My Share: your personal and creator rates"
         className="v2-tap"
         style={{ display: "flex", alignItems: "center", justifyContent: "center", border: "none", background: "none", padding: 0, cursor: "pointer", perspective: 200, flexShrink: 0 }}
       ><span
@@ -4451,10 +4451,13 @@ function DashboardScreen({ dialCountry, onLogout, onOpenSend, onPayCreator, onPa
       // the text is clipped to it rather than bursting it.
       overflow: "hidden"
     }}
-  ><span
+  >{/* Just "%" (27 Dec 2026, the founder): a rate like 2.23% broke the
+      little circle, and there are two rates inside anyway, the personal
+      side and the creator side, each set on its own. The icon says "your
+      share"; the screen it opens shows both. */}<span
     data-testid="receive-share-rate"
-    style={{ fontSize: myShareBadgeFontSize(`${myShareRateText(myShareRates.hooman)}%`), fontWeight: 800, color: "#fff", lineHeight: 1, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}
-  >{`${myShareRateText(myShareRates.hooman)}%`}</span></span></span></button>
+    style={{ fontSize: 17, fontWeight: 900, color: "#fff", lineHeight: 1 }}
+  >%</span></span></span></button>
     }
   />{
     /* Recent — the last five payments actually received on this

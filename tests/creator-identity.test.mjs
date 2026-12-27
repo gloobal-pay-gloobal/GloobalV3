@@ -1055,7 +1055,7 @@ describe("the Creator Profile's code button", () => {
 
   test("a forced picture hides the picker, and a random one is never saved", () => {
     const card = readSource("frontend/components/common/gloobalReceiveQrCard.jsx");
-    assert.match(card, /\{forcedStyle \? null : <div\s*\n\s*role="radiogroup"/);
+    assert.match(card, /\{forcedStyle \? null : <div\s*\n\s*(?:ref=\{qrPicker\}\s*\n\s*)?role="radiogroup"/);
     const anim = readSource("frontend/components/common/gloobalAnimalQr.js");
     const fn = anim.slice(anim.indexOf("function gloobalAnimalQrRandom"), anim.indexOf("function gloobalAnimalQrSaveChoice"));
     assert.doesNotMatch(fn, /localStorage|SaveChoice/, "a random pick is being remembered as a choice");

@@ -1,5 +1,5 @@
 // src/components/common/gloobalReceiveQrCard.jsx
-import { useState as useState36, useEffect as useEffect31 } from "react";
+import { useState as useState36, useEffect as useEffect31, useRef as useRefQrSwipe } from "react";
 import { Copy as Copy4, Share2 as Share23 } from "lucide-react";
 import { encode as uqrEncode } from "uqr";
 // "Your Gloobal QR": a plain, static, UPI-style receive code. The payload is
@@ -651,6 +651,57 @@ function GloobalReceiveQrCard({ gloobalId, name, side, style: forcedStyle = null
   const payload = buildGloobalPayUrl(gloobalId, side);
   const animalLayout = payload && qrStyle !== "classic" ? gloobalAnimalQrLayout(payload, qrStyle) : null;
   const animalChoice = animalLayout ? gloobalAnimalQrFind(qrStyle) : null;
+  // SWIPE BETWEEN THE PICTURES (27 Dec 2026, the founder: "make it swipe to
+  // switch, we're tapping colours"). Sideways on the code: it follows the
+  // finger, then slides in the next (left) or previous (right) picture,
+  // wrapping from the last animal back to Classic. Up-and-down still
+  // scrolls the page (pan-y). The dots stay as where-am-I and can still be
+  // tapped; the line under the code names the picture with arrows.
+  const qrOrder = ["classic", ...GLOOBAL_QR_ANIMALS.map((a) => a.key)];
+  const currentKey = animalLayout ? qrStyle : "classic";
+  const currentAt = Math.max(0, qrOrder.indexOf(currentKey));
+  const currentLabel = currentKey === "classic" ? "Classic" : (animalChoice && animalChoice.label) || currentKey;
+  const [qrSlide, setQrSlide] = useState36({ n: 0, dir: 0 });
+  const [qrDragX, setQrDragX] = useState36(0);
+  const qrSwipe = useRefQrSwipe(null);
+  const qrPicker = useRefQrSwipe(null);
+  const stepQrStyle = (dir) => {
+    const next = qrOrder[(currentAt + dir + qrOrder.length) % qrOrder.length];
+    chooseQrStyle(next);
+    setQrSlide((v) => ({ n: v.n + 1, dir }));
+  };
+  useEffect31(() => {
+    const el = qrPicker.current && qrPicker.current.querySelector('[aria-checked="true"]');
+    if (el && el.parentElement) {
+      const box = el.parentElement;
+      box.scrollTo({ left: el.offsetLeft - box.clientWidth / 2 + el.clientWidth / 2, behavior: "smooth" });
+    }
+  }, [currentKey]);
+  const qrSwipeHandlers = forcedStyle ? {} : {
+    onPointerDown: (e) => { qrSwipe.current = { x: e.clientX, y: e.clientY, id: e.pointerId, t: performance.now(), moved: false }; },
+    onPointerMove: (e) => {
+      const d = qrSwipe.current;
+      if (!d || d.id !== e.pointerId) return;
+      const dx = e.clientX - d.x, dy = e.clientY - d.y;
+      if (!d.moved) {
+        if (Math.abs(dx) < 10 || Math.abs(dx) < Math.abs(dy) * 1.2) return;
+        d.moved = true;
+        try { e.currentTarget.setPointerCapture(e.pointerId); } catch (err) { /* old browser */ }
+      }
+      setQrDragX(dx);
+    },
+    onPointerUp: (e) => {
+      const d = qrSwipe.current;
+      qrSwipe.current = null;
+      if (d && d.moved) {
+        const dx = e.clientX - d.x;
+        const fast = Math.abs(dx) / Math.max(1, performance.now() - d.t) > 0.45;
+        if (Math.abs(dx) > 60 || (fast && Math.abs(dx) > 24)) stepQrStyle(dx < 0 ? 1 : -1);
+      }
+      setQrDragX(0);
+    },
+    onPointerCancel: () => { qrSwipe.current = null; setQrDragX(0); }
+  };
 
   if (!payload) {
     return (
@@ -737,19 +788,42 @@ function GloobalReceiveQrCard({ gloobalId, name, side, style: forcedStyle = null
         <div data-testid="qr-header-action" style={{ justifySelf: "end", display: "flex" }}>{headerAction}</div>
       </div>
 
-      <div style={{ width: "min(300px, 100%)", aspectRatio: "1 / 1", background: T.surface }}>
-        {animalLayout ? (
-          <GloobalAnimalQrSvg layout={animalLayout} label={animalChoice && animalChoice.label} markStep={markStep} />
-        ) : (
-          <GloobalQrSvg value={payload} discColor={discColor} markStep={markStep} />
-        )}
+      <style>{"@keyframes gqrInFromRight{from{transform:translateX(42%);opacity:0}to{transform:none;opacity:1}}@keyframes gqrInFromLeft{from{transform:translateX(-42%);opacity:0}to{transform:none;opacity:1}}"}</style>
+      <div
+        data-testid="qr-swipe"
+        data-no-tab-swipe
+        {...qrSwipeHandlers}
+        style={{ width: "min(300px, 100%)", aspectRatio: "1 / 1", background: T.surface, touchAction: forcedStyle ? "auto" : "pan-y", userSelect: "none", WebkitUserSelect: "none", cursor: forcedStyle ? "default" : "grab" }}
+      >
+        <div
+          key={qrSlide.n}
+          style={{
+            width: "100%", height: "100%",
+            transform: qrDragX ? `translateX(${qrDragX}px) rotate(${qrDragX / 40}deg)` : undefined,
+            opacity: qrDragX ? Math.max(0.35, 1 - Math.abs(qrDragX) / 320) : 1,
+            transition: qrDragX ? "none" : "transform 0.2s ease, opacity 0.2s ease",
+            animation: qrSlide.dir && !qrDragX ? `${qrSlide.dir > 0 ? "gqrInFromRight" : "gqrInFromLeft"} 0.28s cubic-bezier(.2,.7,.2,1) both` : undefined
+          }}
+        >
+          {animalLayout ? (
+            <GloobalAnimalQrSvg layout={animalLayout} label={animalChoice && animalChoice.label} markStep={markStep} />
+          ) : (
+            <GloobalQrSvg value={payload} discColor={discColor} markStep={markStep} />
+          )}
+        </div>
       </div>
+      {forcedStyle ? null : <div data-testid="qr-style-name" style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 6, marginTop: -4 }}>
+        <button type="button" aria-label="Previous picture" onClick={() => stepQrStyle(-1)} className="v2-tap" style={{ width: 30, height: 30, borderRadius: "50%", border: "none", background: T.surfaceAlt, color: T.inkSoft, display: "inline-flex", alignItems: "center", justifyContent: "center", cursor: "pointer", fontSize: 16, fontWeight: 800 }}>{"\u2039"}</button>
+        <span style={{ minWidth: 130, textAlign: "center", fontSize: 12.5, fontWeight: 800, color: T.ink }}>{currentLabel}<span style={{ color: T.inkFaint, fontWeight: 700 }}>{` \u00b7 ${currentAt + 1} of ${qrOrder.length}`}</span></span>
+        <button type="button" aria-label="Next picture" onClick={() => stepQrStyle(1)} className="v2-tap" style={{ width: 30, height: 30, borderRadius: "50%", border: "none", background: T.surfaceAlt, color: T.inkSoft, display: "inline-flex", alignItems: "center", justifyContent: "center", cursor: "pointer", fontSize: 16, fontWeight: 800 }}>{"\u203a"}</button>
+      </div>}
 
       {/* The picker: colour dots only, no words. Each dot's name is its
           accessible label (and tooltip). Scrolls sideways if it ever
           outgrows a narrow phone. Absent when the style was forced — a
           random shop code is a picture of the moment, not a choice. */}
       {forcedStyle ? null : <div
+        ref={qrPicker}
         role="radiogroup"
         aria-label="QR picture"
         data-testid="qr-style-picker"

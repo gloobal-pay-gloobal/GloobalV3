@@ -1179,15 +1179,19 @@ const sessionToken = async (req, user, app) => {
       if (oneDevice.isDeviceToken(claims) && user && String(claims.sub) === String(user._id)) app = claims.app;
     } catch (error) { /* no usable bearer */ }
   }
-  const key = sessionAppKey(app);
+  // Helloo keeps a phone and a computer at once (lib/oneDevice.js): which
+  // place this sign-in takes, from the browser.
+  const slot = oneDevice.deviceSlot(app, req && req.headers && req.headers['user-agent']);
+  const key = oneDevice.sessionKey(app, slot);
+  const appName = sessionAppKey(app);
   // Remember this phone for the account (lib/trustedDevice.js).
   const deviceId = trustedDevice.deviceIdFrom(req);
   if (deviceId && user && user._id) {
-    try { await trustDevice(user, deviceId, { app: key, ua: (req && req.headers && req.headers['user-agent']) || '' }); } catch (error) { console.warn('trustDevice failed:', error && error.message); }
+    try { await trustDevice(user, deviceId, { app: appName, ua: (req && req.headers && req.headers['user-agent']) || '' }); } catch (error) { console.warn('trustDevice failed:', error && error.message); }
   }
-  const held = oneDevice.heldSession(user, app);
+  const held = oneDevice.heldSession(user, app, slot);
   let sid = null;
-  try { sid = oneDevice.sidToKeep(readAuthToken(bearerFrom(req)), user, app); } catch (error) { /* no usable bearer: a new device */ }
+  try { sid = oneDevice.sidToKeep(readAuthToken(bearerFrom(req)), user, app, slot); } catch (error) { /* no usable bearer: a new device */ }
   if (!sid) {
     sid = crypto.randomBytes(12).toString('base64url');
     const ua = String((req && req.headers && req.headers['user-agent']) || '').slice(0, 160);
@@ -1211,14 +1215,18 @@ const sessionToken = async (req, user, app) => {
         .then(() => notifySecurityChange(
           user,
           `Your GLOOBAL ID was opened on another device`,
-          `Your GLOOBAL ID was signed in to ${key === 'helloo' ? 'Helloo' : 'GLOOBAL'} on a new phone or browser on ${new Date().toUTCString().replace(' GMT', ' UTC')}, so the device signed in before was signed out. One ID is open on one device at a time. If this wasn't you, change your PIN now.`,
+          slot === 'desk'
+            ? `Your GLOOBAL ID was signed in to Helloo on a new computer on ${new Date().toUTCString().replace(' GMT', ' UTC')}, so the computer signed in before was signed out. Helloo stays open on one phone and one computer. If this wasn't you, change your PIN now.`
+            : `Your GLOOBAL ID was signed in to ${appName === 'helloo' ? 'Helloo' : 'GLOOBAL'} on a new phone or browser on ${new Date().toUTCString().replace(' GMT', ' UTC')}, so the device signed in before was signed out. One ID is open on one device at a time. If this wasn't you, change your PIN now.`,
           'session_replaced'
         ))
-        .then(() => PushSubscription.deleteMany({ userId, app: key, updatedAt: { $lt: signedInAt } }))
+        // A new computer leaves the phone's Helloo notifications alone (both
+        // stay signed in); a new phone clears the old phone's, as before.
+        .then(() => (slot === 'desk' ? null : PushSubscription.deleteMany({ userId, app: appName, updatedAt: { $lt: signedInAt } })))
         .catch((error) => console.error('Session replaced follow-up (non-fatal):', error && error.message));
     }
   }
-  return issueAuthToken(user, app, { sid });
+  return issueAuthToken(user, app, slot ? { sid, slot } : { sid });
 };
 
 // A helper's session for the account of someone they look after
@@ -1442,7 +1450,7 @@ const maybeRefreshAuthToken = (req, res, user) => {
     // it.
     const issuedAt = typeof claims.iat === 'number' ? claims.iat : claims.exp - AUTH_TOKEN_TTL_MS;
     if (Date.now() - issuedAt < AUTH_TOKEN_RENEW_AFTER_MS) return;
-    res.set(AUTH_TOKEN_REFRESH_HEADER, issueAuthToken(user, claims.app, claims.sid ? { sid: claims.sid } : (claims.svc ? { svc: true } : undefined)));
+    res.set(AUTH_TOKEN_REFRESH_HEADER, issueAuthToken(user, claims.app, claims.sid ? Object.assign({ sid: claims.sid }, claims.slot ? { slot: claims.slot } : {}) : (claims.svc ? { svc: true } : undefined)));
   } catch (error) {
     // A session that could not be extended is a session that still works
     // for as long as it had left. Never fail a request over this.

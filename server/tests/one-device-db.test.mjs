@@ -172,6 +172,28 @@ async function run() {
     check("the first device is signed out", (await sessionIsAlive(dev, first.body.token)) === false);
   }
 
+  // 27 Dec 2026, the founder: Helloo on his phone and laptop kept signing
+  // each other out. Helloo holds one phone and one computer together now.
+  console.log("\nHelloo: one phone and one computer together");
+  {
+    const PHONE_UA = "Mozilla/5.0 (Linux; Android 14; RMX3700) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36";
+    const LAPTOP_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36";
+    const neel = await register(3005, "+919000003005", "Neel Five");
+    const phone = await login(neel, { app: "helloo", ua: PHONE_UA });
+    const laptop = await login(neel, { app: "helloo", ua: LAPTOP_UA });
+    check("the laptop signs in to Helloo", laptop.status === 200);
+    check("and the phone stays signed in", await sessionIsAlive(neel, phone.body.token));
+    check("and the laptop works", await sessionIsAlive(neel, laptop.body.token));
+    const phone2 = await login(neel, { app: "helloo", ua: PHONE_UA });
+    check("a second phone ends the first phone", (await sessionIsAlive(neel, phone.body.token)) === false);
+    check("but not the laptop", await sessionIsAlive(neel, laptop.body.token));
+    check("and the second phone works", await sessionIsAlive(neel, phone2.body.token));
+    const gl1 = await login(neel, { ua: LAPTOP_UA });
+    const gl2 = await login(neel, { ua: PHONE_UA });
+    check("GLOOBAL is still one device: the phone's sign-in ends the laptop's", (await sessionIsAlive(neel, gl1.body.token)) === false);
+    check("and the GLOOBAL phone works", await sessionIsAlive(neel, gl2.body.token));
+  }
+
   console.log(`\n${failures === 0 ? "all checks passed" : `${failures} check(s) failed`}`);
   return failures;
 }

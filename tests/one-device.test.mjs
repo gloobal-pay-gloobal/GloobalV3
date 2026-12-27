@@ -77,7 +77,8 @@ describe("server.js applies the rule", () => {
   });
   test("a renewal keeps the session number", () => {
     const at = SERVER.indexOf("const maybeRefreshAuthToken");
-    assert.match(SERVER.slice(at, SERVER.indexOf("\n};", at)), /claims\.sid \? \{ sid: claims\.sid \}/);
+    // (27 Dec 2026) And its place, phone or computer, for Helloo.
+    assert.match(SERVER.slice(at, SERVER.indexOf("\n};", at)), /claims\.sid \? Object\.assign\(\{ sid: claims\.sid \}, claims\.slot \? \{ slot: claims\.slot \} : \{\}\)/);
   });
   test("the server's calls to itself carry service tokens", () => {
     for (const lib of ["rent.configureRent", "loopbackPay", "adsLib.configureAds", "hellooLib.configureHellooMoney", "configureSocialMoney"]) {
@@ -90,6 +91,55 @@ describe("server.js applies the rule", () => {
     const at = SERVER.indexOf("const sessionToken = async");
     const body = SERVER.slice(at, SERVER.indexOf("\n};", at));
     assert.match(body, /'session_replaced'/);
-    assert.match(body, /PushSubscription\.deleteMany\(\{ userId, app: key, updatedAt: \{ \$lt: signedInAt \} \}\)/, "the new device's own subscription must survive");
+    assert.match(body, /PushSubscription\.deleteMany\(\{ userId, app: appName, updatedAt: \{ \$lt: signedInAt \} \}\)/, "the new device's own subscription must survive");
+    // A new computer in Helloo leaves the phone's notifications alone.
+    assert.match(body, /slot === 'desk' \? null : PushSubscription\.deleteMany/);
+  });
+});
+
+// 27 Dec 2026, the founder: Helloo on his phone and laptop kept signing each
+// other out. Helloo now holds one phone AND one computer; GLOOBAL stays one.
+describe("Helloo: one phone and one computer together", () => {
+  const PHONE = "Mozilla/5.0 (Linux; Android 14; RMX3700) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36";
+  const IPHONE = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1";
+  const LAPTOP = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36";
+  test("a laptop browser takes Helloo's computer place, a phone the phone place", () => {
+    assert.equal(od.deviceSlot("helloo", LAPTOP), "desk");
+    assert.equal(od.deviceSlot("helloo", PHONE), null);
+    assert.equal(od.deviceSlot("helloo", IPHONE), null);
+    assert.equal(od.sessionKey("helloo", "desk"), "helloo_desk");
+    assert.equal(od.sessionKey("helloo", null), "helloo");
+  });
+  test("GLOOBAL has no computer place: still one device", () => {
+    assert.equal(od.deviceSlot(undefined, LAPTOP), null);
+    assert.equal(od.deviceSlot("gloobal", LAPTOP), null);
+    assert.equal(od.sessionKey(undefined, "desk"), "gloobal", "a slot claim must not open a second GLOOBAL place");
+  });
+  test("the phone and the laptop both keep working", () => {
+    const u = user({ helloo: { sid: "phone1" }, helloo_desk: { sid: "desk1" } });
+    assert.equal(od.isReplaced(tok({ app: "helloo", sid: "phone1" }), u), false);
+    assert.equal(od.isReplaced(tok({ app: "helloo", sid: "desk1", slot: "desk" }), u), false);
+  });
+  test("a second phone replaces the first phone; a second computer the first computer", () => {
+    const u = user({ helloo: { sid: "phone2" }, helloo_desk: { sid: "desk2" } });
+    assert.equal(od.isReplaced(tok({ app: "helloo", sid: "phone1" }), u), true);
+    assert.equal(od.isReplaced(tok({ app: "helloo", sid: "desk1", slot: "desk" }), u), true);
+  });
+  test("a laptop's sign-in keeps its own session, never the phone's", () => {
+    const u = user({ helloo: { sid: "phone1" }, helloo_desk: { sid: "desk1" } });
+    assert.equal(od.sidToKeep(tok({ app: "helloo", sid: "desk1", slot: "desk" }), u, "helloo", "desk"), "desk1");
+    assert.equal(od.sidToKeep(tok({ app: "helloo", sid: "phone1" }), u, "helloo", "desk"), null);
+    assert.equal(od.sidToKeep(tok({ app: "helloo", sid: "desk1", slot: "desk" }), u, "helloo", null), null);
+  });
+  test("a Helloo token from before (no place on it) is the phone's, as it was", () => {
+    const u = user({ helloo: { sid: "old" } });
+    assert.equal(od.isReplaced(tok({ app: "helloo", sid: "old" }), u), false);
+  });
+  test("server.js picks the place from the browser and writes it on the token", () => {
+    const at = SERVER.indexOf("const sessionToken = async");
+    const body = SERVER.slice(at, SERVER.indexOf("\n};", at));
+    assert.match(body, /const slot = oneDevice\.deviceSlot\(app, req && req\.headers && req\.headers\['user-agent'\]\);/);
+    assert.match(body, /const key = oneDevice\.sessionKey\(app, slot\);/);
+    assert.match(body, /return issueAuthToken\(user, app, slot \? \{ sid, slot \} : \{ sid \}\);/);
   });
 });

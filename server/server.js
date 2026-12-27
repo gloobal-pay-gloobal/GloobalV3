@@ -16112,6 +16112,15 @@ app.get('/api/transactions/:symbolId', lookupLimit, requireAuth, requireSelf('sy
   try {
     const symbolId = String(req.params.symbolId || '').trim();
     const type = String(req.query.type || 'all').trim().toLowerCase();
+    // ?ref=<referenceId> (27 Dec 2026): ONE payment of this account's, in
+    // the same shape as the list. A passport stamp can be older than the
+    // hundred rows the phone holds; tapping it still has to open the
+    // receipt, and this is the only projection that builds one. requireSelf
+    // above means it can only ever be the caller's own payment.
+    const ref = typeof req.query.ref === 'string' ? req.query.ref.trim() : '';
+    if (ref.length > 120) {
+      return res.status(400).json({ success: false, message: 'Which payment?' });
+    }
 
     if (!symbolId) {
       return res.status(400).json({ success: false, message: 'Secure ID is required.' });
@@ -16133,7 +16142,7 @@ app.get('/api/transactions/:symbolId', lookupLimit, requireAuth, requireSelf('sy
     // Totals are computed over every successful transaction, not just the
     // page returned below — a total that only counted the most recent 50
     // would quietly shrink as an account got busier.
-    const [totals] = await Transaction.aggregate([
+    const [totals] = ref ? [null] : await Transaction.aggregate([
       {
         $match: {
           status: 'success',
@@ -16173,6 +16182,7 @@ app.get('/api/transactions/:symbolId', lookupLimit, requireAuth, requireSelf('sy
       type === 'sent' ? { fromUserId: user._id }
       : type === 'received' ? { toUserId: user._id }
       : { $or: [{ fromUserId: user._id }, { toUserId: user._id }] };
+    if (ref) directionMatch.referenceId = ref;
 
     // 'share' legs are INCLUDED. This is the list the app's History screen
     // and both dashboard lists are built from, and a Creator Share is a
@@ -16190,7 +16200,7 @@ app.get('/api/transactions/:symbolId', lookupLimit, requireAuth, requireSelf('sy
     // received side without any special-casing of direction here.
     const records = await Transaction.find(directionMatch)
       .sort({ createdAt: -1 })
-      .limit(100)
+      .limit(ref ? 1 : 100)
       // countryIso is selected so the pre-snapshot FALLBACK in
       // counterpartyFor can still produce a flag for rows written before
       // metadata.parties existed. Rows carrying the snapshot never reach it.

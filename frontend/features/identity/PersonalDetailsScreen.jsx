@@ -44,6 +44,9 @@ import { ChevronRight as ChevronRight7, ChevronLeft as ChevronLeft5, Camera as C
 var IDENTITY_STAMPS_PER_PAGE = 5;
 // 0243: the latest five, one per slot, in boxes up to 140 wide — the right
 // column still ends inside a 360px phone's 324px sheet.
+// Statuses of a payment that did not go through (or not yet), which earn
+// no stamp. The server stamps status 'success' alone.
+var PASSPORT_LOCAL_SKIP = new Set(["simulated", "failed", "pending", "created", "cancelled", "refunded", "reversed"]);
 var PASSPORT_PROFILE_SLOTS = [{ x: 10, y: 8 }, { x: 178, y: 14 }, { x: 22, y: 140 }, { x: 172, y: 146 }, { x: 98, y: 270 }];
 function passportProfileSheetHeight(count) {
   if (count <= 2) return 160;
@@ -274,7 +277,10 @@ function PersonalDetailsScreen({
     const stop = gloobalOnFresh(/^\/api\/passport\/[^/]+$/, load);
     return () => { live = false; stop(); };
   }, [gloobalId]);
-  const localSent = useMemo14(() => (Array.isArray(history) ? history : []).filter((t) => t && t.kind !== "share" && t.direction !== "received" && t.status !== "simulated"), [history]);
+  // Only payments that went through, as the server counts them: a failed
+  // payment abroad used to be stamped here for the moment before the
+  // server's list arrived, and then vanish.
+  const localSent = useMemo14(() => (Array.isArray(history) ? history : []).filter((t) => t && t.kind !== "share" && t.direction !== "received" && !PASSPORT_LOCAL_SKIP.has(String(t.status || "").toLowerCase())), [history]);
   const localStamps = useMemo14(() => localSent
     .map((t) => ({ referenceId: t.txnId || null, iso: identityRowIso(t), name: t.creatorHandle || t.personName || t.name || "", amount: Number(t.senderAmount ?? t.amount) || 0, currency: t.senderSideCurrency || t.currency || null, receivedAmount: Number(t.receiverAmount ?? t.amount) || 0, receivedCurrency: t.receiverSideCurrency || null, at: t.occurredAt || null }))
     .filter((x) => x.iso && x.iso !== ownIso)
@@ -401,16 +407,23 @@ function PersonalDetailsScreen({
   >{icon(PdStoreIcon, "#DB2777")}<span style={{ flex: 1, minWidth: 0 }}><span style={{ display: "block", fontSize: 14, fontWeight: 800, color: T.ink }}>{shopHandle ? <span style={{ display: "inline-flex", alignItems: "center", gap: 5, maxWidth: "100%" }}><CreatorHandleText handle={shopHandle} /><GloobalNameBadge symbolId={gloobalId} shop /></span> : "Your shop"}</span><span style={{ display: "block", fontSize: 12, color: T.inkSoft, marginTop: 2 }}>{shopHandle ? "Open your shop" : "Pick a shop name and start selling"}</span></span><ChevronRight7 size={17} color={T.inkFaint} /></button>{
     /* ── THE PASSPORT PAGE ─────────────────────────────────────────── */
   }<div><div
-    style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 10, marginBottom: 9, padding: "0 2px" }}
-  ><span
-    style={{ fontSize: 10, fontWeight: 800, letterSpacing: 1.1, textTransform: "uppercase", color: T.inkFaint }}
+    data-pd-passport-head
+    style={{ display: "flex", flexWrap: "wrap", alignItems: "baseline", justifyContent: "space-between", columnGap: 10, rowGap: 3, marginBottom: 9, padding: "0 2px" }}
+  >{
+    /* Each half stays on one line (27 Dec 2026): on a 360px phone both used
+       to break in two — "WHERE YOUR MONEY / HAS BEEN", "50 STAMPS · 4 /
+       COUNTRIES". When the two don't fit side by side, the count moves
+       under the label whole. */
+  }<span
+    style={{ whiteSpace: "nowrap", fontSize: 10, fontWeight: 800, letterSpacing: 1.1, textTransform: "uppercase", color: T.inkFaint }}
   >
       Where your money has been
     </span><span
-    style={{ fontSize: 10, fontWeight: 700, color: T.inkFaint, fontFamily: "ui-monospace, monospace" }}
+    data-pd-passport-count
+    style={{ whiteSpace: "nowrap", fontSize: 10, fontWeight: 700, color: T.inkFaint, fontFamily: "ui-monospace, monospace" }}
   >{dressedStamps.length === 0
     ? "NO STAMPS YET"
-    : `${dressedStamps.length} ${dressedStamps.length === 1 ? "STAMP" : "STAMPS"} · ${countryCount} ${countryCount === 1 ? "COUNTRY" : "COUNTRIES"}`}</span></div><div
+    : `${dressedStamps.length}${passport && passport.capped ? "+" : ""} ${dressedStamps.length === 1 ? "STAMP" : "STAMPS"} · ${countryCount} ${countryCount === 1 ? "COUNTRY" : "COUNTRIES"}`}</span></div><div
     data-pd-passport
     style={{ position: "relative", height: passportProfileSheetHeight(latestFive.length) + (dressedStamps.length < 3 ? 34 : 0), borderRadius: 20, ...PASSPORT_PAPER, boxShadow: T.shadowCard, overflow: "hidden" }}
   >{dressedStamps.length === 0

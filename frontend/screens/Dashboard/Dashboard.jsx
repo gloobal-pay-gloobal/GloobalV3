@@ -5142,10 +5142,16 @@ function DashboardScreen({ dialCountry, onLogout, onOpenSend, onPayCreator, onPa
     // pick. Only the stand-in until the server's full record arrives.
     history={sendHistory}
     ownCurrency={ccyCode}
-    canOpenReceipt={(ref) => sendHistory.some((t) => t.txnId === ref)}
-    onOpenReceipt={(ref) => {
+    // Every stamp opens its receipt (27 Dec 2026). A stamp older than the
+    // rows this phone holds used to say "find it in History", where it was
+    // not either; the server hands that one payment over by its reference.
+    canOpenReceipt={(ref) => Boolean(ref)}
+    onOpenReceipt={async (ref) => {
       const row = sendHistory.find((t) => t.txnId === ref);
-      if (row) openRowReceipt(row, "sent");
+      if (row) { openRowReceipt(row, "sent"); return; }
+      const raw = GloobalApi.getSentPayment ? await GloobalApi.getSentPayment(personalGloobalId, ref) : null;
+      if (raw) openRowReceipt(mapServerTransaction(raw, personalGloobalId), "sent");
+      else showToast2("Couldn't open that receipt just now. Try again in a moment.");
     }}
     hoomanScore={ghOverallScore() !== null
       ? { complete: true, value: ghOverallScore(), max: 100, tier: hoomanWordsFor(ghOverallScore()) }

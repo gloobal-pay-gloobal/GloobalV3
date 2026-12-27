@@ -1322,8 +1322,30 @@ var GloobalApi = {
       return {
         paymentsMade: Number(result.paymentsMade) || 0,
         countries: Number(result.countries) || 0,
-        stamps: Array.isArray(result.stamps) ? result.stamps : []
+        stamps: Array.isArray(result.stamps) ? result.stamps : [],
+        // The server reads at most 2,000 payments; past that the count is
+        // a floor, and the profile says "2000+".
+        capped: Boolean(result.capped)
       };
+    } catch (e) {
+      return null;
+    }
+  },
+
+  // GET /api/transactions/:symbolId?type=sent&ref= (27 Dec 2026) — one
+  // payment this account made, in the same shape as the history list, so
+  // mapServerTransaction and the receipt take it as they take any row. For
+  // a passport stamp older than the rows this phone holds. Null when it
+  // cannot be read.
+  async getSentPayment(symbolId, referenceId) {
+    const ref = String(referenceId || "");
+    if (!symbolId || !ref) return null;
+    try {
+      const result = await gloobalApiClient.get(
+        `/api/transactions/${encodeURIComponent(symbolId)}?type=sent&ref=${encodeURIComponent(ref)}`
+      );
+      const rows = result && Array.isArray(result.transactions) ? result.transactions : [];
+      return rows.find((r) => r && r.referenceId === ref) || null;
     } catch (e) {
       return null;
     }

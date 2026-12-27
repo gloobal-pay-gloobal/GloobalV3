@@ -838,6 +838,16 @@ export async function installApi(context, options = {}) {
       return json(404, { success: false, message: "Not found." });
     }
 
+    // --- the passport (GET /api/passport/:symbolId) ---
+    // options.passport: the server's answer, { paymentsMade, countries,
+    // stamps, capped }. Without it the request falls through to the empty
+    // 200 at the bottom, as it did before this stub existed.
+    const passportMatch = options.passport ? pathname.match(/^\/api\/passport\/([^/]+)$/) : null;
+    if (passportMatch) {
+      if (!callerOf(request)) return json(401, { success: false, message: "Authentication required.", code: "auth_required" });
+      return json(200, typeof options.passport === "function" ? options.passport(decodeURIComponent(passportMatch[1])) : options.passport);
+    }
+
     // --- identity ---
     if (pathname.startsWith("/api/profile/")) {
       const id = decodeURIComponent(pathname.replace("/api/profile/", ""));
@@ -1300,6 +1310,15 @@ export async function installApi(context, options = {}) {
     if (pathname.startsWith("/api/transactions/")) {
       const viewer = byId(decodeURIComponent(pathname.replace("/api/transactions/", "").split("?")[0]));
       if (!viewer) return json(200, { transactions: [], totalSent: 0, totalReceived: 0 });
+      // ?ref= — one payment the viewer made, as server.js answers it (a
+      // passport stamp older than the page the phone holds). options.olderSent
+      // holds rows that exist on the "server" but not in the page.
+      const ref = url.searchParams.get("ref");
+      if (ref) {
+        const pool = [...projectWithCoin(viewer), ...(options.olderSent || [])];
+        const one = pool.filter((r) => r.referenceId === ref && r.direction === "sent").slice(0, 1);
+        return json(200, { success: true, count: one.length, totalSent: 0, totalReceived: 0, transactions: one });
+      }
       const rows = projectWithCoin(viewer);
       return json(200, {
         success: true,
@@ -1588,7 +1607,7 @@ export async function seedSession(context, account, { permissionsGateSeen = true
 export async function openPage(options = {}) {
   const { origin, browser } = await buildOnce();
   const context = await browser.newContext({
-    viewport: { width: 390, height: 844 },
+    viewport: options.viewport || { width: 390, height: 844 },
     permissions: options.permissions || [],
     geolocation: options.geolocation,
     locale: "en-GB",

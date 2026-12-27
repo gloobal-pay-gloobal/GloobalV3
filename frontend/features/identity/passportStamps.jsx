@@ -61,10 +61,14 @@ function passportDressStamps(stamps) {
   return out;
 }
 
+// "12 DEC 2026", on the phone's own clock. Months written out here rather
+// than asked of the browser: some print September as "SEPT" and some as
+// "SEP", and a stamp should read the same on every phone.
+var PASSPORT_MONTHS = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"];
 function passportStampDate(at) {
   const d = at ? new Date(at) : null;
   if (!d || Number.isNaN(d.getTime())) return "";
-  return d.toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" }).toUpperCase();
+  return `${String(d.getDate()).padStart(2, "0")} ${PASSPORT_MONTHS[d.getMonth()]} ${d.getFullYear()}`;
 }
 // hh:mm:ss, the second it happened, on the phone's own clock.
 function passportStampTime(at) {
@@ -87,7 +91,7 @@ function psStar(cx, cy, R, r, n) { const p = []; for (let k = 0; k < n * 2; k +=
 function PassportStampArt({ shape, name, date, time }) {
   const line = (d, w = 2.4, extra) => <path d={d} fill="none" stroke="currentColor" strokeWidth={w} {...extra} />;
   const t = (txt, x, y, size, weight, ls = 0.4) => <text x={x} y={y} textAnchor="middle" fontSize={size} fontWeight={weight} fill="currentColor" letterSpacing={ls} fontFamily="ui-monospace, Menlo, monospace">{txt}</text>;
-  const body = (cx, top, big = 15, sm = 10.5) => <>{t("GLOOBAL", cx, top, 7, 800, 1.6)}{t(name, cx, top + 18, big, 900)}{t(date, cx, top + 32, sm, 700)}{t(time, cx, top + 45, sm, 800)}</>;
+  const body = (cx, top, big = 15, sm = 10.5) => <>{t("GLOOBAL", cx, top, 7, 800, 1.6)}{t(name, cx, top + 18, passportStampNamePx(name, big), 900)}{t(date, cx, top + 32, sm, 700)}{t(time, cx, top + 45, sm, 800)}</>;
   const emblem = (Icon, x, y, s) => <Icon x={x} y={y} width={s} height={s} color="currentColor" strokeWidth={1.9} />;
   switch (shape) {
     case "plane": return <>{line(psOval(90, 90, 80, 62))}{line(psOval(90, 90, 72, 54), 1)}{line("M28 70 Q90 20 152 70", 1.2, { strokeDasharray: "4 4" })}{emblem(PsPlane, 74, 36, 30)}{body(90, 78)}</>;
@@ -108,14 +112,37 @@ function PassportStampArt({ shape, name, date, time }) {
   }
 }
 
-// The name a stamp prints: short enough for the smallest shape.
+// The name a stamp prints (27 Dec 2026, from the founder's "check and
+// test this part properly"). It used to print the full name only up to ten
+// letters and initials past that, which made Saudi Arabia and South Africa
+// both "S.A.", South Korea "S.K.", El Salvador "E.S.", the Czech Republic
+// "C.R." (Costa Rica?) and the Netherlands, Switzerland and the Philippines
+// bare ISO codes. Now: the whole name up to thirteen letters, drawn smaller
+// when it is long (passportStampNamePx); the few longer ones by the short
+// name people already use. U.S., U.K. and U.A.E. are written that way anyway.
+var PASSPORT_STAMP_SHORT = { US: "U.S.", GB: "U.K.", AE: "U.A.E.", CD: "DR CONGO", CG: "CONGO", CZ: "CZECHIA", DO: "DOMINICAN R.", AG: "ANTIGUA", BA: "BOSNIA", CF: "C.A.R.", GQ: "EQ. GUINEA", MH: "MARSHALL IS.", MK: "N. MACEDONIA", PG: "P.N.G.", ST: "SAO TOME", SB: "SOLOMON IS.", KN: "ST KITTS", VC: "ST VINCENT", TT: "TRINIDAD" };
+var PASSPORT_STAMP_NAME_MAX = 13;
 function passportStampName(iso) {
   const code = String(iso || "").toUpperCase();
+  if (PASSPORT_STAMP_SHORT[code]) return PASSPORT_STAMP_SHORT[code];
   const match = typeof COUNTRY_BY_ISO === "object" && COUNTRY_BY_ISO ? COUNTRY_BY_ISO[code] : null;
-  const full = (match && match.name) || code;
-  if (full.length <= 10) return full.toUpperCase();
+  const full = String((match && match.name) || code).replace(/\s*\([^)]*\)/g, "").trim();
+  if (full.length <= PASSPORT_STAMP_NAME_MAX) return full.toUpperCase();
+  // A country added later with a long name and no short one: initials.
   const words = full.split(/\s+/).filter((w) => /^[A-Za-z]/.test(w) && !/^(of|the|and)$/i.test(w));
-  return words.length > 1 ? words.map((w) => w[0].toUpperCase()).join(".") + "." : code;
+  return words.length > 1 ? words.map((w) => w[0].toUpperCase()).join(".") + "." : full.slice(0, PASSPORT_STAMP_NAME_MAX).toUpperCase();
+}
+// The name's size in the stamp's 180-unit square: as designed, unless the
+// name would run wider than the narrowest shape leaves for it (the star's
+// inner ring is 104 units across; 94 keeps a margin), and then smaller, so
+// a long name prints whole
+// instead of spilling over the edge. The stamp face is monospace: a letter
+// is about 0.6 of the size wide, plus the 0.4 letter spacing.
+var PASSPORT_STAMP_NAME_W = 94;
+function passportStampNamePx(name, size) {
+  const n = String(name || "").length;
+  if (!n) return size;
+  return Math.min(size, Math.max(9, (PASSPORT_STAMP_NAME_W / n - 0.4) / 0.6));
 }
 
 // One stamp. The ink filter is the page's own (filterId), so the edges read
@@ -418,5 +445,5 @@ function PassportStampsScreen({ stamps, onClose, ownCurrency, canOpenReceipt, on
     onClick={() => onOpenReceipt(p.referenceId)}
     className="v2-tap"
     style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 8, border: "none", borderRadius: 16, padding: "13px 0", background: T.gradButton, color: "#fff", fontSize: 14, fontWeight: 800, cursor: "pointer" }}
-  ><PsReceiptIcon size={17} />Open receipt</button> : <div style={{ fontSize: 11.5, color: T.inkFaint, textAlign: "center" }}>Older than your recent history — find it in Profile → History.</div>}</div></div>}</div>;
+  ><PsReceiptIcon size={17} />Open receipt</button> : <div style={{ fontSize: 11.5, color: T.inkFaint, textAlign: "center" }}>No receipt for this one yet.</div>}</div></div>}</div>;
 }

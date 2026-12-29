@@ -68,14 +68,56 @@ function gloobalTokenClaims(token) {
 function gloobalSignedOutAt() {
   try { return Number(window.localStorage.getItem(GLOOBAL_SIGNED_OUT_KEY)) || 0; } catch (e) { return 0; }
 }
+// ── A TOKEN THE SERVER HAS REFUSED NEVER COMES BACK ────────────────────
+//
+// (29 Dec 2026) Helloo on the founder's phone said "signed out, sign in
+// again" every time it was opened, for days. The server's log showed why:
+// each time, the SAME sign-in from 22 Dec — refused on 25, 26, 27 and 29
+// Dec, after a PIN change on 24 Dec had ended it. Signing out removed it,
+// and something on the phone put it back before the next opening (Helloo's
+// one-time move from its old storage name was one way; a copy of the app
+// left open is another). Whatever puts it back, a token the server has
+// refused is dead, and so is every token issued before it: the newest
+// refused token's issue time is kept on this phone, and a stored session
+// issued at or before it is read as signed out. Issue times are the
+// server's own clock on both sides, so a phone's wrong clock cannot make a
+// fresh sign-in look dead. A new sign-in is always issued later, so it is
+// never caught by this.
+var GLOOBAL_DEAD_TOKEN_KEY = "gloobal.deadTokenIat";
+function gloobalDeadTokenIat() {
+  try { return Number(window.localStorage.getItem(GLOOBAL_DEAD_TOKEN_KEY)) || 0; } catch (e) { return 0; }
+}
+function gloobalTokenIsDead(token) {
+  const dead = gloobalDeadTokenIat();
+  if (!dead || !token) return false;
+  const claims = gloobalTokenClaims(token);
+  const iat = Number(claims && claims.iat) || 0;
+  return iat > 0 && iat <= dead;
+}
+// The server refused this token (httpClient.js, a 401 that says the token
+// itself is no use).
+function gloobalTokenMarkDead(token) {
+  const claims = gloobalTokenClaims(token);
+  const iat = Number(claims && claims.iat) || 0;
+  if (!iat || iat <= gloobalDeadTokenIat()) return;
+  try { window.localStorage.setItem(GLOOBAL_DEAD_TOKEN_KEY, String(iat)); } catch (e) { /* private mode: this page still drops it */ }
+}
 function gloobalSessionReadRaw() {
   let parsed = null;
   try {
     const raw = window.localStorage.getItem(GLOOBAL_SESSION_KEY);
     parsed = raw ? JSON.parse(raw) : null;
   } catch (e) {
-    return gloobalHeldSession;
+    return gloobalHeldSession && !gloobalTokenIsDead(gloobalHeldSession.token) ? gloobalHeldSession : null;
   }
+  // A refused sign-in put back by anything: keep who it was (the locked
+  // login screen shows that ID), drop the token, and write that down so
+  // it is not found again.
+  if (parsed && parsed.token && gloobalTokenIsDead(parsed.token)) {
+    parsed = Object.assign({}, parsed, { token: null });
+    try { window.localStorage.setItem(GLOOBAL_SESSION_KEY, JSON.stringify(parsed)); } catch (e) { /* read as tokenless all the same */ }
+  }
+  if (gloobalHeldSession && gloobalTokenIsDead(gloobalHeldSession.token)) gloobalHeldSession = null;
   const held = gloobalHeldSession;
   const heldClaims = held && held.token ? gloobalTokenClaims(held.token) : null;
   const stored = parsed && parsed.token;

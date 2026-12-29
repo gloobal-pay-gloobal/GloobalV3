@@ -274,6 +274,11 @@ async function gloobalApiRequestNetwork(method, path, body, options) {
       // announce a sign-out: signed in, and thrown out the same moment.
       // So the session ends only if the refused token is still the one held.
       const refusedIsCurrent = !opts.bearer && (typeof gloobalAuthToken !== "function" || gloobalAuthToken() === authToken);
+      // The refused token is dead whichever token is held now: it, and any
+      // older one, can never be used on this phone again (sessionStore.js,
+      // A TOKEN THE SERVER HAS REFUSED NEVER COMES BACK). Marked after
+      // refusedIsCurrent is read: once marked, it no longer reads as held.
+      if (tokenRejected && authToken && !opts.bearer && typeof gloobalTokenMarkDead === "function") gloobalTokenMarkDead(authToken);
       if (tokenRejected && authToken && refusedIsCurrent && typeof gloobalAuthTokenClear === "function") {
         gloobalAuthTokenClear();
         if (typeof gloobalLocalCopyClear === "function") gloobalLocalCopyClear();

@@ -232,7 +232,7 @@ describe("Helloo stays signed in 90 days unused (11 Dec 2026)", () => {
     const at = s.indexOf("const maybeRefreshAuthToken");
     const body = s.slice(at, s.indexOf("\n};", at));
     assert.match(body, /issueAuthToken\(user, claims\.app,/, "a renewal turns a Helloo sign-in back into a seven-day one");
-    assert.match(body, /claims\.sid \? \{ sid: claims\.sid \}/, "a renewal drops the session number, and the one-device rule would sign the person out");
+    assert.match(body, /claims\.sid \? Object\.assign\(\{ sid: claims\.sid \}, claims\.slot \? \{ slot: claims\.slot \} : \{\}\)/, "a renewal drops the session number, and the one-device rule would sign the person out");
   });
 
   test("only 'helloo' gets the long one: anything else a caller sends is seven days", () => {

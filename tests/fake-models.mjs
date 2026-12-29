@@ -8,9 +8,13 @@ export function fakeModel({ unique = [] } = {}) {
   const rows = [];
   let n = 0;
   // Dotted paths ("messages.offers") and the few operators the libs use.
-  const get = (r, k) => k.split(".").reduce((o, p) => (o == null ? undefined : o[p]), r);
+  // Through an array, as Mongo does: "team.userId" reads every member's.
+  const get = (r, k) => k.split(".").reduce((o, p) => (o == null ? undefined : Array.isArray(o) && !/^\d+$/.test(p) ? o.map((e) => (e == null ? undefined : e[p])) : o[p]), r);
   const eq = (x, v) => (v === null ? x == null : String(x) === String(v));
   const test1 = (x, v) => {
+    // An array field matches a plain value it holds ({ members: id }).
+    if (Array.isArray(x) && !Array.isArray(v) && !(v && typeof v === "object" && !(v instanceof Date) && Object.keys(v).some((k) => k.startsWith("$")))) return x.some((y) => eq(y, v));
+    if (Array.isArray(x) && v && typeof v === "object" && Array.isArray(v.$in)) return x.some((y) => v.$in.some((w) => eq(y, w)));
     if (v && typeof v === "object" && !(v instanceof Date) && !Array.isArray(v) && Object.keys(v).some((k) => k.startsWith("$"))) {
       return Object.entries(v).every(([op, w]) => {
         if (op === "$in") return w.some((y) => eq(x, y));

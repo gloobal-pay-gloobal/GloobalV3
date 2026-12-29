@@ -157,6 +157,21 @@ const hellooMessageSchema = new mongoose.Schema(
       words: { type: String, maxlength: 16 },
     },
     clientId: { type: String, required: true, maxlength: 80 },
+    // Written for a shop by its own system ('system') or by a team member
+    // ('person', with their first name) — Business chat. Only the server
+    // sets it (lib/businessInternal.js), so the customer can trust the label.
+    by: {
+      kind: { type: String, enum: ['', 'system', 'person'], default: '' },
+      userId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+      name: { type: String, default: '', maxlength: 60 },
+    },
+    // A shop asking to be paid in the chat (Business chat): the customer's
+    // Pay button opens GLOOBAL's own pay sheet with this amount.
+    ask: {
+      amount: { type: Number, default: 0 },
+      currency: { type: String, default: '' },
+      note: { type: String, default: '', maxlength: 120 },
+    },
     text: { type: String, default: '', maxlength: 4000 },
     voice: {
       seconds: { type: Number, default: 0 },

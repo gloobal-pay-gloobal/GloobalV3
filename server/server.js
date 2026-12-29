@@ -7736,6 +7736,43 @@ const toolMessages = require('./lib/toolMessages').createToolMessages({
 });
 toolMessages.mount(app, requireAuth);
 
+// Business chat on Helloo — the two-way Helloo Business API (lib/hellooBusiness.js):
+// a shop's own system (its server or an AI) gets every new message at its
+// webhook and replies with its key; its team answers in one shop inbox; a
+// chat moves to a person when the customer asks. No customer's number, ever.
+const businessInternal = require('./lib/businessInternal');
+const hellooBusiness = require('./lib/hellooBusiness').createHellooBusiness({
+  HellooBusiness: require('./models/HellooBusiness'), HellooBusinessDelivery: require('./models/HellooBusinessDelivery'),
+  HellooConversation: require('./models/HellooConversation'), HellooMessage: require('./models/HellooMessage'), User,
+  idSecret: crypto.createHash('sha256').update(`helloo-business:${AUTH_TOKEN_SECRET}`).digest('hex'),
+  findByGloobalId: (id) => resolveTransactionUserByIdentifier(id),
+  currencyOf: async (user) => (await localCurrencyFor(accountCountryIso(user))) || 'INR',
+  menuOf: async (shopId) => {
+    const shop = await User.findById(shopId).select('symbolId').lean();
+    const items = shop ? await require('./models/CreatorItem').find({ ownerSymbolId: shop.symbolId }).limit(100).lean() : [];
+    return items.map((i) => ({ name: i.title, price: i.price, currency: i.currency, note: i.note || '' }));
+  },
+  // Helloo's own send, as the shop, through its own route — so a message
+  // from the shop's system is a Helloo message like any other (the chat
+  // list, notifications, the live channel). The header lets that route
+  // keep who wrote it; nothing outside this process can send it.
+  sendAsShop: async ({ shopId, ownerId, chatId, text, by, ask }) => {
+    const owner = await User.findById(ownerId);
+    if (!owner) throw Object.assign(new Error('owner gone'), { status: 410 });
+    const r = await fetch(`http://127.0.0.1:${PORT}/api/helloo/chats/${encodeURIComponent(String(chatId))}/messages?as=${encodeURIComponent(String(shopId))}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${issueServiceToken(owner)}`, 'X-Forwarded-For': '127.0.0.1', [businessInternal.HEADER]: businessInternal.token },
+      body: JSON.stringify({ kind: 'text', text, by, ask, clientId: `biz-${Date.now().toString(36)}-${crypto.randomBytes(4).toString('hex')}` }),
+    });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok || !j.success) throw Object.assign(new Error((j && j.message) || 'Could not send that.'), { status: r.status });
+    return j.message;
+  },
+  rateLimit, windowMs: WINDOW_MS,
+});
+hellooBusiness.mount(app, requireAuth);
+businessInternal.events.on('message', (e) => { hellooBusiness.onMessage(e).catch((error) => console.error('Helloo business message error:', error)); });
+
 // GLOOBAL School, part 1: the Question Centre in Helloo (lib/questionCentre.js)
 // — children added by a parent, today's set, practice, challenges, the
 // weekly contest and leaderboards. No chats, ads or payments for children.
@@ -16621,6 +16658,7 @@ adsLib.configureAds({ AUTH_TOKEN_SECRET, PORT, issueAuthToken: issueServiceToken
 hellooLib.configureHellooMoney({ AUTH_TOKEN_SECRET, PORT, issueAuthToken: issueServiceToken });
 require('./lib/socialPay').configureSocialMoney({ AUTH_TOKEN_SECRET, PORT, issueAuthToken: issueServiceToken });
 rent.startRentAutoSettle();
+hellooBusiness.start();
 // Helloo's live channel shares this port: Render exposes one, and a
 // WebSocket upgrade is just another request on it.
 if (hellooSocial.helloo) helloo.attachLive(httpServer);

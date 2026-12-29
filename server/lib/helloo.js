@@ -284,6 +284,7 @@ function photoKindOf(buf) {
   return '';
 }
 
+const businessInternal = require('./businessInternal');
 function createHelloo(deps) {
   // Hosted only under a verified GLOOBAL ID (lib/verifiedId.js); none in tests.
   const hostProblem = deps.hostProblem || (async () => null);
@@ -568,6 +569,8 @@ function createHelloo(deps) {
       out.replyTo = { id: String(m.replyTo.id), from: String(m.replyTo.from || ''), kind: m.replyTo.kind || 'text', preview: m.replyTo.preview || '' };
     }
     if (m.paid?.referenceId) out.paid = { amount: m.paid.amount, currency: m.paid.currency };
+    if (m.by?.kind) out.by = { kind: m.by.kind, name: m.by.name || '' };
+    if (m.ask?.amount > 0) out.ask = { amount: m.ask.amount, currency: m.ask.currency || '', note: m.ask.note || '' };
     if (m.kind === 'text' || m.kind === 'note') out.text = m.text;
     if (m.kind === 'sticker') out.sticker = m.sticker?.id === 'mine' ? { id: 'mine', mood: m.sticker.mood, cup: m.sticker.cup, prop: m.sticker.prop || '', words: m.sticker.words || '' } : { id: m.sticker?.id || '' };
     if (m.kind === 'post') out.post = { id: m.post?.id ? String(m.post.id) : '', author: m.post?.author || '', caption: m.post?.caption || '', media: m.post?.mediaId ? { id: String(m.post.mediaId), kind: m.post.mediaKind || 'photo', url: `/api/social/media/${m.post.mediaId}` } : null };
@@ -2492,6 +2495,16 @@ function createHelloo(deps) {
           return res.status(400).json({ success: false, message: 'Unknown message type.' });
         }
 
+        // Business chat (lib/hellooBusiness.js): who wrote it for the shop,
+        // and a shop asking to be paid — only from inside this server.
+        if (businessInternal.isInternal(req) && req.hellooSide === 'shop' && kind === 'text') {
+          const by = body.by || {};
+          if (by.kind === 'system' || by.kind === 'person') doc.by = { kind: by.kind, userId: oid(by.userId) || null, name: String(by.name || '').slice(0, 60) };
+          const ask = body.ask || {};
+          const amount = Math.round(Number(ask.amount) * 100) / 100;
+          if (Number.isFinite(amount) && amount > 0) doc.ask = { amount, currency: String(ask.currency || '').toUpperCase().slice(0, 3), note: String(ask.note || '').slice(0, 120) };
+        }
+
         let message;
         try {
           message = (await HellooMessage.create(doc)).toObject();
@@ -2540,6 +2553,7 @@ function createHelloo(deps) {
 
         res.status(201).json({ success: true, message: messageOut(message) });
         notifyNewMessage(conversation, message, me).catch((error) => console.error('Helloo notify error:', error));
+        try { businessInternal.events.emit('message', { conversation, message, senderId: me._id }); } catch (error) { console.error('Helloo business hook error:', error); }
         return undefined;
       } catch (error) {
         console.error('Helloo send error:', error);

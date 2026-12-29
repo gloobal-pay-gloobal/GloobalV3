@@ -90,6 +90,20 @@ const hellooConversationSchema = new mongoose.Schema(
       },
     ],
     group: { type: groupSchema, default: null },
+    // A chat with a shop that uses Business chat (lib/hellooBusiness.js):
+    // who is answering it for the shop — '' or 'system' (the shop's own
+    // system), 'waiting' (handed over, nobody has taken it yet), 'person'
+    // (a team member took it; the system is paused here) — and the team's
+    // notes, which the customer never sees.
+    business: {
+      handler: { type: String, enum: ['', 'system', 'waiting', 'person'], default: '' },
+      personId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+      personName: { type: String, default: '', maxlength: 60 },
+      reason: { type: String, default: '', maxlength: 40 },
+      at: { type: Date, default: null },
+      tries: { type: Number, default: 0 },
+      notes: { type: [{ _id: false, by: mongoose.Schema.Types.ObjectId, name: String, text: String, at: Date }], default: [] },
+    },
   },
   { timestamps: true }
 );

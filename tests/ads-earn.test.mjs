@@ -380,3 +380,84 @@ test('a labour ad reaches only people looking for work — never someone who ask
   const hirers = Prefs.rows.filter((p) => (p.topics || []).includes('work') && !eq(p.userId, worker._id)).length;
   assert.equal(crowd.people, hirers, 'the crowd counts only people who chose work');
 });
+
+// ── 29 Dec 2026: one at a time; a daily number that grows with a real life;
+// the fingerprint above the first 30; a week before ad money can leave. ──
+test('one ad at a time: a second can\'t start while one is playing, and can once it is finished', async () => {
+  const meera = { _id: id(), symbolId: 'MEERA', countryIso: 'IN' }; User.rows.push(meera);
+  await call('put /api/ads/prefs', meera, { body: { price: 0.2, topics: ['phones'] } });
+  const a = (await newAd(brand, { title: 'First', budget: 10 })).body.campaign;
+  const b = (await newAd(brand, { title: 'Second', budget: 10 })).body.campaign;
+  assert.equal((await call('post /api/ads/:id/start', meera, { params: { id: a.id } })).status, 200);
+  const two = await call('post /api/ads/:id/start', meera, { params: { id: b.id } });
+  assert.equal(two.status, 409); assert.equal(two.body.code, 'one_at_a_time');
+  watched(a.id, meera, 9);
+  assert.equal((await call('post /api/ads/:id/claim', meera, { params: { id: a.id } })).body.paid, true);
+  assert.equal((await call('post /api/ads/:id/start', meera, { params: { id: b.id } })).status, 200, 'finished: the next one starts');
+  // An ad left open (the phone put away) stops counting once its time, and a little more, is over.
+  const v = View.rows.find((x) => eq(x.campaign, b.id) && eq(x.viewer, meera._id)); v.liveUntil = new Date(Date.now() - 1000);
+  const c = (await newAd(brand, { title: 'Third', budget: 10 })).body.campaign;
+  assert.equal((await call('post /api/ads/:id/start', meera, { params: { id: c.id } })).status, 200);
+});
+
+test('the daily number grows with a real life on GLOOBAL; above 30 it needs the fingerprint', async () => {
+  const routes2 = {};
+  const app2 = new Proxy({}, { get: (_, verb) => (path, ...fns) => { routes2[`${verb} ${path}`] = fns; } });
+  let payees = 0; let checked = null;
+  const made2 = ads.createAds({ User, rateLimit: () => (q, s, n) => n(), windowMs: 1000, currencyOf: async () => 'INR', checkPin: async () => ({ ok: true }),
+    payeesSince: async () => payees, adsCheckedUntil: async () => checked });
+  made2.mount(app2, (req, res, next) => { req.authUser = req._who; next(); });
+  const call2 = (route, who, { params = {}, body = {}, query = {} } = {}) => new Promise((resolve) => {
+    const fns = routes2[route]; const req = { params, body, query, headers: {}, _who: who };
+    const res = { statusCode: 200, status(c) { this.statusCode = c; return this; }, json(b) { resolve({ status: this.statusCode, body: b }); return this; } };
+    const run = (i) => (i < fns.length ? fns[i](req, res, () => run(i + 1)) : null); run(0);
+  });
+  const old = { _id: id(), symbolId: 'NEHA1', countryIso: 'IN', createdAt: new Date(Date.now() - 120 * 864e5) }; User.rows.push(old);
+  await call2('put /api/ads/prefs', old, { body: { price: 0.2, topics: ['phones'] } });
+  let me = (await call2('get /api/ads/me', old)).body.today;
+  assert.equal(me.level, 'new'); assert.equal(me.cap, 30);
+  assert.deepEqual(me.next, { key: 'known', cap: 120, needDays: 0, needPayees: 5 }, 'what the next level needs');
+  payees = 16;
+  me = (await call2('get /api/ads/me', old)).body.today;
+  assert.equal(me.level, 'trusted'); assert.equal(me.levelCap, 480);
+  assert.equal(me.cap, 30, 'above 30 only with the fingerprint');
+  // 30 paid today
+  for (let i = 0; i < 30; i += 1) View.rows.push({ _id: id(), campaign: id(), viewer: old._id, status: 'paid', amount: 0.2, paidAt: new Date(), startedAt: new Date() });
+  const d = await newAd(brand, { title: 'Fourth', budget: 10 });
+  const next = (await call2('get /api/ads/next', old)).body;
+  assert.equal(next.ad, null); assert.equal(next.why, 'check'); assert.equal(next.today.needCheck, true);
+  const refused = await call2('post /api/ads/:id/start', old, { params: { id: d.body.campaign.id } });
+  assert.equal(refused.status, 429); assert.equal(refused.body.code, 'check'); assert.match(refused.body.message, /fingerprint or face/);
+  checked = new Date(Date.now() + 10 * 60 * 1000);
+  me = (await call2('get /api/ads/me', old)).body.today;
+  assert.equal(me.cap, 480); assert.equal(me.checked, true);
+  assert.equal((await call2('post /api/ads/:id/start', old, { params: { id: d.body.campaign.id } })).status, 200, 'checked: watching goes on');
+  // A young account with no life stays at 30 even with the fingerprint.
+  const young = { _id: id(), symbolId: 'NEW01', countryIso: 'IN', createdAt: new Date() }; User.rows.push(young);
+  me = (await call2('get /api/ads/me', young)).body.today;
+  assert.equal(me.level, 'new'); assert.equal(me.cap, 30);
+  assert.equal(me.next.needDays, 30);
+});
+
+test('what ads paid this week is held back from outside banks — older earnings are free', async () => {
+  const sam = { _id: id(), symbolId: 'SAM01', countryIso: 'IN' }; User.rows.push(sam);
+  View.rows.push({ _id: id(), campaign: id(), viewer: sam._id, status: 'paid', amount: 2, paidAt: new Date(Date.now() - 2 * 864e5) });
+  View.rows.push({ _id: id(), campaign: id(), viewer: sam._id, status: 'paid', amount: 0.8, paidAt: new Date(Date.now() - 6 * 864e5) });
+  View.rows.push({ _id: id(), campaign: id(), viewer: sam._id, status: 'paid', amount: 5, paidAt: new Date(Date.now() - 8 * 864e5) });
+  View.rows.push({ _id: id(), campaign: id(), viewer: sam._id, status: 'skipped', amount: 0, paidAt: null });
+  assert.equal(await made.heldFor(sam._id), 2.8);
+  assert.equal((await call('get /api/ads/me', sam)).body.held, 2.8);
+});
+
+test('wired in: the fingerprint for Ads, the payees count, and ad money held from outside banks', async () => {
+  const { readFileSync } = await import('node:fs');
+  const read = (p) => readFileSync(new URL(`../server/${p}`, import.meta.url), 'utf8');
+  const server = read('server.js'); const bank = read('lib/bankTransfers.js'); const check = read('lib/viewCheck.js');
+  assert.match(server, /adsHeld: \(userId, session\) => adsEarn\.heldFor\(userId, session\)/);
+  assert.match(server, /adsCheckedUntilFn = \(id\) => viewCheck\.adsCheckedUntil\(id\)/);
+  assert.match(server, /payeesSince: async \(userId, since\)/);
+  assert.match(bank, /adsPart = round2\(await adsHeld\(user\._id, session\)\)/);
+  assert.match(bank, /code: 'ads_held'/);
+  assert.match(check, /req\.body\.for === 'ads'/);
+  assert.match(check, /user\.adsCheckedUntil = adsUntil/);
+});

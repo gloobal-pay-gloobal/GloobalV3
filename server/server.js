@@ -1790,14 +1790,24 @@ let offlineLoopback = async () => ({ ok: false, message: 'not ready' });
 // GLOOBAL Ads & Earn (lib/ads.js): each full view is one ordinary payment,
 // advertiser → viewer, through the send route below, under a standing
 // instruction the advertiser gave with their PIN.
-adsLib.createAds({
+// Set below, once the fingerprint check exists (lib/viewCheck.js).
+let adsCheckedUntilFn = async () => null;
+const adsEarn = adsLib.createAds({
   User, rateLimit, windowMs: WINDOW_MS,
+  // A level that grows with a real life on GLOOBAL: how many different
+  // people or shops this account paid (lib/ads.js, LEVELS).
+  payeesSince: async (userId, since) => {
+    const ids = await Transaction.distinct('toUserId', { fromUserId: userId, status: 'success', createdAt: { $gte: since } });
+    return ids.filter((x) => x && String(x) !== String(userId)).length;
+  },
+  adsCheckedUntil: (id) => adsCheckedUntilFn(id),
   currencyOf: async (user) => (await localCurrencyFor(accountCountryIso(user))) || 'INR',
   checkPin: (user, pin) => livePhotoCheckPin(user, pin),
   people: { cardsFor: helloo.cardsFor },
   // An app's offer is paid only to someone who allowed it (lib/toolMessages.js, set below).
   toolOffers: { allowed: (c, userId) => toolOffersAllowed(c, userId) },
-}).mount(app, requireAuth);
+});
+adsEarn.mount(app, requireAuth);
 
 app.post('/api/otp/send', otpLimit, otpAccountLimit, async (req, res) => {
   try {
@@ -7709,6 +7719,7 @@ const viewCheck = createViewCheck({
 });
 viewCheck.mount(app, requireAuth);
 viewCheckUntil = (id) => viewCheck.checkedUntil(id);
+adsCheckedUntilFn = (id) => viewCheck.adsCheckedUntil(id);
 
 // Sign in with GLOOBAL (lib/signInWithGloobal.js): GLOOBAL as the identity
 // layer for other apps — OpenID Connect, no password, a private ID per app.
@@ -10453,6 +10464,8 @@ const bankTransfers = require('./lib/bankTransfers').createBankTransfers({
   pin: { beginPinAttempt, pinLockRemainingMs, pinLockoutResponse, registerPinFailure, registerPinSuccess },
   isBankOpen: (userId) => gloobalBank.isOpen(userId),
   essentialsHeld: (userId, session) => essentials.heldFor(userId, session),
+  // Ad earnings of the last 7 days stay inside GLOOBAL (lib/ads.js).
+  adsHeld: (userId, session) => adsEarn.heldFor(userId, session),
   currencyOf: (user) => localCurrencyFor(accountCountryIso(user)),
   mintReference: createPrototypeTransactionReference,
   hashKey: process.env.BANK_ID_PEPPER || process.env.AUTH_TOKEN_SECRET,

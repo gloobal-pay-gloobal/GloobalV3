@@ -17,6 +17,9 @@ const adViewSchema = new mongoose.Schema(
     watched: { type: Number, default: 0, min: 0 },
     full: { type: Boolean, default: false },
     startedAt: { type: Date, required: true },
+    // Until when it counts as playing (its length, plus a little): one ad at
+    // a time (lib/ads.js).
+    liveUntil: { type: Date, default: null },
     paidAt: { type: Date, default: null },
     referenceId: { type: String, default: '' },
     tries: { type: Number, default: 0 },

@@ -52,6 +52,9 @@ const monthKey = (d) => new Date(d).toISOString().slice(0, 7);
 function createBankTransfers({
   User, Pin, LedgerEntry, Notification, requireAuth, writeLimit, lookupLimit, credentialLimit,
   pin, isBankOpen, currencyOf, mintReference, hashKey, essentialsHeld = async () => 0,
+  // What Ads & Earn paid in the last 7 days: spendable on GLOOBAL, not yet
+  // for an outside bank (lib/ads.js, heldFor).
+  adsHeld = async () => 0,
   // The face check on ₹1 lakh and above (lib/paymentFace.js). Absent in
   // tests that build this module alone: then nothing is gated.
   faceGate = async () => null,
@@ -503,9 +506,14 @@ function createBankTransfers({
         // the debit's own condition, so a draw landing in between cannot
         // let more out than the rule allows.
         let heldNow = 0;
+        let essentialsPart = 0;
+        let adsPart = 0;
         let blockedByHeld = false;
         const transfer = await withTxn(async (session) => {
           heldNow = round2(await essentialsHeld(user._id, session));
+          essentialsPart = heldNow;
+          adsPart = round2(await adsHeld(user._id, session));
+          heldNow = round2(heldNow + adsPart);
           const debited = await User.findOneAndUpdate(
             // Half a paisa of slack: stored balances carry float dust
             // (294.3999…), and the free part is shown rounded.
@@ -545,11 +553,21 @@ function createBankTransfers({
         if (!transfer && blockedByHeld) {
           const latest = await User.findById(user._id, 'balance').lean();
           const free = Math.max(0, round2(Number(latest?.balance || 0) - heldNow));
+          // Only ad earnings of the last week: said so in its own words.
+          if (essentialsPart <= 0 && adsPart > 0) {
+            return res.status(409).json({
+              success: false, code: 'ads_held', held: heldNow, free, currency,
+              message: free > 0
+                ? `You can send up to ${fmt(free, currency)} to another bank. ${fmt(adsPart, currency)} you earned from ads this week stays in GLOOBAL for 7 days — you can spend it on GLOOBAL now. Nothing was taken.`
+                : `Nothing can go to another bank yet: ${fmt(adsPart, currency)} you earned from ads this week stays in GLOOBAL for 7 days. You can spend it on GLOOBAL now. Nothing was taken.`,
+            });
+          }
+          const adsNote = adsPart > 0 ? ` (and ${fmt(adsPart, currency)} from ads this week)` : '';
           return res.status(409).json({
             success: false, code: 'essentials_held', held: heldNow, free, currency,
             message: free > 0
-              ? `You can send up to ${fmt(free, currency)} to another bank. ${fmt(heldNow, currency)} stays in GLOOBAL because you already used it from Essentials. Nothing was taken.`
-              : `Nothing can go to another bank yet: ${fmt(heldNow, currency)} stays in GLOOBAL because you already used it from Essentials. You can still spend it on GLOOBAL. Nothing was taken.`,
+              ? `You can send up to ${fmt(free, currency)} to another bank. ${fmt(heldNow, currency)} stays in GLOOBAL because you already used it from Essentials${adsNote}. Nothing was taken.`
+              : `Nothing can go to another bank yet: ${fmt(heldNow, currency)} stays in GLOOBAL because you already used it from Essentials${adsNote}. You can still spend it on GLOOBAL. Nothing was taken.`,
           });
         }
         if (!transfer) return res.status(409).json({ success: false, code: 'insufficient', message: 'Not enough in your GLOOBAL balance. Nothing was taken.' });

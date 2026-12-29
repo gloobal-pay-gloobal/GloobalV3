@@ -90,7 +90,9 @@ function useGloobalViewPass() {
 }
 
 // The phone's fingerprint / face, then a fresh pass. → { ok } | { reason, setup? }
-async function gloobalViewCheckNow() {
+// purpose "ads": the same check also lets Ads & Earn go past the first 30
+// ads of the day for 20 minutes (server lib/viewCheck.js, lib/ads.js).
+async function gloobalViewCheckNow(purpose) {
   const http = gloobalViewPassHttp();
   if (!http) return { reason: "Sign in first." };
   if (typeof gloobalWebAuthnAvailable === "function" && !gloobalWebAuthnAvailable()) return { reason: "This phone can't do fingerprint / Face ID here." };
@@ -98,7 +100,7 @@ async function gloobalViewCheckNow() {
     const options = await http.post("/api/view-check/options", {});
     const credential = await navigator.credentials.get({ publicKey: gloobalDecodeRequestOptions(options) });
     if (!credential) return { reason: "Cancelled." };
-    await http.post("/api/view-check/verify", { response: gloobalEncodeAuthenticationCredential(credential) });
+    await http.post("/api/view-check/verify", Object.assign({ response: gloobalEncodeAuthenticationCredential(credential) }, purpose === "ads" ? { for: "ads" } : {}));
     gloobalViewPass.pass = ""; gloobalViewPass.exp = 0;
     await gloobalViewPassRefresh();
     return gloobalViewPass.pass ? { ok: true } : { reason: "Try again." };

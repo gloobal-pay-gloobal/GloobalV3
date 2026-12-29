@@ -24,7 +24,19 @@
 //   · the server times start → claim itself. Watched to the end pays the
 //     whole price; skipped pays the share for the time watched (2 of 30
 //     seconds at 0.50 is 0.03), and under 0.01 pays nothing;
-//   · at most DAILY_CAP paid ads a day per person;
+//   · one ad at a time: a second one can't start while one is playing
+//     (29 Dec 2026, the founder: "they need to see one by one, no matter
+//     how fast they are") — so no account earns faster than a person;
+//   · a daily number that grows with a real life on GLOOBAL (LEVELS): a
+//     new GLOOBAL ID 30 a day; paying 5 different people or shops over 30
+//     days, 120; 15 over 90 days, 480 (about four hours). Above the first
+//     30, the phone's own fingerprint or face is asked every 20 minutes
+//     (lib/viewCheck.js, for: 'ads') — a phone farm needs a real finger on
+//     every phone, and a rented account with no life of its own stays at 30;
+//   · what ads paid in the last 7 days is spendable on GLOOBAL at once but
+//     can't go to an outside bank until the week is over (heldFor, read by
+//     lib/bankTransfers.js) — a fraud ring wants cash out fast, and a week
+//     inside a traceable loop is where it is found;
 //   · never your own ad, nor one from a shop you run or its owner;
 //   · the advertiser's currency only, so nothing is converted.
 //
@@ -58,6 +70,17 @@ const { accountCountryIso } = require('./accountCountry');
 const MANDATE_HEADER = 'x-gloobal-ad-mandate';
 const MANDATE_TTL_MS = 2 * 60 * 1000;
 const DAILY_CAP = 30;
+// What a person may watch a day, by how much of a life their GLOOBAL ID
+// has: its age, and how many different people or shops it paid in 90 days.
+const LEVELS = [
+  { key: 'new', cap: DAILY_CAP, days: 0, payees: 0 },
+  { key: 'known', cap: 120, days: 30, payees: 5 },
+  { key: 'trusted', cap: 480, days: 90, payees: 15 },
+];
+const PAYEE_DAYS = 90;
+const CHECK_MS = 20 * 60 * 1000;      // a fingerprint check lasts this long for ads
+const HOLD_DAYS = 7;                   // ad earnings stay inside GLOOBAL this long
+const LIVE_GRACE_MS = 30 * 1000;       // an ad still counts as playing this long after its end
 const PRICE_MIN = 0.1;
 const PRICE_MAX = 7;
 const BUDGET_MIN = 10;
@@ -176,7 +199,12 @@ function adMandateCovers(mandate, { senderId, receiverId, amount, senderCurrency
 
 // toolOffers: an app's offer (AdCampaign.toolClient, lib/toolMessages.js) is
 // paid only to someone who allowed that app's offers and was sent it.
-function createAds({ User, rateLimit, windowMs, currencyOf, checkPin, people = null, toolOffers = null }) {
+function createAds({ User, rateLimit, windowMs, currencyOf, checkPin, people = null, toolOffers = null,
+  // How many different people or shops this account paid since a date.
+  payeesSince = async () => 0,
+  // When this account's last fingerprint / face check for ads runs out.
+  adsCheckedUntil = async () => null,
+  now = () => Date.now() }) {
   const adsRead = rateLimit({ name: 'ads-read', max: 300, windowMs });
   const adsWrite = rateLimit({ name: 'ads-write', max: 90, windowMs });
   const mediaUrl = (id) => `/api/social/media/${id}`;
@@ -191,12 +219,41 @@ function createAds({ User, rateLimit, windowMs, currencyOf, checkPin, people = n
     const m = await people.cardsFor([userId]);
     return m.get(String(userId)) || { accountId: String(userId) };
   }
-  async function today(viewerId, tz) {
+  // This person's level: how many a day, and what the next one needs.
+  async function levelOf(me) {
+    const born = me.createdAt ? new Date(me.createdAt).getTime() : now();
+    const days = Math.max(0, Math.floor((now() - born) / 864e5));
+    const payees = Number(await payeesSince(me._id, new Date(now() - PAYEE_DAYS * 864e5))) || 0;
+    let at = 0;
+    LEVELS.forEach((l, i) => { if (days >= l.days && payees >= l.payees) at = i; });
+    const next = LEVELS[at + 1];
+    return { key: LEVELS[at].key, cap: LEVELS[at].cap, days, payees,
+      next: next ? { key: next.key, cap: next.cap, needDays: Math.max(0, next.days - days), needPayees: Math.max(0, next.payees - payees) } : null };
+  }
+  async function today(viewerId, tz, me = null) {
     const since = dayStart(tz);
     const month = new Date(since); month.setUTCDate(month.getUTCDate() - 29);
     const paid = await AdView.find({ viewer: viewerId, status: 'paid', paidAt: { $gte: month } }).select('amount full paidAt campaign referenceId').sort({ paidAt: -1 }).limit(1000).lean();
     const day = paid.filter((v) => v.paidAt >= since);
-    return { count: day.length, cap: DAILY_CAP, earned: cents(day.reduce((t, v) => t + v.amount, 0)), month: cents(paid.reduce((t, v) => t + v.amount, 0)), rows: day.slice(0, 30) };
+    const level = me ? await levelOf(me) : { key: 'new', cap: DAILY_CAP, next: null };
+    const until = level.cap > DAILY_CAP ? await adsCheckedUntil(viewerId) : null;
+    const checked = Boolean(until && new Date(until).getTime() > now());
+    // Above the first 30, only with a fresh fingerprint check.
+    const cap = checked ? level.cap : Math.min(level.cap, DAILY_CAP);
+    return { count: day.length, cap, levelCap: level.cap, level: level.key, next: level.next, checked, checkedUntil: checked ? new Date(until).toISOString() : null,
+      needCheck: !checked && level.cap > DAILY_CAP && day.length >= DAILY_CAP,
+      earned: cents(day.reduce((t, v) => t + v.amount, 0)), month: cents(paid.reduce((t, v) => t + v.amount, 0)), rows: day.slice(0, 30) };
+  }
+  const todayOut = (t) => ({ count: t.count, cap: t.cap, earned: t.earned, level: t.level, levelCap: t.levelCap, next: t.next, checked: t.checked, checkedUntil: t.checkedUntil, needCheck: t.needCheck });
+  const capMessage = (t) => (t.needCheck
+    ? { code: 'check', message: `That's ${DAILY_CAP} today. Check it's you with your fingerprint or face to keep watching — up to ${t.levelCap} a day.` }
+    : { code: 'cap', message: `That is today's ${t.cap} ads. More tomorrow.` });
+  // Ad earnings of the last week: spendable on GLOOBAL, not yet for an outside bank.
+  async function heldFor(userId, session = null) {
+    const q = AdView.find({ viewer: userId, status: 'paid', paidAt: { $gte: new Date(now() - HOLD_DAYS * 864e5) } }).select('amount');
+    if (session && q.session) q.session(session);
+    const rows = await q.lean();
+    return cents(rows.reduce((t, v) => t + (Number(v.amount) || 0), 0));
   }
   const campaignOut = (c, extra) => Object.assign({
     id: String(c._id), title: c.title, media: { kind: c.media.kind, url: mediaUrl(c.media.id) }, seconds: c.seconds, topics: c.topics || [], currency: c.currency,
@@ -266,14 +323,14 @@ function createAds({ User, rateLimit, windowMs, currencyOf, checkPin, people = n
     app.get('/api/ads/me', adsRead, requireAuth, async (req, res) => {
       try {
         const me = req.authUser;
-        const [prefs, t, currency] = await Promise.all([prefsOf(me._id), today(me._id, tzOf(req)), currencyOf(me)]);
+        const [prefs, t, currency] = await Promise.all([prefsOf(me._id), today(me._id, tzOf(req), me), currencyOf(me)]);
         await noteViewer(me, currency, null);
         const ids = [...new Set(t.rows.map((v) => String(v.campaign)))];
         const camps = ids.length ? await AdCampaign.find({ _id: { $in: ids } }).select('title owner').lean() : [];
         const byId = new Map(camps.map((c) => [String(c._id), c]));
         const cards = people && camps.length ? await people.cardsFor(camps.map((c) => c.owner)) : new Map();
         const rows = t.rows.map((v) => { const c = byId.get(String(v.campaign)); return { title: c ? c.title : '', advertiser: c ? cards.get(String(c.owner)) || null : null, price: v.amount, full: Boolean(v.full), at: v.paidAt, referenceId: v.referenceId }; });
-        return res.json({ success: true, currency, price: prefs.price, topics: prefs.topics, allTopics: TOPICS, priceMin: PRICE_MIN, priceMax: PRICE_MAX, today: { count: t.count, cap: t.cap, earned: t.earned }, month: t.month, rows });
+        return res.json({ success: true, currency, price: prefs.price, topics: prefs.topics, allTopics: TOPICS, priceMin: PRICE_MIN, priceMax: PRICE_MAX, today: todayOut(t), month: t.month, held: await heldFor(me._id), holdDays: HOLD_DAYS, rows });
       } catch (error) { return fail(res, 'me', error); }
     });
     app.put('/api/ads/prefs', adsWrite, requireAuth, async (req, res) => {
@@ -293,14 +350,14 @@ function createAds({ User, rateLimit, windowMs, currencyOf, checkPin, people = n
     app.get('/api/ads/next', adsRead, requireAuth, async (req, res) => {
       try {
         const me = req.authUser;
-        const [prefs, t, currency] = await Promise.all([prefsOf(me._id), today(me._id, tzOf(req)), currencyOf(me)]);
-        if (t.count >= DAILY_CAP) return res.json({ success: true, ad: null, why: 'cap', today: { count: t.count, cap: t.cap, earned: t.earned } });
+        const [prefs, t, currency] = await Promise.all([prefsOf(me._id), today(me._id, tzOf(req), me), currencyOf(me)]);
+        if (t.count >= t.cap) return res.json({ success: true, ad: null, why: t.needCheck ? 'check' : 'cap', today: todayOut(t) });
         const only = TOPICS.includes(String(req.query.topic || '')) ? String(req.query.topic) : '';
         const where = placeOf(req.query.lat, req.query.lng);
         await noteViewer(me, currency, where);
         const tag = cleanTags([req.query.tag])[0] || '';
         const c = await pickFor(me, prefs, currency, only, where, tag);
-        if (!c) return res.json({ success: true, ad: null, why: 'none', today: { count: t.count, cap: t.cap, earned: t.earned } });
+        if (!c) return res.json({ success: true, ad: null, why: 'none', today: todayOut(t) });
         return res.json({ success: true, ad: { id: String(c._id), title: c.title, topics: c.topics || [], hashtags: c.hashtags || [], nearKm: (c.near && c.near.km) || 0, media: { kind: c.media.kind, url: mediaUrl(c.media.id) }, seconds: c.seconds, price: prefs.price, currency, advertiser: await cardOf(c.owner) }, today: { count: t.count, cap: t.cap, earned: t.earned } });
       } catch (error) { return fail(res, 'next', error); }
     });
@@ -309,8 +366,8 @@ function createAds({ User, rateLimit, windowMs, currencyOf, checkPin, people = n
       try {
         const me = req.authUser;
         const id = oid(req.params.id);
-        const [prefs, t, currency] = await Promise.all([prefsOf(me._id), today(me._id, tzOf(req)), currencyOf(me)]);
-        if (t.count >= DAILY_CAP) return res.status(429).json({ success: false, code: 'cap', message: `That is today's ${DAILY_CAP} ads. More tomorrow.` });
+        const [prefs, t, currency] = await Promise.all([prefsOf(me._id), today(me._id, tzOf(req), me), currencyOf(me)]);
+        if (t.count >= t.cap) return res.status(429).json({ success: false, ...capMessage(t) });
         const c = id ? await AdCampaign.findOne({ _id: id, status: 'active', currency }).lean() : null;
         const mineToo = c && (sameId(c.owner, me._id) || (me.shopOwnerId && sameId(c.owner, me.shopOwnerId)) || Boolean(await User.exists({ _id: c.owner, shopOwnerId: me._id })));
         // A boosted post or an app's offer pays everyone its one fixed price;
@@ -323,10 +380,14 @@ function createAds({ User, rateLimit, windowMs, currencyOf, checkPin, people = n
         if (!c || mineToo || c.maxPerView + 1e-9 < price || c.budget - c.spent + 1e-9 < price || !openFor(c, price) || !inReach(c, where, accountCountryIso(me))) return res.status(404).json({ success: false, code: 'gone', message: c && c.post ? 'That boost is not running any more.' : 'That ad is not running any more.' });
         const town = c.post && where ? (boostPlaces.townAt((c.place && c.place.country) || accountCountryIso(me), where) || {}).name || '' : '';
         const now = new Date();
+        // One ad at a time: another still playing (its time, plus a little) comes first.
+        const playing = await AdView.findOne({ viewer: me._id, status: 'started', campaign: { $ne: c._id }, liveUntil: { $gt: now } }).lean();
+        if (playing) return res.status(409).json({ success: false, code: 'one_at_a_time', message: 'Finish or skip the ad that is playing first.' });
+        const liveUntil = new Date(now.getTime() + (Number(c.seconds) || 0) * 1000 + LIVE_GRACE_MS);
         const existing = await AdView.findOne({ campaign: c._id, viewer: me._id }).lean();
         if (existing && existing.status !== 'started') return res.status(409).json({ success: false, code: 'seen', message: 'You have already watched this ad.' });
-        if (existing) await AdView.updateOne({ _id: existing._id, status: 'started' }, { $set: { startedAt: now, price, town } });
-        else await AdView.create({ campaign: c._id, viewer: me._id, price, currency, startedAt: now, town });
+        if (existing) await AdView.updateOne({ _id: existing._id, status: 'started' }, { $set: { startedAt: now, price, town, liveUntil } });
+        else await AdView.create({ campaign: c._id, viewer: me._id, price, currency, startedAt: now, town, liveUntil });
         return res.json({ success: true, seconds: c.seconds, price, currency });
       } catch (error) {
         if (error && error.code === 11000) return res.status(409).json({ success: false, code: 'seen', message: 'You have already watched this ad.' });
@@ -527,7 +588,7 @@ function createAds({ User, rateLimit, windowMs, currencyOf, checkPin, people = n
     });
   }
 
-  return { mount, pickFor };
+  return { mount, pickFor, heldFor, levelOf };
 }
 
-module.exports = { cleanTags, kmBetween, inReach, placeOf, openFor, over, createAds, configureAds, readAdMandate, adMandateCovers, MANDATE_HEADER, dayStart, DAILY_CAP };
+module.exports = { cleanTags, kmBetween, inReach, placeOf, openFor, over, createAds, configureAds, readAdMandate, adMandateCovers, MANDATE_HEADER, dayStart, DAILY_CAP, LEVELS, CHECK_MS, HOLD_DAYS };

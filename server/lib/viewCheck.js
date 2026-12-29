@@ -10,6 +10,9 @@
 // GLOOBAL's (rpID gloobalv3.netlify.app); GLOOBAL publishes Helloo as a
 // related origin at /.well-known/webauthn, so the phone lets Helloo use it.
 const VIEW_CHECK_MS = 5 * 60 * 1000;
+// The same check for Ads & Earn (lib/ads.js): asked with { for: 'ads' }, it
+// lets this account watch past its first 30 ads of the day for 20 minutes.
+const ADS_CHECK_MS = 20 * 60 * 1000;
 
 function createViewCheck({ User, getWebAuthnServer, stashChallenge, consumeChallenge, rpIdFor, appOrigins, rateLimit, windowMs, now = () => Date.now() }) {
   const limit = rateLimit({ name: 'view-check', max: 60, windowMs });
@@ -20,6 +23,11 @@ function createViewCheck({ User, getWebAuthnServer, stashChallenge, consumeChall
   async function checkedUntil(userId) {
     const u = await User.findById(userId).select('viewCheckedUntil').lean();
     const until = u && u.viewCheckedUntil ? new Date(u.viewCheckedUntil) : null;
+    return until && until.getTime() > now() ? until : null;
+  }
+  async function adsCheckedUntil(userId) {
+    const u = await User.findById(userId).select('adsCheckedUntil').lean();
+    const until = u && u.adsCheckedUntil ? new Date(u.adsCheckedUntil) : null;
     return until && until.getTime() > now() ? until : null;
   }
 
@@ -68,8 +76,12 @@ function createViewCheck({ User, getWebAuthnServer, stashChallenge, consumeChall
         user.passkeys = passkeys;
         const until = new Date(now() + VIEW_CHECK_MS);
         user.viewCheckedUntil = until;
+        // For Ads & Earn: the next 20 minutes of watching past the first 30.
+        const forAds = req.body && req.body.for === 'ads';
+        const adsUntil = forAds ? new Date(now() + ADS_CHECK_MS) : null;
+        if (forAds) user.adsCheckedUntil = adsUntil;
         await user.save();
-        return res.json({ success: true, until: until.toISOString() });
+        return res.json({ success: true, until: until.toISOString(), ...(forAds ? { adsUntil: adsUntil.toISOString() } : {}) });
       } catch (error) {
         console.error('View check verify error:', error);
         return res.status(500).json({ success: false, message: 'Could not check fingerprint / Face ID.' });
@@ -77,7 +89,7 @@ function createViewCheck({ User, getWebAuthnServer, stashChallenge, consumeChall
     });
   }
 
-  return { mount, checkedUntil, VIEW_CHECK_MS };
+  return { mount, checkedUntil, adsCheckedUntil, VIEW_CHECK_MS, ADS_CHECK_MS };
 }
 
-module.exports = { createViewCheck, VIEW_CHECK_MS };
+module.exports = { createViewCheck, VIEW_CHECK_MS, ADS_CHECK_MS };

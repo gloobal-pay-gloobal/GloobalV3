@@ -2024,7 +2024,6 @@ function DashboardScreen({ dialCountry, onLogout, onOpenSend, onPayCreator, onPa
     setShowSupplierFinder(false);
     setShowPoster(false);
     setShowChangePin(false);
-    setShowIdTag(false);
     setShopCode(null);
     setProfileOverlay(null);
     setProfileDetail(null);

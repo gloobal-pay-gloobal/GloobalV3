@@ -228,7 +228,7 @@ function GloobalLoginHead() {
 }
 
 // The mobile number: the first step of making an ID, and one way to log in.
-function GloobalPhoneStep({ purpose = "create", mark, title, subtitle, background, Button = GloobalEntryButton, country, onPickCountry, digits = "", onDigits, onSubmit, busy = false, waking = false, error = "", taken = false, onLoginInstead, modes = null, onBack, footer = null, notice = null, testid = "gloobal-phone-step", lineTestid = "gloobal-phone-line", countryTestid = "gloobal-phone-country", card }) {
+function GloobalPhoneStep({ purpose = "create", mark, title, subtitle, background, Button = GloobalEntryButton, country, onPickCountry, digits = "", onDigits, onSubmit, busy = false, waking = false, error = "", taken = false, onLoginInstead, modes = null, onBack, footer = null, notice = null, testid = "gloobal-phone-step", lineTestid = "gloobal-phone-line", countryTestid = "gloobal-phone-country", card, nextHint = "" }) {
   const d = String(digits || "").replace(/\D/g, "");
   const dialCode = (country && country.dialCode) || "+91";
   const [least, most] = gloobalMobileRange(country);
@@ -240,7 +240,7 @@ function GloobalPhoneStep({ purpose = "create", mark, title, subtitle, backgroun
     : error ? <GloobalEntryHint tone="bad">{error}</GloobalEntryHint>
     : waking ? <GloobalEntryHint>Waking the server · up to a minute the first time today</GloobalEntryHint>
     : busy ? <GloobalEntryHint>{login ? "Checking…" : "Sending the code…"}</GloobalEntryHint>
-    : complete ? <GloobalEntryHint tone="ok">{login ? "Next, your PIN" : "Next, a code to this number"}</GloobalEntryHint>
+    : complete ? <GloobalEntryHint tone="ok">{login ? (nextHint || "Next, your PIN") : "Next, a code to this number"}</GloobalEntryHint>
     : <GloobalEntryHint>{d.length ? (least === most ? `${least - d.length} more` : "Keep going") : ""}</GloobalEntryHint>;
   return <GloobalEntryScreen testid={testid} mark={title ? mark : null} background={background} onBack={onBack}
     title={title || <GloobalLoginHead />}

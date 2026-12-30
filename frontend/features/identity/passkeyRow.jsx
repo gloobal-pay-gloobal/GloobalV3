@@ -33,6 +33,18 @@ function GloobalPasskeyRow({ symbolId, onRemoved }) {
     return () => { live = false; };
   }, [symbolId]);
   const close = () => { setAsking(false); setPin(""); setError(""); setBusy(false); };
+  // Turning it on from here (30 Dec 2026): Helloo signs in with this
+  // fingerprint / face alone, and sends people here to turn it on.
+  const [turning, setTurning] = useStatePk(false);
+  const turnOn = async () => {
+    if (turning) return;
+    setTurning(true);
+    setNote("");
+    const r = typeof gloobalEnrolBiometric === "function" ? await gloobalEnrolBiometric(symbolId) : { ok: false, reason: "Try again." };
+    setTurning(false);
+    if (r && r.ok) { setStatus({ has: true, addedAt: new Date().toISOString() }); setNote("On. Helloo can now sign you in with your fingerprint or face."); return; }
+    setNote((r && r.reason) || "It didn't turn on. Try again.");
+  };
   const requestClose = useBackClose(asking, close);
   const submit = async () => {
     if (pin.length !== 6 || busy) return;
@@ -58,7 +70,7 @@ function GloobalPasskeyRow({ symbolId, onRemoved }) {
       ? "Couldn't check right now."
       : has
         ? `On for this account${gloobalPasskeyDate(status.addedAt) ? ` · added ${gloobalPasskeyDate(status.addedAt)}` : ""}`
-        : "Off. You can turn it on the next time you sign in with your PIN.";
+        : "Off. Turn it on to sign in to Helloo with your fingerprint or face.";
   return <div data-testid="security-passkey" style={{ padding: "15px 18px", borderTop: `1px solid ${T.line}` }}>
     <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
       <span style={{ minWidth: 0 }}>
@@ -71,7 +83,14 @@ function GloobalPasskeyRow({ symbolId, onRemoved }) {
         onClick={() => { setNote(""); setAsking(true); }}
         className="v2-tap"
         style={{ flexShrink: 0, height: 34, padding: "0 14px", borderRadius: 12, border: `1.5px solid ${T.line}`, background: T.surface, color: T.ink, fontSize: 12.5, fontWeight: 800, cursor: "pointer", fontFamily: T.fontBody }}
-      >Remove</button> : null}
+      >Remove</button> : status && !status.unknown ? <button
+        type="button"
+        data-testid="security-passkey-on"
+        onClick={turnOn}
+        disabled={turning}
+        className="v2-tap"
+        style={{ flexShrink: 0, height: 34, padding: "0 14px", borderRadius: 12, border: "none", background: T.accent, color: "#fff", fontSize: 12.5, fontWeight: 800, cursor: turning ? "default" : "pointer", opacity: turning ? 0.7 : 1, fontFamily: T.fontBody }}
+      >{turning ? "Turning on…" : "Turn on"}</button> : null}
     </div>
     {note ? <div data-testid="security-passkey-note" style={{ fontSize: 11.5, fontWeight: 600, color: T.inkSoft, marginTop: 8, lineHeight: 1.45 }}>{note}</div> : null}
     {has ? <div style={{ fontSize: 11, fontWeight: 600, color: T.inkFaint, marginTop: 8, lineHeight: 1.45 }}>If you didn't turn this on yourself, remove it and change your PIN.</div> : null}

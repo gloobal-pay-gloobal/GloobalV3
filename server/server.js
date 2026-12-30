@@ -114,6 +114,7 @@ const { createAuditRecorder } = require('./lib/auditTrail');
 // than exposed as a route, since it names no account and nothing in the app
 // consumes it yet. tests/audit-trail.test.mjs asserts against it directly.
 const { recordAudit } = createAuditRecorder(AuditLog);
+const passkeySigninLib = require('./lib/passkeySignin');
 
 
 // The prototype float every account opens with. Kept here rather than only on
@@ -7643,10 +7644,17 @@ function getWebAuthnConfig(req) {
   // derived an rpID for a domain nobody can serve.
   const requestOrigin = req.get('origin') || 'https://gloobalv3.netlify.app';
   const parsedOrigin = new URL(requestOrigin);
+  // Helloo (gloobalhelloo.netlify.app) uses GLOOBAL's own passkey: the
+  // fingerprint turned on in GLOOBAL is the one Helloo asks for. Browsers
+  // allow it because GLOOBAL's site names Helloo as a related origin
+  // (/.well-known/webauthn); the same rule as the person check
+  // (lib/viewCheck.js rpIdFor). Elsewhere (a local copy) the host itself.
+  const host = parsedOrigin.hostname;
+  const rpID = host.endsWith('.netlify.app') ? String(process.env.WEBAUTHN_RP_ID || 'gloobalv3.netlify.app') : host;
 
   return {
     rpName: 'Gloobal Pay',
-    rpID: parsedOrigin.hostname,
+    rpID,
     origin: requestOrigin
   };
 }
@@ -8200,6 +8208,13 @@ app.post('/api/passkey/auth/verify', credentialLimit, requireWebAuthnOrigin, asy
     });
   }
 });
+
+// Sign in with fingerprint / face alone — Helloo's way in (lib/passkeySignin.js).
+passkeySigninLib.createPasskeySignin({
+  User, Pin, findUser: resolveTransactionUserByIdentifier, getWebAuthnServer, getWebAuthnConfig,
+  stashChallenge: stashWebAuthnChallenge, consumeChallenge: consumeWebAuthnChallenge,
+  sessionToken, publicUserPayload, recordAudit, limits: [credentialLimit, credentialAccountLimit, requireWebAuthnOrigin],
+}).mount(app);
 
 // Start Server
 const PORT = process.env.PORT || 5000;

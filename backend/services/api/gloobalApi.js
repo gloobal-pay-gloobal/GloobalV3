@@ -559,6 +559,22 @@ var GloobalApi = {
     return gloobalApiClient.post("/api/passkey/auth/options", { symbolId }, { timeoutMs: GLOOBAL_API_COLD_START_TIMEOUT_MS });
   },
 
+  // POST /api/passkey/signin/options|verify — signing in with the phone's
+  // fingerprint / face alone, no PIN (Helloo's way in, 30 Dec 2026; server
+  // lib/passkeySignin.js). The passkey is the one turned on in GLOOBAL.
+  async passkeySigninOptions(identifier) {
+    return gloobalApiClient.post("/api/passkey/signin/options", { identifier }, { timeoutMs: GLOOBAL_API_COLD_START_TIMEOUT_MS, credentialCheck: true });
+  },
+  async passkeySigninVerify(identifier, response) {
+    const result = await gloobalApiClient.post(
+      "/api/passkey/signin/verify",
+      Object.assign({ identifier, response, deviceId: gloobalDeviceId() }, gloobalClientApp ? { app: gloobalClientApp } : {}),
+      { timeoutMs: GLOOBAL_API_COLD_START_TIMEOUT_MS, credentialCheck: true }
+    );
+    if (result && result.token) gloobalAuthTokenSave(result.token);
+    return { user: (result && result.user) || { symbolId: identifier } };
+  },
+
   // POST /api/passkey/auth/verify → { verified, user }
   async passkeyAuthVerify(symbolId, response) {
     const result = await gloobalApiClient.post("/api/passkey/auth/verify", { symbolId, response });

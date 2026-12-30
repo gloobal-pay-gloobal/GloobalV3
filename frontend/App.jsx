@@ -747,6 +747,18 @@ function readRentFromUrl() {
   }
 }
 
+// ?open=security — Helloo's "Turn on fingerprint in GLOOBAL" (30 Dec 2026)
+// lands on Profile → Security & App Lock, where it is turned on.
+function readOpenFromUrl() {
+  if (typeof window === "undefined") return "";
+  try {
+    const raw = new URLSearchParams(window.location.search).get("open");
+    return raw === "security" ? raw : "";
+  } catch (e) {
+    return "";
+  }
+}
+
 function readSharedTxnFromUrl() {
   if (typeof window === "undefined") return "";
   try {
@@ -2017,6 +2029,21 @@ function GloobalId() {
       // The screen still opens.
     }
   }, [signinReq]);
+  // ?open=security (from Helloo's sign-in): Security & App Lock.
+  const openLinkRef = useRef29(readOpenFromUrl());
+  useEffect15(() => {
+    if (stage !== "dashboard" || !openLinkRef.current) return;
+    const target = openLinkRef.current;
+    openLinkRef.current = "";
+    setDashboardDeepLink(target);
+    try {
+      const url = new URL(window.location.href);
+      url.searchParams.delete("open");
+      window.history.replaceState({}, "", url.toString());
+    } catch (e) {
+      // Security still opens.
+    }
+  }, [stage]);
   // A rent request link (?rent=) opens Rent on that request (0239).
   const rentLinkRef = useRef29(readRentFromUrl());
   useEffect15(() => {
